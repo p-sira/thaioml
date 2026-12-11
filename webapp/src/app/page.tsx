@@ -1,5 +1,5 @@
 import { goToRandomArticle } from './actions/randomArticle'
-import { Search } from 'lucide-react'
+import { LibrarySearchBox } from '@/components/LibrarySearchBox'
 import { TrendingArticles } from '@/components/TrendingArticles'
 
 export const dynamic = 'force-static';
@@ -19,24 +19,7 @@ export default async function Home() {
 
         {/* Search and Random Article */}
         <div className="flex w-full max-w-2xl items-stretch gap-3">
-          <form action="/search/" method="GET" className="min-w-0 flex-1 relative shadow-sm hover:shadow-md transition-shadow duration-200 rounded-full border border-foreground/20 bg-background focus-within:ring-2 focus-within:ring-foreground/20 focus-within:border-foreground/40">
-            <div className="flex items-center py-4 pl-6 pr-16">
-              <input
-                type="text"
-                name="q"
-                aria-label="Search the medical library"
-                placeholder="What are you learning today?"
-                className="min-w-0 flex-1 bg-transparent outline-none text-foreground placeholder:text-foreground/50"
-              />
-              <button
-                type="submit"
-                aria-label="Submit search"
-                className="absolute right-3 top-1/2 -translate-y-1/2 flex size-10 items-center justify-center rounded-full bg-foreground text-background hover:opacity-90 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
-              >
-                <Search className="size-5" />
-              </button>
-            </div>
-          </form>
+          <LibrarySearchBox />
 
           <form action={goToRandomArticle} className="flex shrink-0 items-center">
             <button

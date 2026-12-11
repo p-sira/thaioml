@@ -43,22 +43,32 @@ test.describe("Key Workflows", () => {
     expect(page.url()).toContain("/sign-in");
   });
 
-  test("Cross-app search redirection", async ({ page }) => {
-    // Start on the Webapp landing page
+  test("Homepage search displays matching library pages", async ({ page }) => {
     await page.goto("http://localhost:3000");
 
     const searchInput = page.getByRole("textbox", { name: "Search the medical library" });
-    await searchInput.fill("hypertension");
+    await searchInput.fill("privacy policy");
     await page.getByRole("button", { name: "Submit search" }).click();
 
-    // Wait for the URL to change to the search page on port 3000
-    await page.waitForURL("http://localhost:3000/search/?q=hypertension", {
-      timeout: 10000,
-    });
+    await expect(page).toHaveURL(/\/search\/?\?q=privacy[+%20]+policy$/);
+    await expect(searchInput).toHaveValue("privacy policy");
+    const result = page.getByRole("heading", { level: 3, name: "Privacy Policy" }).getByRole("link");
+    await expect(result).toHaveAttribute("href", "/privacy-policy");
+    await result.click();
+    await expect(page).toHaveURL(/\/privacy-policy\/?$/);
+  });
 
-    // We can't strictly test the search results load without waiting for the MkDocs index,
-    // but the URL change verifies the routing is correct.
-    expect(page.url()).toContain("3000/search/?q=hypertension");
+  test("Navigation search supports empty and unmatched queries", async ({ page }) => {
+    await page.goto("http://localhost:3000");
+    await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Search", exact: true }).click();
+    await expect(page.getByText("Search articles and other library content.")).toBeVisible();
+    const searchInput = page.getByRole("textbox", { name: "Search the medical library" });
+    await searchInput.fill("zzqjxvqwzjxzvqx");
+    await searchInput.press("Enter");
+    await expect(page.getByText(/No results found for/)).toBeVisible();
+    await searchInput.fill("privacy policy");
+    await searchInput.press("Enter");
+    await expect(page.getByRole("heading", { level: 3, name: "Privacy Policy" })).toBeVisible();
   });
 
   test("I am feeling lucky redirection", async ({ page }) => {

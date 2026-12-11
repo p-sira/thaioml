@@ -8,6 +8,7 @@ ThaiOML's public library and interactive application share one Next.js applicati
 - `webapp/src/lib/source.ts` loads that source at the root URL.
 - `webapp/src/app/(docs)/[...slug]/page.tsx` renders content and generates static parameters.
 - Explicit application routes such as `/chat`, `/editorial`, `/settings`, and `/user/[username]` coexist with the documentation catch-all.
+- `/search/` renders keyword search results from the same Fumadocs index as `/api/search`, using `webapp/src/lib/librarySearch.ts`. The homepage and search page share `LibrarySearchBox` and submit queries through the `q` URL parameter.
 - Internal links use relative paths so builds work across local, staging, and production hosts.
 
 Publishing content must not require the FastAPI backend or PostgreSQL at request time.
