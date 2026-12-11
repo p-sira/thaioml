@@ -6,14 +6,114 @@ title: Author Guideline
 
 Authors (Contributors) are the primary creators of content on ThaiOML.
 
-* **Content Focus:** Articles must cater to medical students. 
-* **Writing Style:** You must adopt a high-yield, bulleted format: strictly use a bulleted hierarchy (no long paragraphs), bold key terms heavily, and organize disease articles using standard section headers (Introduction, Pathophysiology, Presentation, Evaluation, Treatment, Complications). Include high-yield facts specifically for the Thai National Licensing Exam (NL). Do not bold generic category labels (e.g., Mechanism, Causes, Symptoms, Presentation, Evaluation).
-* **Language:** Write the core content in English. Thai is permitted specifically for mnemonics. Thai is also allowed in parentheses for highly region-specific terms.
-* **Formatting & Visuals:** All content is written in Markdown. Integrate clinical images and `mermaid` flowcharts directly within the relevant bullet points rather than in separate figure sections.
-* **Metadata:** Ensure you fill out the required YAML frontmatter fields (like `type`, `specialty`, and `tags`) via ThaiOML Studio.
-* **Editorial Workflow:** We operate on a multi-stage editorial workflow:
+- **Content Focus:** Articles must cater to medical students.
+- **Writing Style:** Follow the recommended style below, using concise bullets, meaningful headings, comparison tables where appropriate, and selective emphasis. Include high-yield facts specifically for the Thai National Licensing Exam (NL).
+- **Language:** Write the core content in English. Thai is permitted specifically for mnemonics. Thai is also allowed in parentheses for highly region-specific terms.
+- **Formatting & Visuals:** All content is written in Markdown. Integrate clinical images and `mermaid` flowcharts directly within the relevant bullet points rather than in separate figure sections.
+- **Metadata:** Ensure you fill out the required YAML frontmatter fields (like `type`, `specialty`, and `tags`) via ThaiOML Studio.
+- **Editorial Workflow:** We operate on a multi-stage editorial workflow:
   1. **Pitch:** Start by creating a new article and filling out the Title and **Abstract** (a short list of the proposed content). Set the `review_status` to `pitch`. You do not need to write the full article yet.
   2. **Approval & Drafting:** An Editor will review the pitch. Once they set the status to `accepted` and assign reviewers, you may proceed to write the full article body. Update the status to `drafting` while working.
   3. **Review:** Once the draft is complete, set the status to `in_review` so the assigned reviewers can evaluate the clinical accuracy.
-* **AI Assistance & Authorship:** EOW and other AI tools may generate complete drafts. Keep these drafts at `review_status: drafting` with human authorship unassigned until a contributor verifies, revises, and accepts responsibility for the article. Record the tool used and the extent of its assistance in the editorial submission and disclose this assistance in the published article, separately from human author credits. Before moving the draft to `in_review`, assign the responsible human contributor as `active_author`, then it shall follows the same expert review and editor publication workflow.
-* **Licensing & Copyright:** By submitting an article, you agree to the [ThaiOML Contributor License Agreement (CLA)](./license-and-cla.md) in the studio. You retain the copyright to your original work, but you grant the ThaiOML Project (and its legal successors or assignees) an irrevocable, non-exclusive right to distribute, modify, and sublicense your contribution (including for commercial use at our discretion). All public content is published under the **CC-BY-NC 4.0** license.
+- **AI Assistance & Authorship:** IOW and other AI tools may generate complete drafts. Keep these drafts at `review_status: drafting` with human authorship unassigned until a contributor verifies, revises, and accepts responsibility for the article. Before moving the draft to `in_review`, assign the responsible human contributor as `active_author`, then it shall follows the same expert review and editor publication workflow.
+- **Licensing & Copyright:** By submitting an article, you agree to the [ThaiOML Contributor License Agreement (CLA)](./license-and-cla.md) in the studio. You retain the copyright to your original work, but you grant the ThaiOML Project (and its legal successors or assignees) an irrevocable, non-exclusive right to distribute, modify, and sublicense your contribution (including for commercial use at our discretion). All public content is published under the **CC-BY-NC 4.0** license.
+
+## Recommended Content Style
+
+Write information-dense but skimable teaching notes for medical students in direct American English. Combine repeated facts and remove filler while retaining mechanisms, examples, exceptions, uncertainty, and evidence. Organize content by clinical meaning.
+
+### Structure and language
+
+- Use the standard disease headings: Introduction, Pathophysiology, Presentation, Evaluation, Treatment, and Complications. For other topics, choose headings that follow their teaching structure.
+- Default to natural, concise fragments for definitions, findings, investigations, indications, and actions when the heading or parent bullet already supplies the subject and scope. Omit repeated disease names, obvious subjects, unnecessary linking verbs, generic introductions, and reminders.
+- Retain complete sentences when they best explain a mechanism, relationship, exception, or uncertainty. Preserve meaningful qualifiers and avoid ambiguous or telegraphic fragments.
+- Use short, specific group labels (e.g., Indications, Mechanism, Monitoring, Expected effect). Within long sections, use third-level headings for distinct clinical subjects when helpful.
+- Give each bullet one finding, explanation, or decision. Put parallel indications, actions, values, or stages on separate lines. Lead with the distinguishing fact or clinical action, followed by its reason or qualification. Normally use one level of child bullets, with another only for genuine subdivisions.
+- Review bullets longer than about 40 words and consecutive long bullets for opportunities to split by meaning. Retain longer coherent explanations where necessary, keeping qualifiers attached to the correct facts.
+- Integrate clinical reasoning: explain why a mechanism causes a finding, why an investigation distinguishes diagnoses, or why a treatment is chosen. Keep mechanisms with their clinical implications where appropriate.
+- State supported limitations where they affect interpretation. Combine shared caveats and omit generic reminders, source-by-source narration, editorial commentary, and recaps that add no teaching information.
+
+### Emphasis and tables
+
+- Reserve bold for a small number of high-value scan anchors, such as distinctive terms, critical findings, and decisions. Headings and group labels already provide visual anchors; ordinary child bullets and most numbers need no additional emphasis.
+- Avoid bolding generic labels, consecutive phrases, every value, long phrases, entire sentences, or paragraphs. The emphasized text alone should direct readers to the most important content.
+- Use tables for genuinely comparable items, such as differential diagnoses, diagnostic criteria, classifications, and management by indication. Use bullets for sequences and causal explanations.
+- For decision rules with multiple thresholds and corresponding actions, prefer a compact table or nested list. Use short, parallel cells with separate columns or rows for distinct comparison dimensions.
+- Place worked examples and shared qualifications outside the table, keeping their relationship to the table clear. Preserve all relevant qualifications and citations. Avoid repeating the table's contents in the surrounding text.
+
+### Evidence details
+
+Keep the main teaching text focused on clinically meaningful findings, their magnitude when relevant, and their interpretation. Diagnostic cutoffs, doses, timing, actionable risks, calculations, monitoring intervals, and other values needed to apply the teaching must remain in the main text with their applicable scope. For statistics and evidence-based medicine topics, also retain the statistical information necessary to understand the concept in the main text.
+
+Preserve supporting study-level numerical and methodological details (effect estimates, confidence intervals, p-values, sample sizes, and heterogeneity) in a local evidence group when they are not necessary to follow the main teaching.
+
+- Use an ordinary Markdown top-level list item containing only `**Evidence details**`, followed by indented child bullets. Place it immediately after the relevant teaching within the same section.
+- Use separate evidence groups for distinct findings when needed to keep the relationship between a finding and its evidence clear.
+- Identify the outcome, study or population, effect measure, adjustment status, and uncertainty as applicable. Preserve exact values and retain uncertainty and qualifiers that materially change interpretation in the main text.
+- Evidence groups are part of the article's public teaching content and require citations. Do not rely on citations alone to preserve numerical details or hide essential clinical decisions in these groups.
+
+### Examples
+
+The following examples illustrate sentence-level concision when the topic and section already establish the subject.
+
+| Unnecessarily verbose                                                                                                            | Preferred teaching notes                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Congenital red-green deficiency causes lifelong difficulty discriminating certain red, green, yellow, and related shades.        | Lifelong difficulty discriminating certain red, green, yellow, and related shades                              |
+| Severity ranges from subtle color differences to major confusion between hues; mild cases may go unnoticed because people adapt. | Subtle color-discrimination difficulty to major hue confusion; mild cases may go unnoticed through adaptation. |
+| Anomaloscope: compare and match colored light mixtures to characterize color discrimination.                                     | Anomaloscope: colored-light matching to characterize color discrimination                                      |
+| Conventional pedigrees use filled symbols for affected people, open symbols for unaffected people, and an arrow for the proband. | Pedigree symbols: filled = affected; open = unaffected; arrow = proband                                        |
+
+The following abbreviated Markdown excerpts illustrate short group labels, separate indications and effects, clinical reasoning, compact comparisons, and separate evidence details. Citation IDs are placeholders for illustration; use verified references in actual articles. These excerpts demonstrate layout and do not establish the required clinical scope or local treatment protocols.
+
+```markdown
+## Treatment
+
+### Exchange transfusion
+
+- Indications:
+  - TSB reaches the exchange-transfusion threshold. [@guideline]
+  - Severe acute bilirubin encephalopathy. [@guideline]
+- Mechanism: removes antibody-coated erythrocytes, circulating maternal antibodies, and bilirubin. [@hemolysis]
+- Double-volume exchange:
+
+|                 |      Term |                  Preterm |
+| --------------- | --------: | -----------------------: |
+| Blood volume    |  80 mL/kg | 100 mL/kg [@transfusion] |
+| Exchange volume | 160 mL/kg | 200 mL/kg [@transfusion] |
+
+- Example: 3-kg term infant → approximately 480 mL. [@transfusion]
+- Expected effect:
+  - Replacement of 80–90% of circulating erythrocytes. [@transfusion]
+  - Transient bilirubin reduction of approximately 50%; rebound possible. [@transfusion]
+- Blood product: crossmatched washed packed red cells with thawed adult fresh-frozen plasma; target hematocrit approximately 40%. [@guideline]
+- Perform according to specialist neonatal and transfusion protocols. [@transfusion]
+```
+
+```markdown
+## Pathophysiology
+
+- The paired Müllerian ducts normally fuse to form the uterus and cervix, followed by resorption of the intervening septum.
+  - Incomplete fusion → bicornuate uterus.
+  - Incomplete septal resorption → septate uterus. [@classification]
+
+| Feature                 | Bicornuate uterus                            | Septate uterus                                         |
+| ----------------------- | -------------------------------------------- | ------------------------------------------------------ |
+| External fundal contour | Deep indentation                             | Relatively preserved                                   |
+| ASRM 2021 criteria      | External indentation >1 cm [@classification] | Internal septum >1 cm and angle <90° [@classification] |
+
+## Evaluation
+
+- Assess both the **endometrial cavity and external fundal contour** to distinguish bicornuate from septate uterus. [@imaging]
+  - **3D transvaginal ultrasonography:** preferred first-line investigation, with or without saline infusion. [@imaging]
+  - MRI: complex or equivocal anatomy. [@imaging]
+  - Hysterosalpingography and hysteroscopy: cannot reliably distinguish the two anomalies alone because they inadequately demonstrate the external fundal contour. [@imaging]
+
+## Complications
+
+- Increased odds of miscarriage, preterm delivery, fetal malpresentation, and fetal growth restriction or small-for-gestational-age birth. These observational associations cannot directly estimate individual absolute risk. [@outcomes]
+- **Evidence details**
+  - 2024 observational meta-analysis: miscarriage in any trimester, OR 2.09 (95% CI 1.47–2.97; six studies). [@outcomes]
+  - Preterm delivery: adjusted OR 4.90 (95% CI 3.93–6.13; seven studies). [@outcomes]
+  - Malpresentation: OR 17.96 (95% CI 12.19–26.47; three studies). [@outcomes]
+  - Fetal growth restriction/SGA: OR 2.75 (95% CI 1.96–3.86; four studies). [@outcomes]
+```
