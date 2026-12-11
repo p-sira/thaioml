@@ -11,6 +11,13 @@ ThaiOML uses PostHog for client and server telemetry. Telemetry must not interru
 - New client events must remain behind the same consent decision.
 - The webapp uses `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` (with the legacy `NEXT_PUBLIC_POSTHOG_KEY` as a fallback) and `NEXT_PUBLIC_POSTHOG_HOST` for ingestion. Pageviews include client-side route changes.
 
+## Trending articles
+
+- `/api/trending` queries aggregate `$pageview` counts from PostHog for the latest rolling seven days and the immediately preceding seven days. Only URLs matching currently published `/articles/` pages are eligible. The preceding week is used only if no eligible article has views in the latest week.
+- The homepage loads the two highest-ranked article links independently of the static content build. Missing configuration, empty results, or a query failure leaves the trending links hidden.
+- Configure `POSTHOG_PROJECT_ID` and `POSTHOG_PERSONAL_API_KEY` as server-only Cloudflare Worker secrets (or in `webapp/.env.local` for local development). Use a project-scoped personal API key with `query:read` permission. `POSTHOG_QUERY_HOST` defaults to `https://us.posthog.com`; set it to the private API host for the project's region. Set `POSTHOG_ARTICLE_HOST` to the public site's hostname to exclude development and staging traffic.
+- Aggregate results are cached for an hour per warm server instance, with public cache headers on successful responses. The API exposes only canonical article titles and URLs; it never returns event details or credentials. No new analytics events or database storage are required.
+
 ## Server telemetry
 
 - `backend/src/backend/api/routes.py` initializes the Python PostHog client from `POSTHOG_API_KEY` and `POSTHOG_HOST`.

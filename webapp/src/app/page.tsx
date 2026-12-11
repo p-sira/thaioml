@@ -1,6 +1,6 @@
-import Link from 'next/link'
 import { goToRandomArticle } from './actions/randomArticle'
 import { Search, Sparkles } from 'lucide-react'
+import { TrendingArticles } from '@/components/TrendingArticles'
 
 export const dynamic = 'force-static';
 export const revalidate = 86400;
@@ -30,22 +30,9 @@ export default async function Home() {
           </div>
         </form>
 
-        {/* Trending Searches & Action Buttons */}
-        <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-6">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-foreground/50">Trending:</span>
-            <div className="flex gap-2">
-              <Link href="/search/?q=hypertension" className="px-3 py-1 rounded-full bg-foreground/5 text-foreground/70 text-sm hover:bg-foreground/10 transition">
-                Hypertension
-              </Link>
-              <Link href="/search/?q=diabetes" className="px-3 py-1 rounded-full bg-foreground/5 text-foreground/70 text-sm hover:bg-foreground/10 transition">
-                Diabetes
-              </Link>
-            </div>
-          </div>
-          
-          <div className="hidden sm:block text-foreground/20">•</div>
-
+        {/* Trending Articles & Action Buttons */}
+        <TrendingArticles />
+        <div className="mt-8 flex items-center justify-center">
           <form action={goToRandomArticle}>
             <button
               type="submit"
