@@ -9,6 +9,7 @@ ThaiOML uses PostHog for client and server telemetry. Telemetry must not interru
 - `CookieBanner` and privacy settings call PostHog's opt-in and opt-out methods when consent changes.
 - Consent is shared through a cookie in production. Do not introduce a competing local-storage value.
 - New client events must remain behind the same consent decision.
+- The webapp uses `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` (with the legacy `NEXT_PUBLIC_POSTHOG_KEY` as a fallback) and `NEXT_PUBLIC_POSTHOG_HOST` for ingestion. Pageviews include client-side route changes.
 
 ## Server telemetry
 
