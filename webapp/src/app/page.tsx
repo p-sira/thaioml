@@ -1,6 +1,13 @@
+import Link from 'next/link'
 import { goToRandomArticle } from './actions/randomArticle'
 import { LibrarySearchBox } from '@/components/LibrarySearchBox'
 import { TrendingArticles } from '@/components/TrendingArticles'
+
+const disciplines = [
+  { title: 'Clinical Microbiology', href: '/articles/medical-microbiology-394820005' },
+  { title: 'Infectious Disease', href: '/articles/infectious-diseases-40733004' },
+  { title: 'Obstetrics and Gynecology', href: '/articles/obstetrics-and-gynecology-394585009' },
+];
 
 export const dynamic = 'force-static';
 export const revalidate = 86400;
@@ -44,6 +51,23 @@ export default async function Home() {
         </div>
 
         <TrendingArticles />
+
+        <nav aria-labelledby="disciplines-heading" className="mt-12 w-full max-w-2xl">
+          <h2 id="disciplines-heading" className="mb-4 text-lg font-semibold text-foreground">
+            Browse by discipline
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {disciplines.map(({ title, href }) => (
+              <Link
+                key={href}
+                href={href}
+                className="flex min-h-16 items-center justify-center rounded-lg border border-foreground/15 px-4 py-3 text-sm font-medium text-foreground transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+              >
+                {title}
+              </Link>
+            ))}
+          </div>
+        </nav>
       </main>
 
       {/* Contributors and Sponsors */}
