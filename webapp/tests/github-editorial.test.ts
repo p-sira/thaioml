@@ -2,7 +2,8 @@
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { Octokit } from 'octokit';
 import matter from 'gray-matter';
-import { getMarkdownFile, moveMarkdownFile, saveMarkdownFile } from '@/app/actions/github';
+import { getMarkdownFile, listEditorialArticles, moveMarkdownFile, saveMarkdownFile } from '@/app/actions/github';
+import { isArticleAssignedTo } from '@/lib/editorial';
 
 jest.mock('@clerk/nextjs/server', () => ({ currentUser: jest.fn(), clerkClient: jest.fn() }));
 jest.mock('octokit', () => ({ Octokit: jest.fn() }));
@@ -19,13 +20,15 @@ const merge = jest.fn();
 const createOrUpdateFileContents = jest.fn();
 const deleteFile = jest.fn();
 const getRef = jest.fn();
+const getTree = jest.fn();
+const graphql = jest.fn();
 const createRef = jest.fn();
 const list = jest.fn();
 const create = jest.fn();
 const requestReviewers = jest.fn();
 const getUserList = jest.fn();
-const mockClient = { rest: { repos: { getContent, getBranch, merge, createOrUpdateFileContents, deleteFile },
-  git: { getRef, createRef }, pulls: { list, create, requestReviewers } } };
+const mockClient = { graphql, rest: { repos: { getContent, getBranch, merge, createOrUpdateFileContents, deleteFile },
+  git: { getRef, getTree, createRef }, pulls: { list, create, requestReviewers } } };
 const stored = (content: string, sha = 'saved-sha') => ({
   data: { type: 'file', content: Buffer.from(content).toString('base64'), sha },
 });
@@ -70,6 +73,49 @@ describe('Editorial server actions', () => {
     await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('not assigned');
     expect(getBranch).not.toHaveBeenCalled();
     expect(createOrUpdateFileContents).not.toHaveBeenCalled();
+  });
+
+  it('lists more than 1,000 drafts in bounded batches from a pinned tree', async () => {
+    signIn('sira', ['admin']);
+    const count = 1304;
+    const sha = (i: number) => i.toString(16).padStart(40, '0');
+    getRef.mockResolvedValue({ data: { object: { sha: 'commit' } } });
+    getTree.mockImplementation(async ({ tree_sha }) => {
+      const directories: Record<string, string> = { commit: 'webapp', webapp: 'content', content: 'docs', docs: 'editorial' };
+      const dir = directories[tree_sha];
+      return { data: { truncated: false, tree: dir ? [{ path: dir, type: 'tree', sha: dir }]
+        : Array.from({ length: count }, (_, i) => ({ path: `article-${i}.md`, type: 'blob', mode: '100644', sha: sha(i + 1) })) } };
+    });
+    graphql.mockImplementation(async (query: string) => ({ repository: Object.fromEntries(
+      Array.from(query.matchAll(/a(\d+):object\(oid:"([a-f0-9]+)"\)/g), ([, alias, oid]) => [`a${alias}`, {
+        text: matter.stringify('# Draft\n', { title: `Article ${parseInt(oid, 16)}`, active_author: 'sira', review_status: 'drafting', references: [] }),
+        isTruncated: false,
+      }]),
+    ) }));
+    const articles = await listEditorialArticles();
+    expect(articles).toHaveLength(count);
+    expect(graphql).toHaveBeenCalledTimes(Math.ceil(count / 50));
+    expect(getContent).not.toHaveBeenCalled();
+    expect(articles[0].data).not.toHaveProperty('references');
+    expect(articles.every(article => isArticleAssignedTo(article, 'sira', {
+      isEditor: true, isAuthor: false, isReviewer: false, isStudentReviewer: false,
+    }))).toBe(true);
+  });
+
+  it('filters unassigned draft metadata on the server', async () => {
+    signIn('kk', ['student_reviewer']);
+    getRef.mockResolvedValue({ data: { object: { sha: 'commit' } } });
+    getTree.mockImplementation(async ({ tree_sha }) => {
+      const directories: Record<string, string> = { commit: 'webapp', webapp: 'content', content: 'docs', docs: 'editorial' };
+      const dir = directories[tree_sha];
+      return { data: { truncated: false, tree: dir ? [{ path: dir, type: 'tree', sha: dir }]
+        : ['a', 'b'].map(letter => ({ path: `${letter}.md`, type: 'blob', mode: '100644', sha: letter.repeat(40) })) } };
+    });
+    graphql.mockResolvedValue({ repository: {
+      a0: { text: draft, isTruncated: false },
+      a1: { text: matter.stringify('# Private\n', { title: 'Unassigned', active_author: 'other' }), isTruncated: false },
+    } });
+    expect(await listEditorialArticles()).toMatchObject([{ path: 'webapp/content/docs/editorial/a.md', data: { title: 'Bacteria' } }]);
   });
 
   it('rejects a proxy review for an unqualified reviewer or against a stale SHA', async () => {

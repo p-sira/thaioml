@@ -78,6 +78,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
+  const [page, setPage] = useState(1);
   const roles = { isEditor, isAuthor, isReviewer, isStudentReviewer };
   const isAssigned = (article: EditorialArticle) => isArticleAssignedTo(article, currentUser, roles);
   const [revisionSlug, setRevisionSlug] = useState('');
@@ -103,6 +104,11 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
   // 3. Group into My Active vs Archived/Others
   const myActiveArticles = filteredArticles.filter(isAssigned);
   const archivedArticles = filteredArticles.filter(article => !isAssigned(article));
+  const displayedArticles = activeTab === 'active' ? myActiveArticles : archivedArticles;
+  const pageSize = 24;
+  const pageCount = Math.max(1, Math.ceil(displayedArticles.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageArticles = displayedArticles.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <>
@@ -124,7 +130,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
               type="text" 
               placeholder="Search articles..." 
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
               className={`${fieldStyles} pl-9`}
             />
           </div>
@@ -132,7 +138,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
             <Filter className="w-4 h-4 text-foreground-muted" />
             <select 
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
               className={fieldStyles}
             >
               <option value="all">All Statuses</option>
@@ -159,7 +165,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
       <div className="border-b border-border">
         <nav className="-mb-px flex space-x-8">
           <button
-            onClick={() => setActiveTab('active')}
+            onClick={() => { setActiveTab('active'); setPage(1); }}
             className={`
               whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
               ${activeTab === 'active' 
@@ -173,7 +179,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
             </span>
           </button>
           <button
-            onClick={() => setActiveTab('archived')}
+            onClick={() => { setActiveTab('archived'); setPage(1); }}
             className={`
               whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
               ${activeTab === 'archived' 
@@ -190,19 +196,16 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {activeTab === 'active' && (
-          <>
-            {myActiveArticles.length === 0 && <p className="text-sm text-foreground-muted italic col-span-full">No active articles found.</p>}
-            {myActiveArticles.map(article => <ArticleCard key={article.path} article={article} currentUser={currentUser} />)}
-          </>
-        )}
-        {activeTab === 'archived' && (
-          <>
-            {archivedArticles.length === 0 && <p className="text-sm text-foreground-muted italic col-span-full">No archived articles found.</p>}
-            {archivedArticles.map(article => <ArticleCard key={article.path} article={article} currentUser={currentUser} />)}
-          </>
-        )}
+        {displayedArticles.length === 0 && <p className="text-sm text-foreground-muted italic col-span-full">No articles found.</p>}
+        {pageArticles.map(article => <ArticleCard key={article.path} article={article} currentUser={currentUser} />)}
       </div>
+      {displayedArticles.length > pageSize && (
+        <nav aria-label="Article pages" className="flex items-center justify-between gap-4 text-sm">
+          <button type="button" className="rounded-md border border-border px-3 py-2 disabled:opacity-50" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button>
+          <span className="text-foreground-muted" aria-live="polite">Page {currentPage} of {pageCount} · {displayedArticles.length} articles</span>
+          <button type="button" className="rounded-md border border-border px-3 py-2 disabled:opacity-50" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
+        </nav>
+      )}
       </main>
     </>
   );

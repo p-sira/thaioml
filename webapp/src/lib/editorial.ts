@@ -49,7 +49,7 @@ export function isArticleAssignedTo(article: EditorialArticle, username: string,
   if (!username) return false
   username = username.toLowerCase()
   const { active_author, assigned_editor, assigned_reviewers, assigned_student_reviewers } = article.data
-  return (roles.isAuthor && usernames(active_author).includes(username))
+  return ((roles.isAuthor || roles.isEditor) && usernames(active_author).includes(username))
     || (roles.isEditor && usernames(assigned_editor).includes(username))
     || (roles.isReviewer && usernames(assigned_reviewers).includes(username))
     || (roles.isStudentReviewer && usernames(assigned_student_reviewers).includes(username))

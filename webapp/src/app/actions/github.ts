@@ -2,7 +2,9 @@
 
 import { Octokit } from 'octokit';
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
+import matter from 'gray-matter';
 import { validateCitationDocument } from '@/lib/citations';
+import type { EditorialArticle, ArticleData } from '@/lib/editorial';
 import {
   assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished, isEditorialRole,
   prepareEditorialDocument, rolesFromMetadata, type ReviewRequest,
@@ -161,48 +163,68 @@ export async function getMarkdownFile(filePath: string) {
   return { content, sha, isStaged: Boolean(draftSha), forbidden: false };
 }
 
-export async function listMarkdownFiles(directoryPath: string) {
-  await editorialUser();
-  if (directoryPath !== 'webapp/content/docs/editorial') throw new Error('Invalid editorial directory.');
+const editorialDirectory = 'webapp/content/docs/editorial';
+const dashboardFields = [
+  'title', 'review_status', 'abstract', 'active_author', 'assigned_editor',
+  'assigned_student_reviewers', 'assigned_reviewers', 'authors', 'editors',
+  'student_reviewers', 'reviewers',
+] as const satisfies readonly (keyof ArticleData)[];
 
+export async function listEditorialArticles(): Promise<EditorialArticle[]> {
+  const { actor } = await editorialUser();
   const octokit = getOctokit();
-
-  // Try fetching from editorial branch first
+  const ref = async (branch: string) => (await octokit.rest.git.getRef({
+    owner: OWNER, repo: REPO, ref: `heads/${branch}`,
+  })).data.object.sha;
+  let treeSha: string;
   try {
-    const { data } = await octokit.rest.repos.getContent({
-      owner: OWNER,
-      repo: REPO,
-      path: directoryPath,
-      ref: 'editorial'
-    });
-
-    if (Array.isArray(data)) {
-      return { files: data.filter(f => f.type === 'file' && f.name.endsWith('.md')) };
-    }
-  } catch (error: unknown) {
-    if (typeof error === 'object' && error !== null && 'status' in error && (error as { status: number }).status !== 404) {
-      throw error;
-    }
+    treeSha = await ref('editorial');
+  } catch (error) {
+    if (!notFound(error)) throw error;
+    treeSha = await ref('main');
   }
 
-  // Fallback to fetching from main
-  try {
-    const { data } = await octokit.rest.repos.getContent({
-      owner: OWNER,
-      repo: REPO,
-      path: directoryPath,
-    });
-
-    if (Array.isArray(data)) {
-      return { files: data.filter(f => f.type === 'file' && f.name.endsWith('.md')) };
-    }
-    return { files: [] };
-  } catch (error: unknown) {
-    if (typeof error === 'object' && error !== null && 'status' in error && (error as { status: number }).status === 404) {
-      return { files: [] };
-    }
-    throw error;
+  // Walk the pinned tree rather than using the Contents API's 1,000-file
+  // directory listing. No unrelated repository blobs need to be loaded.
+  const getTree = async (sha: string) => {
+    const { data } = await octokit.rest.git.getTree({ owner: OWNER, repo: REPO, tree_sha: sha });
+    if (data.truncated) throw new Error('GitHub returned an incomplete editorial tree.');
+    return data.tree;
+  };
+  for (const part of editorialDirectory.split('/')) {
+    const entry = (await getTree(treeSha)).find(entry => entry.path === part && entry.type === 'tree');
+    if (!entry?.sha) return [];
+    treeSha = entry.sha;
   }
+  const files = (await getTree(treeSha)).flatMap(entry =>
+    entry.type === 'blob' && entry.mode === '100644' && entry.path && /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/.test(entry.path)
+      && entry.sha && /^[0-9a-f]{40}$/.test(entry.sha)
+      ? [{ path: `${editorialDirectory}/${entry.path}`, sha: entry.sha }] : []);
+  const batches = Array.from({ length: Math.ceil(files.length / 50) }, (_, i) => files.slice(i * 50, (i + 1) * 50));
+  const articles: EditorialArticle[] = [];
+  type BlobResult = { text: string | null; isTruncated: boolean };
+  for (let i = 0; i < batches.length; i += 4) {
+    const results = await Promise.all(batches.slice(i, i + 4).map(async batch => {
+      // Blob IDs are validated Git object hashes, not user input. Read immutable
+      // objects in bounded batches to avoid thousands of Contents API requests.
+      const fields = batch.map((file, j) => `a${j}:object(oid:"${file.sha}"){... on Blob{text isTruncated}}`).join('\n');
+      const { repository } = await octokit.graphql<{ repository: Record<string, BlobResult | null> }>(
+        `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
+        { owner: OWNER, repo: REPO },
+      );
+      return batch.flatMap((file, j) => {
+        const blob = repository?.[`a${j}`];
+        if (!blob || blob.isTruncated || typeof blob.text !== 'string') {
+          throw new Error(`GitHub returned incomplete article content: ${file.path}`);
+        }
+        if (!canAccessEditorialDocument(blob.text, actor)) return [];
+        const { data } = matter(blob.text);
+        return [{ path: file.path, data: Object.fromEntries(dashboardFields.map(key => [key, data[key]])) as ArticleData }];
+      });
+    }));
+    articles.push(...results.flat());
+  }
+  return articles.sort((a, b) => (a.data.title || a.path).localeCompare(b.data.title || b.path));
 }
 
 export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null) {
