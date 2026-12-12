@@ -2,6 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "thaioml-webapp",
   "main": "worker.js",
+  "preview_urls": true,
   "rules": [
     { "type": "Text", "globs": ["**/studio.html", "**/studio.rsc"], "fallthrough": true }
   ],
@@ -11,9 +12,12 @@
   ],
   "assets": {
     "directory": ".open-next/assets",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": ["/_next/static/*"],
+    "html_handling": "none",
+    "not_found_handling": "none"
   },
-  "vars": {},
+  "vars": { "CF_WORKER_NAME": "thaioml-webapp" },
   "observability": {
     "logs": {
       "enabled": true,

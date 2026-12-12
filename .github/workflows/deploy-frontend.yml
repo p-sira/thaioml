@@ -7,9 +7,15 @@ on:
       - "webapp/**"
       - ".github/workflows/deploy-frontend.yml"
 
+concurrency:
+  group: frontend-production
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      NEXT_DEPLOYMENT_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     defaults:
       run:
         working-directory: webapp
@@ -41,13 +47,22 @@ jobs:
         run: npm run build:worker
 
       - name: Deploy to Cloudflare Workers
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: webapp
-          command: deploy -c wrangler.jsonc --var NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }} --var THAIOML_EDITORIAL_REPOSITORY:${{ vars.THAIOML_EDITORIAL_REPOSITORY }}
-          secrets: |
-            CLERK_SECRET_KEY
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_WORKERS_SCRIPTS_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PREVIEW_DOMAIN: ${{ vars.CF_PREVIEW_DOMAIN }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          THAIOML_EDITORIAL_REPOSITORY: ${{ vars.THAIOML_EDITORIAL_REPOSITORY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+        run: |
+          : "${CF_PREVIEW_DOMAIN:?Set the CF_PREVIEW_DOMAIN repository variable}"
+          secrets_file=$(mktemp)
+          trap 'rm -f "$secrets_file"' EXIT
+          node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY}))' "$secrets_file"
+          npx opennextjs-cloudflare deploy -c wrangler.jsonc \
+            --var "CF_PREVIEW_DOMAIN:$CF_PREVIEW_DOMAIN" \
+            --var "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" \
+            --var "THAIOML_EDITORIAL_REPOSITORY:$THAIOML_EDITORIAL_REPOSITORY" \
+            --secrets-file "$secrets_file"

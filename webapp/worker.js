@@ -5,7 +5,8 @@ import studioHtml from './.next/server/app/studio.html';
 import studioFlight from './.next/server/app/studio.rsc';
 import openNext from './.open-next/worker.js';
 
-export * from './.open-next/worker.js';
+// Next embeds the build's deployment ID in its prerendered HTML.
+const deploymentId = studioHtml.match(/<html\b[^>]*\bdata-dpl-id="([^"]+)"/)?.[1];
 
 const clerk = createClerkClient({
   publishableKey: env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
@@ -24,10 +25,24 @@ async function studioUser(request) {
 }
 
 const worker = {
-  fetch(request, env, ctx) {
+  async fetch(request, env, ctx) {
     // Leave server actions, article editors and all unrelated routes to OpenNext.
     if (request.method === 'GET' || request.method === 'HEAD') {
-      const { pathname } = new URL(request.url);
+      const url = new URL(request.url);
+      const { pathname } = url;
+      if (pathname.startsWith('/_next/static/')) {
+        const requestedId = request.headers.get('x-deployment-id') ?? url.searchParams.get('dpl');
+        if (!requestedId || requestedId === deploymentId) {
+          const response = await env.ASSETS.fetch(request);
+          if (deploymentId && url.searchParams.get('dpl') === deploymentId && (response.ok || response.status === 304)) {
+            const headers = new Headers(response.headers);
+            headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+            return new Response(response.body, { status: response.status, headers });
+          }
+          return response;
+        }
+        return openNext.fetch(request, env, ctx);
+      }
       if (pathname === '/studio' || pathname === '/studio/') {
         const flight = request.headers.get('RSC') === '1';
         return new Response(request.method === 'HEAD' ? null : flight ? studioFlight : studioHtml, {
@@ -35,6 +50,7 @@ const worker = {
             'Content-Type': flight ? 'text/x-component' : 'text/html; charset=utf-8',
             'Cache-Control': 'no-cache',
             Vary: 'RSC',
+            ...(deploymentId ? { 'x-nextjs-deployment-id': deploymentId } : {}),
           },
         });
       }

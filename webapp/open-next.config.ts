@@ -1,3 +1,8 @@
 import { defineCloudflareConfig } from "@opennextjs/cloudflare";
 
-export default defineCloudflareConfig();
+const config = {
+  ...defineCloudflareConfig(),
+  cloudflare: { skewProtection: { enabled: true } },
+};
+
+export default config;
