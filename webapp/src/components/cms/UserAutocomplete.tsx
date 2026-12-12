@@ -5,6 +5,7 @@ import { X, Loader2, User as UserIcon } from 'lucide-react';
 import { FormField } from '@/components/ui/FormField';
 
 interface UserData {
+  id: string;
   username: string;
   name: string;
   imageUrl?: string;
@@ -13,6 +14,8 @@ interface UserData {
 interface UserAutocompleteProps {
   label: string;
   value: string | string[];
+  labels: Record<string, string>;
+  onSelect: (id: string, name: string) => void;
   onChange: (val: string | string[]) => void;
   disabled?: boolean;
   multiple?: boolean;
@@ -20,7 +23,7 @@ interface UserAutocompleteProps {
   requiredRole?: 'student_reviewer' | 'reviewer';
 }
 
-export default function UserAutocomplete({ label, value, onChange, disabled, multiple, placeholder, requiredRole }: UserAutocompleteProps) {
+export default function UserAutocomplete({ label, value, labels, onSelect, onChange, disabled, multiple, placeholder, requiredRole }: UserAutocompleteProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<UserData[]>([]);
   const [loading, setLoading] = useState(false);
@@ -72,25 +75,26 @@ export default function UserAutocomplete({ label, value, onChange, disabled, mul
     };
   }, [query, isOpen, requiredRole]);
 
-  const handleSelect = (username: string) => {
+  const handleSelect = ({ id, name }: UserData) => {
+    onSelect(id, name);
     if (multiple) {
-      if (!currentValues.includes(username)) {
-        onChange([...currentValues, username]);
+      if (!currentValues.includes(id)) {
+        onChange([...currentValues, id]);
       }
       setQuery('');
     } else {
-      onChange(username);
+      onChange(id);
       setQuery('');
       setIsOpen(false);
     }
   };
 
-  const handleRemove = (username: string, e: React.MouseEvent) => {
+  const handleRemove = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (disabled) return;
     
     if (multiple) {
-      onChange(currentValues.filter(u => u !== username));
+      onChange(currentValues.filter(u => u !== id));
     } else {
       onChange('');
     }
@@ -103,11 +107,11 @@ export default function UserAutocomplete({ label, value, onChange, disabled, mul
         className={`w-full min-h-[38px] p-1.5 border border-border rounded-md shadow-sm bg-background flex flex-wrap gap-1.5 items-center ${disabled ? 'bg-surface' : 'focus-within:ring-1 focus-within:ring-accent focus-within:border-accent'}`}
         onClick={() => !disabled && setIsOpen(true)}
       >
-        {currentValues.map(username => (
-          <span key={username} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-surface text-accent border border-border">
-            @{username}
+        {currentValues.map(id => (
+          <span key={id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-surface text-accent border border-border">
+            {labels[id] || 'Contributor'}
             {!disabled && (
-              <button type="button" aria-label={`Remove ${username}`} onClick={(e) => handleRemove(username, e)} className="text-foreground-muted hover:text-foreground">
+              <button type="button" aria-label={`Remove ${labels[id] || 'contributor'}`} onClick={(e) => handleRemove(id, e)} className="text-foreground-muted hover:text-foreground">
                 <X className="w-3 h-3" />
               </button>
             )}
@@ -143,8 +147,8 @@ export default function UserAutocomplete({ label, value, onChange, disabled, mul
           ) : (
             results.map((user) => (
               <div
-                key={user.username}
-                onClick={() => handleSelect(user.username)}
+                key={user.id}
+                onClick={() => handleSelect(user)}
                 className="relative cursor-pointer select-none py-2 pl-3 pr-9 hover:bg-surface flex items-center gap-3"
               >
                 {user.imageUrl ? (
@@ -157,7 +161,7 @@ export default function UserAutocomplete({ label, value, onChange, disabled, mul
                 )}
                 <div className="flex flex-col">
                   <span className="font-medium text-foreground truncate">{user.name}</span>
-                  <span className="text-foreground-muted text-xs truncate">@{user.username}</span>
+                  {user.username && <span className="text-foreground-muted text-xs truncate">@{user.username}</span>}
                 </div>
               </div>
             ))

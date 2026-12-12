@@ -21,11 +21,11 @@ export default function ArticleCredits({ metadata, publication }: { metadata: Pa
           <div key={label}>
             <dt className="inline font-medium text-foreground">{label}: </dt>
             <dd className="inline">
-              {names.map((username, index) => (
-                <Fragment key={username}>
+              {names.map((id, index) => (
+                <Fragment key={id}>
                   {index > 0 && ', '}
-                  <Link href={`/user/${encodeURIComponent(username)}`} prefetch={false} className="underline underline-offset-2 hover:text-accent">
-                    @{username}
+                  <Link href={`/user/${encodeURIComponent(id)}`} prefetch={false} className="underline underline-offset-2 hover:text-accent">
+                    {metadata.contributor_names?.[id] || 'Contributor'}
                   </Link>
                 </Fragment>
               ))}

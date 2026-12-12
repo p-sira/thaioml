@@ -46,10 +46,8 @@ Use `require_role(...)` on protected routes. Do not decode tokens without signat
 
 ## User references
 
-- Clerk user IDs are stable; usernames can change.
-- Public profile routing accepts a username and currently supports Clerk IDs beginning with `user_`.
-- Editorial assignments, cumulative author/editor credit, and review records store usernames. Preserve that representation during focused changes.
-- A migration to stable structured user references must update Studio editing, article frontmatter, profile lookup, rendering, and existing content together.
+- Public profile URLs, editorial assignments, completed credits, and review records use the exact, case-sensitive Clerk user ID. Users can change their usernames without changing those references.
+- Studio looks up new contributors through Clerk and records display labels in article frontmatter for static rendering. The labels have no authorization role.
 
 ### Public profiles and verified credentials
 

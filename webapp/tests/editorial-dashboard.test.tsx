@@ -25,16 +25,16 @@ describe('Editorial dashboard', () => {
     { path: 'webapp/content/docs/articles/asthma.md', data: { title: 'Asthma', review_status: 'published', snomed_id: '195967001' } },
     { path: 'webapp/content/docs/articles/glaucoma.md', data: { title: 'Glaucoma', review_status: 'published' } },
   ];
-  const draft = { path: 'webapp/content/docs/editorial/glaucoma.md', data: { title: 'Glaucoma', review_status: 'drafting', active_author: 'psira' } };
+  const draft = { path: 'webapp/content/docs/editorial/glaucoma.md', data: { title: 'Glaucoma', review_status: 'drafting', active_author: 'user_psira' } };
 
   it.each([
     { roles: ['editor_in_chief'], scope: undefined, data: {} },
     { roles: ['division_editor'], scope: { divisions: ['Ophthalmology'], sections: [] }, data: { editorial_division: ['Ophthalmology'] } },
     { roles: ['section_editor'], scope: { divisions: [], sections: ['Glaucoma'] }, data: { editorial_section: 'Glaucoma' } },
   ])('shows drafts without a personal assignment in Active Articles for $roles', ({ roles, scope, data }) => {
-    const article = { ...draft, data: { ...draft.data, ...data, active_author: 'someone-else' } };
-    render(<DashboardClient actor={{ username: 'psira', roles, scope }} articles={[article]} publishedArticles={published}
-      currentUser="psira" isAdmin={false} isEditor isAuthor={false} isReviewer={false} isStudentReviewer={false} />);
+    const article = { ...draft, data: { ...draft.data, ...data, active_author: 'user_someoneelse' } };
+    render(<DashboardClient actor={{ userId: 'user_psira', roles, scope }} articles={[article]} publishedArticles={published}
+      currentUser="user_psira" isAdmin={false} isEditor isAuthor={false} isReviewer={false} isStudentReviewer={false} />);
     expect(screen.getByRole('button', { name: 'Active Articles 1' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Glaucoma' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Asthma' })).not.toBeInTheDocument();
@@ -43,7 +43,7 @@ describe('Editorial dashboard', () => {
   it('searches both sources, prefers an existing draft, and opens published revisions', async () => {
     fetchPublished.mockResolvedValue(json(published));
     fetchBatch.mockResolvedValue(json({ articles: [draft], hubs: [], nextCursor: null }));
-    render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
     await screen.findByRole('heading', { name: 'Glaucoma' });
     expect(screen.queryByPlaceholderText('Article filename or slug')).not.toBeInTheDocument();
     const search = screen.getByPlaceholderText('Search articles...');
@@ -64,7 +64,7 @@ describe('Editorial dashboard', () => {
 
   it('does not load published revision entries for non-editors', async () => {
     fetchBatch.mockResolvedValue(json({ articles: [draft], hubs: [], nextCursor: null }));
-    render(<DashboardLoader currentUser="psira" isAdmin={false} isEditor={false} isAuthor isReviewer={false} isStudentReviewer={false} />);
+    render(<DashboardLoader currentUser="user_psira" isAdmin={false} isEditor={false} isAuthor isReviewer={false} isStudentReviewer={false} />);
     await screen.findByRole('heading', { name: 'Glaucoma' });
     expect(fetchPublished).not.toHaveBeenCalled();
     expect(screen.queryByRole('link', { name: 'Revise' })).not.toBeInTheDocument();
@@ -75,7 +75,7 @@ describe('Editorial dashboard', () => {
     const nextCursor = { tree: 'a'.repeat(40), offset: 20 };
     fetchBatch.mockResolvedValueOnce(json({ articles: [], hubs: [], nextCursor }))
       .mockResolvedValueOnce(json({ articles: [draft], hubs: [], nextCursor: null }));
-    render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
     const search = screen.getByPlaceholderText('Search articles...');
     fireEvent.change(search, { target: { value: 'glaucoma' } });
     expect(await screen.findByRole('link', { name: 'Revise' })).toBeInTheDocument();
@@ -88,12 +88,12 @@ describe('Editorial dashboard', () => {
   it('loads an initial batch, reveals 10 cards and refills the buffer using the next cursor', async () => {
     const articles = Array.from({ length: 40 }, (_, index) => ({
       path: `webapp/content/docs/editorial/topic-${index}.md`,
-      data: { title: `Topic ${index + 1}`, active_author: 'psira', review_status: 'drafting' },
+      data: { title: `Topic ${index + 1}`, active_author: 'user_psira', review_status: 'drafting' },
     }));
     const nextCursor = { tree: 'a'.repeat(40), offset: 20 };
     fetchBatch.mockResolvedValueOnce(json({ articles: articles.slice(0, 20), hubs: [], nextCursor }))
       .mockResolvedValueOnce(json({ articles: articles.slice(20), hubs: [], nextCursor: null }));
-    render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
     await screen.findByRole('heading', { name: 'Topic 10' });
     expect(screen.getAllByRole('article')).toHaveLength(10);
     expect(screen.getByRole('button', { name: 'All articles' })).toBeInTheDocument();
@@ -114,7 +114,7 @@ describe('Editorial dashboard', () => {
   it('keeps five unique recent visits per account and only links currently visible articles', () => {
     const articles = Array.from({ length: 7 }, (_, index) => ({
       path: `webapp/content/docs/editorial/topic-${index}.md`,
-      data: { title: `Topic ${index}`, active_author: index === 6 ? 'someone-else' : 'psira' },
+      data: { title: `Topic ${index}`, active_author: index === 6 ? 'user_someoneelse' : 'user_psira' },
     }));
     const visit = render(<RecordStudioVisit userId="user_a" path={articles[0].path} />);
     for (const article of [...articles.slice(1), articles[3]]) {
@@ -122,7 +122,7 @@ describe('Editorial dashboard', () => {
     }
     visit.rerender(<RecordStudioVisit userId="user_b" path={articles[1].path} />);
     const dashboard = (historyUserId: string) => <DashboardClient historyUserId={historyUserId} articles={articles}
-      currentUser="psira" isAdmin={false} isEditor={false} isAuthor isReviewer={false} isStudentReviewer={false} />;
+      currentUser="user_psira" isAdmin={false} isEditor={false} isAuthor isReviewer={false} isStudentReviewer={false} />;
     const view = render(dashboard('user_a'));
     const recent = screen.getByRole('region', { name: 'Recently opened' });
     expect(within(recent).getAllByRole('link').map(link => link.textContent)).toEqual(['Topic 3', 'Topic 5', 'Topic 4', 'Topic 2']);
@@ -132,7 +132,7 @@ describe('Editorial dashboard', () => {
 
   it('shows a reload control when the batch request fails', async () => {
     fetchBatch.mockResolvedValueOnce({ ok: false });
-    render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
     expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeInTheDocument();
     expect(fetchBatch).toHaveBeenCalledTimes(1);
   });
@@ -141,12 +141,12 @@ describe('Editorial dashboard', () => {
     fetchBatch.mockResolvedValueOnce(json({
       articles: [
         { path: '409822003.md', data: { title: 'Bacteria' } },
-        { path: '65195000.md', data: { title: 'Staphylococcus', active_author: 'psira', review_status: 'drafting', id: '65195000', type: 'organism' } },
+        { path: '65195000.md', data: { title: 'Staphylococcus', active_author: 'user_psira', review_status: 'drafting', id: '65195000', type: 'organism' } },
       ],
       hubs: [{ path: '409822003.md', body: '## Gram-positive bacteria\n- [Staphylococcus](snomed:65195000)' }],
       nextCursor: null,
     }));
-    render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Microbiology 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Bacteria 2' }));
     expect(screen.getByRole('heading', { name: 'Staphylococcus' })).toBeInTheDocument();
@@ -156,9 +156,9 @@ describe('Editorial dashboard', () => {
   it('reveals active drafts incrementally and searches loaded articles', () => {
     const articles = Array.from({ length: 1304 }, (_, index) => ({
       path: `webapp/content/docs/editorial/topic-${index}.md`,
-      data: { title: `Topic ${index + 1}`, review_status: 'drafting', active_author: 'psira' },
+      data: { title: `Topic ${index + 1}`, review_status: 'drafting', active_author: 'user_psira' },
     }));
-    render(<DashboardClient articles={articles} currentUser="psira" isAdmin isEditor
+    render(<DashboardClient articles={articles} currentUser="user_psira" isAdmin isEditor
       isAuthor={false} isReviewer={false} isStudentReviewer={false} />);
     expect(screen.getAllByRole('article')).toHaveLength(10);
     expect(screen.getByText('Showing 10 of 1304 articles')).toBeInTheDocument();
@@ -176,12 +176,12 @@ describe('Editorial dashboard', () => {
       data: {
         title: `Topic ${index + 1}`,
         review_status: index % 2 === 0 ? 'drafting' : 'in_review',
-        active_author: index === 59 ? 'someone-else' : 'psira',
+        active_author: index === 59 ? 'user_someoneelse' : 'user_psira',
         specialty: index < 30 ? ['Microbiology'] : ['Pediatrics'],
         editorial_section: index < 30 ? ['Bacteria'] : [],
       },
     }));
-    render(<DashboardClient articles={articles} currentUser="psira" isAdmin={false} isEditor={false}
+    render(<DashboardClient articles={articles} currentUser="user_psira" isAdmin={false} isEditor={false}
       isAuthor isReviewer={false} isStudentReviewer={false} />);
     expect(screen.getByRole('button', { name: 'All articles 59' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Microbiology 30' }));

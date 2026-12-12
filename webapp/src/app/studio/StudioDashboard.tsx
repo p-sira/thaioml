@@ -15,14 +15,14 @@ function SignedInDashboard() {
   if (!user) redirect(signIn);
 
   // These flags control presentation only. Each batch checks fresh Clerk metadata.
-  const actor = editorialActor(user.username ?? '', user.publicMetadata);
+  const actor = editorialActor(user.id, user.publicMetadata);
   const permissions = editorialRoleFlags(actor.roles);
-  if (!permissions || !user.username) return <AccessRestricted />;
+  if (!permissions) return <AccessRestricted />;
   return (
     <DashboardLoader
       key={JSON.stringify([user.id, actor])}
       historyUserId={user.id}
-      currentUser={user.username}
+      currentUser={user.id}
       actor={actor}
       {...permissions}
       newArticleForm={permissions.isEditor || permissions.isAuthor ? <NewArticleForm /> : undefined}

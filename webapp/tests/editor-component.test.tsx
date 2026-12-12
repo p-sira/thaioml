@@ -28,7 +28,8 @@ title: "Management of Essential Hypertension"
 snomed_id: "38341003"
 abstract: "Clinical guideline summary"
 review_status: drafting
-active_author: "author_dr_somchai"
+active_author: "user_authorSomchai"
+contributor_names: {user_authorSomchai: Dr Somchai}
 comments:
   - id: "comment_test_1"
     createdAt: "2026-10-08T10:00:00.000Z"
@@ -117,7 +118,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     );
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      '@author_dr_somchai is currently the active author',
+      'Dr Somchai is currently the active author',
     );
   });
 
@@ -218,19 +219,19 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
   });
 
   it('records a confirmed proxy review against the exact saved revision and displays server credits', async () => {
-    const source = '---\ntitle: Review draft\nreview_status: in_review\nactive_author: sira\nauthors: [sira]\nassigned_reviewers: [professor]\nassigned_student_reviewers: [kk]\n---\n\nClinical content.\n';
-    const canonical = source.replace('in_review', 'approved').replace('---\n\nClinical', 'reviewers: [professor]\nlast_medical_review: "2026-12-12"\nreview_history:\n  - reviewer: professor\n    kind: professional\n    revision: abc\n    reviewed_at: "2026-12-12T00:00:00Z"\n    recorded_by: p-sira\n---\n\nClinical');
+    const source = '---\ntitle: Review draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
+    const canonical = source.replace('in_review', 'approved').replace('---\n\nClinical', 'reviewers: [user_professor]\nlast_medical_review: "2026-12-12"\nreview_history:\n  - reviewer: user_professor\n    kind: professional\n    revision: abc\n    reviewed_at: "2026-12-12T00:00:00Z"\n    recorded_by: user_sira\n---\n\nClinical');
     jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({ success: true, content: canonical, sha: 'approved-sha' });
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     const record = screen.getByRole('button', { name: 'Record review' });
     expect(record).toBeDisabled();
-    fireEvent.click(screen.getByRole('checkbox', { name: /received verbal or written confirmation from @professor/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /received verbal or written confirmation from Professor/i }));
     expect(record).toBeEnabled();
     fireEvent.click(record);
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
       'webapp/content/docs/editorial/test.md', source, expect.any(String), 'draft-sha',
-      { kind: 'professional', reviewer: 'professor', confirmed: true },
+      { kind: 'professional', reviewer: 'user_professor', confirmed: true },
     ));
     await waitFor(() => expect(screen.getByText('Review history (1)')).toBeInTheDocument());
     expect(screen.getByDisplayValue('Approved')).toBeInTheDocument();
@@ -239,24 +240,24 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
   });
 
   it('lets an assigned student reviewer confirm their own review without enabling article editing', async () => {
-    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: sira\nauthors: [sira]\nassigned_reviewers: [professor]\nassigned_student_reviewers: [kk]\n---\n\nClinical content.\n';
-    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isStudentReviewer currentUser="kk" />);
+    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isStudentReviewer currentUser="user_student" />);
     expect(screen.getByTitle('Bold (Ctrl+B)')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     expect(screen.getByDisplayValue('Draft')).toBeDisabled();
     expect(screen.getByLabelText('Review type')).toHaveValue('student');
     expect(screen.getByRole('option', { name: 'Approved' })).toBeDisabled();
-    expect(screen.queryByRole('option', { name: '@professor' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Professor' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: /I confirm that I have reviewed/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Record review' }));
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
       'webapp/content/docs/editorial/test.md', source, expect.any(String), 'draft-sha',
-      { kind: 'student', reviewer: 'kk', confirmed: true },
+      { kind: 'student', reviewer: 'user_student', confirmed: true },
     ));
   });
 
   it('lets an editor approve a saved article and then select Published without a reviewer', async () => {
-    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: sira\nauthors: [sira]\n---\n\nClinical content.\n';
+    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\n---\n\nClinical content.\n';
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     expect(screen.getByRole('option', { name: 'Approved' })).toBeEnabled();
@@ -267,7 +268,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
   });
 
   it('requires a saved revision before recording reviews', () => {
-    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: sira\nauthors: [sira]\nassigned_reviewers: [professor]\n---\n\nClinical content.\n';
+    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\n---\n\nClinical content.\n';
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Changed title' } });

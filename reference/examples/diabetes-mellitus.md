@@ -21,16 +21,21 @@ review_status: drafting
 abstract: >-
   Internal format example: diagnosis, insulin physiology and complication
   prevention. Editorial identities are fictional; clinical review is pending.
-active_author: example-author
-assigned_editor: example-editor
+active_author: user_ExampleAuthor
+assigned_editor: user_ExampleEditor
 authors:
-  - example-author
+  - user_ExampleAuthor
 editors:
-  - example-editor
+  - user_ExampleEditor
 assigned_student_reviewers:
-  - example-student-reviewer
+  - user_ExampleStudent
 assigned_reviewers:
-  - example-reviewer
+  - user_ExampleReviewer
+contributor_names:
+  user_ExampleAuthor: Example Author
+  user_ExampleEditor: Example Editor
+  user_ExampleStudent: Example Student Reviewer
+  user_ExampleReviewer: Example Reviewer
 student_reviewers: []
 reviewers: []
 review_history: []

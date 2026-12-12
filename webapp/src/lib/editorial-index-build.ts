@@ -39,23 +39,23 @@ export function buildEditorialDashboards(entries: IndexEntry[]) {
   const byUser = new Map<string, IndexEntry[]>();
   for (const entry of entries) {
     const { active_author, assigned_student_reviewers, assigned_reviewers } = entry.data;
-    const usernames = new Set([name(active_author), ...names(assigned_student_reviewers), ...names(assigned_reviewers)]);
-    usernames.delete('');
-    for (const username of usernames) {
-      const assigned = byUser.get(username) ?? [];
+    const userIds = new Set([name(active_author), ...names(assigned_student_reviewers), ...names(assigned_reviewers)]);
+    userIds.delete('');
+    for (const userId of userIds) {
+      const assigned = byUser.get(userId) ?? [];
       assigned.push(entry);
-      byUser.set(username, assigned);
+      byUser.set(userId, assigned);
     }
   }
 
-  const assignedDashboards = Object.fromEntries([...byUser].map(([username, assigned]) => {
+  const assignedDashboards = Object.fromEntries([...byUser].map(([userId, assigned]) => {
     const snapshots: Record<string, string> = {};
     for (let mask = 1; mask < (1 << assignmentRoles.length); mask++) {
       const roles = assignmentRoles.filter((_, index) => mask & (1 << index));
-      const visible = assigned.filter(({ data }) => canAccessEditorialMetadata(data, { username, roles }));
-      if (visible.length) snapshots[mask] = write(assignedDashboardPath(username, mask), visible);
+      const visible = assigned.filter(({ data }) => canAccessEditorialMetadata(data, { userId, roles }));
+      if (visible.length) snapshots[mask] = write(assignedDashboardPath(userId, mask), visible);
     }
-    return [username, snapshots];
+    return [userId, snapshots];
   }));
   return { files, dashboard: write(dashboardPath, entries), assignedDashboards };
 }

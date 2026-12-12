@@ -1,3 +1,4 @@
+import { editorialUserId } from './editorial-access'
 import { ARTICLE_PAGE_SIZE } from './article-pagination'
 
 export const ARTICLE_STATUSES = [
@@ -25,6 +26,7 @@ export interface ArticleData {
   assigned_reviewers?: string | string[]
   assigned_student_reviewers?: string | string[]
   active_author?: string
+  contributor_names?: Record<string, string>
   authors?: string[]
   editors?: string[]
   student_reviewers?: string[]
@@ -43,11 +45,11 @@ export interface ReviewRecord {
   recorded_by: string
 }
 
-export function usernames(value: unknown): string[] {
+export function contributorIds(value: unknown): string[] {
   const names = Array.isArray(value)
     ? value.filter((name): name is string => typeof name === 'string' && Boolean(name.trim()))
     : typeof value === 'string' && value.trim() ? value.split(',').map(name => name.trim()).filter(Boolean) : []
-  return [...new Set(names.map(name => name.trim().toLowerCase()))]
+  return [...new Set(names.map(name => name.trim()).filter(id => editorialUserId.test(id)))]
 }
 
 export interface EditorialArticle {
@@ -94,12 +96,11 @@ export function applyEditorialCollections(articles: EditorialArticle[], membersh
   })
 }
 
-export function isArticleAssignedTo(article: EditorialArticle, username: string, roles = { isAuthor: true, isEditor: true, isReviewer: true, isStudentReviewer: true }) {
-  if (!username) return false
-  username = username.toLowerCase()
+export function isArticleAssignedTo(article: EditorialArticle, userId: string, roles = { isAuthor: true, isEditor: true, isReviewer: true, isStudentReviewer: true }) {
+  if (!userId) return false
   const { active_author, assigned_editor, assigned_reviewers, assigned_student_reviewers } = article.data
-  return ((roles.isAuthor || roles.isEditor) && usernames(active_author).includes(username))
-    || (roles.isEditor && usernames(assigned_editor).includes(username))
-    || (roles.isReviewer && usernames(assigned_reviewers).includes(username))
-    || (roles.isStudentReviewer && usernames(assigned_student_reviewers).includes(username))
+  return ((roles.isAuthor || roles.isEditor) && contributorIds(active_author).includes(userId))
+    || (roles.isEditor && contributorIds(assigned_editor).includes(userId))
+    || (roles.isReviewer && contributorIds(assigned_reviewers).includes(userId))
+    || (roles.isStudentReviewer && contributorIds(assigned_student_reviewers).includes(userId))
 }

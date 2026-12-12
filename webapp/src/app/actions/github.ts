@@ -9,7 +9,7 @@ import { attachmentImage } from '@/lib/image-bytes';
 import { branchHead, commitFiles, gitBlobSha, listGitImages, readGitImage } from '@/lib/github-media';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, publicRepository, type Repository } from '@/lib/github-config';
-import { canEditEditorialMetadata, editorialActor, editorialRoleFlags, rolesFromMetadata } from '@/lib/editorial-access';
+import { canEditEditorialMetadata, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
 import {
   assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished,
   prepareEditorialDocument, type ReviewRequest,
@@ -28,15 +28,48 @@ async function getEditorialStore(octokit: Octokit) {
 async function editorialUser() {
   const user = await currentUser();
   if (!user) throw new Error('Unauthorized');
-  const actor = editorialActor(user.username ?? '', user.publicMetadata);
-  if (!actor.username || !editorialRoleFlags(actor.roles)) throw new Error('Forbidden');
+  const actor = editorialActor(user.id, user.publicMetadata);
+  if (!editorialRoleFlags(actor.roles)) throw new Error('Forbidden');
   return { user, actor };
 }
 
-async function reviewerRoles(username: string) {
+async function reviewerRoles(userId: string) {
   const client = await clerkClient();
-  const { data } = await client.users.getUserList({ username: [username], limit: 1 });
-  return rolesFromMetadata(data.find(user => user.username?.toLowerCase() === username.toLowerCase())?.publicMetadata);
+  const user = await client.users.getUser(userId);
+  return rolesFromMetadata(user.publicMetadata);
+}
+
+async function withContributorNames(previous: string | null, content: string) {
+  const { data, content: body } = parseArticleDocument(content);
+  const saved = previous ? parseArticleDocument(previous).data.contributor_names : undefined;
+  const ids = new Set([
+    ...['active_author', 'assigned_editor', 'assigned_student_reviewers', 'assigned_reviewers', 'authors', 'editors', 'student_reviewers', 'reviewers']
+      .flatMap(key => names(data[key])),
+    ...data.review_history.flatMap((record: { reviewer: string; recorded_by: string }) => [record.reviewer, record.recorded_by]),
+  ]);
+  const labels: Record<string, string> = {};
+  const missing = [...ids].filter(id => {
+    const label = saved?.[id];
+    if (typeof label !== 'string' || !label.trim()) return true;
+    labels[id] = label;
+    return false;
+  });
+  if (missing.length) {
+    const client = await clerkClient();
+    for (let offset = 0; offset < missing.length; offset += 100) {
+      const userId = missing.slice(offset, offset + 100);
+      const { data: users } = await client.users.getUserList({ userId, limit: userId.length });
+      const byId = new Map(users.map(user => [user.id, user]));
+      for (const id of userId) {
+        const user = byId.get(id);
+        if (!user) throw new Error('Select an existing ThaiOML account for each contributor.');
+        labels[id] = user.fullName || user.username || 'Contributor';
+      }
+    }
+  }
+  if (ids.size) data.contributor_names = labels;
+  else delete data.contributor_names;
+  return stringifyArticleDocument(body, data);
 }
 
 function notFound(error: unknown) {
@@ -94,7 +127,7 @@ async function editableMediaDraft(filePath: string, expectedSha: string) {
   assertExpectedRevision(draft.sha, expectedSha);
   const { data, content: body } = parseArticleDocument(draft.content);
   const editor = canEditEditorialMetadata(data, actor);
-  const author = actor.roles.includes('author') && typeof data.active_author === 'string' && data.active_author.toLowerCase() === actor.username.toLowerCase();
+  const author = actor.roles.includes('author') && typeof data.active_author === 'string' && data.active_author === actor.userId;
   if ((!editor && !author) || !['accepted', 'drafting', 'in_review', 'approved'].includes(data.review_status)) {
     throw new Error('Only the active author or an editor may manage images in a saved draft.');
   }
@@ -170,6 +203,7 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   if (reviewRequest && !initial.draftSha) throw new Error('Save the editorial draft before recording a review.');
   content = trustedMediaDocument(initial.content, content, filePath);
   content = await prepareEditorialDocument({ previous: initial.content, proposed: content, actor, request: reviewRequest, reviewerRoles });
+  content = await withContributorNames(initial.content, content);
 
   // The private ref update cannot detect changes to the public source when
   // this save stages an article for revision.
@@ -210,6 +244,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   assertExpectedRevision(draft.sha, expectedSha);
   content = trustedMediaDocument(draft.content, content, oldPath);
   content = await prepareEditorialDocument({ previous: draft.content, proposed: content, actor, publishing: true, reviewerRoles });
+  content = await withContributorNames(draft.content, content);
   const slug = articleSlug(oldPath);
   const inventory = mediaInventory(parseArticleDocument(draft.content).data.media_inventory);
   const publishedInventory = publicationMedia(parseArticleDocument(content).content, slug, inventory);

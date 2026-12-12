@@ -75,15 +75,15 @@ it('rejects invalid sessions and readers before GitHub access', async () => {
   expect(anonymous.headers.get('cache-control')).toBe('private, no-store');
   expect(clerk.users.getUser).not.toHaveBeenCalled();
   clerk.authenticateRequest.mockResolvedValue({ isAuthenticated: true, toAuth: () => ({ userId: 'user_test' }) });
-  clerk.users.getUser.mockResolvedValue({ username: 'reader', publicMetadata: {} });
+  clerk.users.getUser.mockResolvedValue({ id: 'user_reader', username: 'reader', publicMetadata: {} });
   expect((await request(api)).status).toBe(403);
   expect(loadEditorialBatch).not.toHaveBeenCalled();
 });
 
 it('uses current Clerk assignments for each batch and never caches the response', async () => {
   clerk.authenticateRequest.mockResolvedValue({ isAuthenticated: true, toAuth: () => ({ userId: 'user_test' }) });
-  clerk.users.getUser.mockResolvedValueOnce({ username: 'sam', publicMetadata: { roles: ['author'] } })
-    .mockResolvedValueOnce({ username: 'sam', publicMetadata: {} });
+  clerk.users.getUser.mockResolvedValueOnce({ id: 'user_sam', username: 'renamed', publicMetadata: { roles: ['author'] } })
+    .mockResolvedValueOnce({ id: 'user_sam', username: 'renamed', publicMetadata: {} });
   loadEditorialBatch.mockResolvedValue({ articles: [], hubs: [], nextCursor: null });
   const response = await request(api);
   expect(response.status).toBe(200);
@@ -92,14 +92,14 @@ it('uses current Clerk assignments for each batch and never caches the response'
     acceptsToken: 'session_token', authorizedParties: ['https://example.com'],
   });
   expect(clerk.users.getUser).toHaveBeenCalledWith('user_test');
-  expect(loadEditorialBatch).toHaveBeenCalledWith({ username: 'sam', roles: ['author'] }, null);
+  expect(loadEditorialBatch).toHaveBeenCalledWith({ userId: 'user_sam', roles: ['author'] }, null);
   expect((await request(api)).status).toBe(403);
   expect(loadEditorialBatch).toHaveBeenCalledTimes(1);
 });
 
 it('streams the dashboard without caching it', async () => {
   clerk.authenticateRequest.mockResolvedValueOnce({ isAuthenticated: true, toAuth: () => ({ userId: 'user_test' }) });
-  clerk.users.getUser.mockResolvedValueOnce({ username: 'sam', publicMetadata: { roles: ['editor'] } });
+  clerk.users.getUser.mockResolvedValueOnce({ id: 'user_sam', username: 'renamed', publicMetadata: { roles: ['editor'] } });
   const snapshot = Response.json({ articles: [], collections: [], hubs: [], nextCursor: null });
   loadEditorialBatch.mockResolvedValueOnce({ dashboard: snapshot.body });
   const response = await request(api);

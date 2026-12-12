@@ -14,12 +14,12 @@ const query = jest.mocked(githubQuery);
 const tree = 'a'.repeat(40);
 const shard = 'b'.repeat(40);
 const dashboard = 'c'.repeat(40);
-const article = { path: 'webapp/content/docs/editorial/sample.md', data: { active_author: 'someone-else' } };
+const article = { path: 'webapp/content/docs/editorial/sample.md', data: { active_author: 'user_someoneelse' } };
 const indexed = {
   visibility: 'PRIVATE',
   ref: { name: 'editorial' },
   object: { oid: tree },
-  manifest: { text: JSON.stringify({ version: 1, tree, count: 1, shards: [shard], dashboard }), isTruncated: false },
+  manifest: { text: JSON.stringify({ version: 2, tree, count: 1, shards: [shard], dashboard }), isTruncated: false },
   shard: { oid: shard, text: JSON.stringify([article]), isTruncated: false },
   dashboard: { oid: dashboard },
 };
@@ -33,7 +33,7 @@ it.each(['editor', 'admin', 'editor_in_chief'])('streams the private dashboard f
   query.mockResolvedValueOnce(indexed);
   const snapshot = Response.json({ articles: [article], collections: [], hubs: [], nextCursor: null });
   const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(snapshot);
-  const result = await loadEditorialBatch({ username: 'viewer', roles: [role] }, null);
+  const result = await loadEditorialBatch({ userId: 'user_viewer', roles: [role] }, null);
   expect(result).toEqual({ dashboard: snapshot.body });
   expect(read).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledWith(`https://api.github.com/repos/example/editorial/git/blobs/${dashboard}`,
@@ -49,11 +49,11 @@ it.each([
   const unrelated = { path: 'webapp/content/docs/editorial/other.md', data: other };
   query.mockResolvedValueOnce({
     ...indexed,
-    manifest: { text: JSON.stringify({ version: 1, tree, count: 2, shards: [shard], dashboard, assignedDashboards: {} }) },
+    manifest: { text: JSON.stringify({ version: 2, tree, count: 2, shards: [shard], dashboard, assignedDashboards: {} }) },
     shard: { oid: shard, text: JSON.stringify([match, unrelated]) },
   });
   const read = jest.spyOn(globalThis, 'fetch');
-  const actor = editorialActor('viewer', { roles: ['editor', role, 'author'], ...metadata });
+  const actor = editorialActor('user_viewer', { roles: ['editor', role, 'author'], ...metadata });
   expect(await loadEditorialBatch(actor, null)).toEqual({ articles: [match], collections: [], hubs: [], nextCursor: null });
   expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({ includeDashboard: false }));
   expect(read).not.toHaveBeenCalled();
@@ -62,11 +62,11 @@ it.each([
 it('filters the shard for an author even if GitHub returns a dashboard pointer', async () => {
   query.mockResolvedValueOnce(indexed);
   const read = jest.spyOn(globalThis, 'fetch');
-  expect(await loadEditorialBatch({ username: 'viewer', roles: ['author'] }, null))
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author'] }, null))
     .toEqual({ articles: [], collections: [], hubs: [], nextCursor: null });
   expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({
     includeDashboard: true,
-    dashboard: 'refs/heads/editorial:webapp/content/index/assigned/viewer/1.json',
+    dashboard: 'refs/heads/editorial:webapp/content/index/assigned/user_viewer/1.json',
   }));
   expect(read).not.toHaveBeenCalled();
 });
@@ -77,16 +77,16 @@ it('streams the verified snapshot for the current viewer and role combination', 
     ...indexed,
     manifest: {
       ...indexed.manifest,
-      text: JSON.stringify({ ...JSON.parse(indexed.manifest.text), assignedDashboards: { viewer: { 5: oid } } }),
+      text: JSON.stringify({ ...JSON.parse(indexed.manifest.text), assignedDashboards: { user_viewer: { 5: oid } } }),
     },
     dashboard: { oid },
   });
   const snapshot = Response.json({ articles: [], collections: [], hubs: [], nextCursor: null });
   const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(snapshot);
-  expect(await loadEditorialBatch({ username: 'Viewer', roles: ['author', 'reviewer'] }, null))
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author', 'reviewer'] }, null))
     .toEqual({ dashboard: snapshot.body });
   expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({
-    dashboard: 'refs/heads/editorial:webapp/content/index/assigned/viewer/5.json',
+    dashboard: 'refs/heads/editorial:webapp/content/index/assigned/user_viewer/5.json',
   }));
   expect(read).toHaveBeenCalledTimes(1);
 });
@@ -96,12 +96,12 @@ it('returns a complete empty dashboard when a current index has no snapshot for 
     ...indexed,
     manifest: {
       ...indexed.manifest,
-      text: JSON.stringify({ ...JSON.parse(indexed.manifest.text), assignedDashboards: { viewer: { 1: dashboard } } }),
+      text: JSON.stringify({ ...JSON.parse(indexed.manifest.text), assignedDashboards: { user_viewer: { 1: dashboard } } }),
     },
     dashboard: null,
   });
   const read = jest.spyOn(globalThis, 'fetch');
-  expect(await loadEditorialBatch({ username: 'viewer', roles: ['reviewer'] }, null))
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['reviewer'] }, null))
     .toEqual({ articles: [], collections: [], hubs: [], nextCursor: null });
   expect(read).not.toHaveBeenCalled();
   expect(query).toHaveBeenCalledTimes(1);
@@ -110,7 +110,7 @@ it('returns a complete empty dashboard when a current index has no snapshot for 
 it('falls back to the first verified shard when the dashboard SHA differs', async () => {
   query.mockResolvedValueOnce({ ...indexed, dashboard: { oid: 'd'.repeat(40) } });
   const read = jest.spyOn(globalThis, 'fetch');
-  expect(await loadEditorialBatch({ username: 'viewer', roles: ['editor'] }, null))
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['editor'] }, null))
     .toEqual({ articles: [article], collections: [], hubs: [], nextCursor: null });
   expect(read).not.toHaveBeenCalled();
 });
@@ -118,7 +118,7 @@ it('falls back to the first verified shard when the dashboard SHA differs', asyn
 it('falls back to the first verified shard when the dashboard blob is unavailable', async () => {
   query.mockResolvedValueOnce(indexed);
   jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
-  expect(await loadEditorialBatch({ username: 'viewer', roles: ['editor'] }, null))
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['editor'] }, null))
     .toEqual({ articles: [article], collections: [], hubs: [], nextCursor: null });
   expect(query).toHaveBeenCalledTimes(1);
 });

@@ -7,7 +7,7 @@ import { ARTICLE_PAGE_SIZE, paginationPageNumbers } from '@/lib/article-paginati
 import { CONTRIBUTION_ASSET_DIRECTORY, contributionFilename, type Contribution } from '@/lib/contributions';
 import { buttonStyles } from '@/components/ui/Button';
 
-export default function ProfileContributions({ username, total }: { username: string; total: number }) {
+export default function ProfileContributions({ userId, total }: { userId: string; total: number }) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ page: number; attempt: number; articles: Contribution[] | null }>();
@@ -21,7 +21,7 @@ export default function ProfileContributions({ username, total }: { username: st
     const controller = new AbortController();
     async function loadPage() {
       try {
-        const response = await fetch(`/${CONTRIBUTION_ASSET_DIRECTORY}/${contributionFilename(username, currentPage)}`, { signal: controller.signal });
+        const response = await fetch(`/${CONTRIBUTION_ASSET_DIRECTORY}/${contributionFilename(userId, currentPage)}`, { signal: controller.signal });
         if (!response.ok) throw new Error('Unable to load contributions.');
         const articles: Contribution[] = await response.json();
         if (!Array.isArray(articles) || articles.length !== expectedCount) throw new Error('Contribution page changed.');
@@ -32,7 +32,7 @@ export default function ProfileContributions({ username, total }: { username: st
     }
     void loadPage();
     return () => controller.abort();
-  }, [username, total, currentPage, attempt, expectedCount]);
+  }, [userId, total, currentPage, attempt, expectedCount]);
 
   const pageButton = buttonStyles({ variant: 'ghost', size: 'sm', className: 'min-w-8 justify-center tabular-nums' });
 

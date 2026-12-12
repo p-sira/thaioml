@@ -13,7 +13,7 @@ export default async function StudioConcept({ params }: { params: Promise<{ id: 
   let path: string | undefined;
   let unavailable = false;
   try {
-    if (user.username) path = await findEditorialConcept(id, editorialActor(user.username, user.publicMetadata));
+    path = await findEditorialConcept(id, editorialActor(user.id, user.publicMetadata));
   } catch (error) {
     console.error('Studio concept lookup failed', error instanceof Error ? error.message : 'Unknown error');
     unavailable = true;

@@ -7,6 +7,6 @@ export interface Contribution {
   type?: string;
 }
 
-export function contributionFilename(username: string, page: number) {
-  return `u-${encodeURIComponent(username.toLowerCase())}-${page}.json`;
+export function contributionFilename(userId: string, page: number) {
+  return `u-${encodeURIComponent(userId)}-${page}.json`;
 }

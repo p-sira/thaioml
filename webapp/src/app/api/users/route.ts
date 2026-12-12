@@ -31,13 +31,11 @@ export async function GET(request: Request) {
       limit: 20,
     });
     
-    const usersData = response.data.filter(user => user.username && (!role || getUserRoles(user).includes(role)));
+    const usersData = response.data.filter(user => !role || getUserRoles(user).includes(role));
     
     const users = usersData.map((u: User) => {
       const name = `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.username || "Unknown";
       return {
-        value: u.username || u.id,
-        label: `${name} (@${u.username})`,
         name: name,
         username: u.username,
         imageUrl: u.imageUrl,

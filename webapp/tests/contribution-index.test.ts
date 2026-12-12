@@ -27,21 +27,21 @@ describe('Public contribution index', () => {
   const timestamp = (date: string) => Date.parse(date);
 
   it('includes completed public credits once per article and sorts by the contributor-specific review date or revision fallback', () => {
-    article('a.md', { authors: ['USER'], editors: ['user'], reviewers: ['user'] });
-    article('b.md', { reviewers: ['User'], review_history: [
-      { reviewer: 'USER', kind: 'professional', reviewed_at: '2026-10-05T00:00:00Z' },
-      { reviewer: 'other', kind: 'professional', reviewed_at: '2026-12-05T00:00:00Z' },
+    article('a.md', { authors: ['user_AbC'], editors: ['user_AbC'], reviewers: ['user_AbC'] });
+    article('b.md', { reviewers: ['user_AbC'], review_history: [
+      { reviewer: 'user_AbC', kind: 'professional', reviewed_at: '2026-10-05T00:00:00Z' },
+      { reviewer: 'user_other', kind: 'professional', reviewed_at: '2026-12-05T00:00:00Z' },
     ] });
-    article('c.md', { student_reviewers: ['user'], review_history: [{ reviewer: 'user', kind: 'student', reviewed_at: '2026-11-01T00:00:00Z' }] });
-    article('d.md', { editors: ['user'], review_status: 'drafting' });
-    article('e.md', { active_author: 'user', assigned_reviewers: ['user'] });
-    article('f.md', { authors: ['user'] });
+    article('c.md', { student_reviewers: ['user_AbC'], review_history: [{ reviewer: 'user_AbC', kind: 'student', reviewed_at: '2026-11-01T00:00:00Z' }] });
+    article('d.md', { editors: ['user_AbC'], review_status: 'drafting' });
+    article('e.md', { active_author: 'user_AbC', assigned_reviewers: ['user_AbC'] });
+    article('f.md', { authors: ['user_AbC'] });
     const index = buildContributionIndex(articles, new Map([
       ['a.md', timestamp('2026-11-05')],
       ['b.md', timestamp('2026-12-05')],
       ['c.md', timestamp('2026-12-05')],
     ]));
-    expect(index.get('user')).toEqual([
+    expect(index.get('user_AbC')).toEqual([
       { url: '/articles/a', title: 'a.md', roles: ['Author', 'Editor'] },
       { url: '/articles/c', title: 'c.md', roles: ['Student reviewer'] },
       { url: '/articles/b', title: 'b.md', roles: ['Reviewer'] },
@@ -51,14 +51,14 @@ describe('Public contribution index', () => {
 
   it('generates exactly 100 static pages for 1,000 articles and removes obsolete shards', () => {
     const entries = Array.from({ length: 1000 }, (_, i) => ({ url: `/articles/${i}`, title: `Article ${i}`, roles: ['Author'] }));
-    writeContributionAssets(new Map([['user', entries]]), assets, manifest);
-    expect(JSON.parse(fs.readFileSync(manifest, 'utf8'))).toEqual({ user: 1000 });
+    writeContributionAssets(new Map([['user_AbC', entries]]), assets, manifest);
+    expect(JSON.parse(fs.readFileSync(manifest, 'utf8'))).toEqual({ user_AbC: 1000 });
     expect(fs.readdirSync(assets)).toHaveLength(100);
-    expect(JSON.parse(fs.readFileSync(path.join(assets, contributionFilename('USER', 1)), 'utf8'))).toEqual(entries.slice(0, 10));
-    expect(JSON.parse(fs.readFileSync(path.join(assets, contributionFilename('user', 100)), 'utf8'))).toEqual(entries.slice(990));
-    writeContributionAssets(new Map([['user', entries.slice(0, 11)]]), assets, manifest);
+    expect(JSON.parse(fs.readFileSync(path.join(assets, contributionFilename('user_AbC', 1)), 'utf8'))).toEqual(entries.slice(0, 10));
+    expect(JSON.parse(fs.readFileSync(path.join(assets, contributionFilename('user_AbC', 100)), 'utf8'))).toEqual(entries.slice(990));
+    writeContributionAssets(new Map([['user_AbC', entries.slice(0, 11)]]), assets, manifest);
     expect(fs.readdirSync(assets)).toHaveLength(2);
-    expect(JSON.parse(fs.readFileSync(path.join(assets, contributionFilename('user', 2)), 'utf8'))).toEqual(entries.slice(10, 11));
+    expect(JSON.parse(fs.readFileSync(path.join(assets, contributionFilename('user_AbC', 2)), 'utf8'))).toEqual(entries.slice(10, 11));
     writeContributionAssets(new Map(), assets, manifest);
     expect(fs.readdirSync(assets)).toHaveLength(0);
   });

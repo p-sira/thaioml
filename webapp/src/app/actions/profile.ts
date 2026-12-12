@@ -8,7 +8,6 @@ import { credentialsSchema, publicProfileSchema } from '@/lib/user-profile'
 
 function refreshProfile(user: { id: string; username: string | null }) {
   revalidatePath(`/user/${encodeURIComponent(user.id)}`)
-  if (user.username) revalidatePath(`/user/${encodeURIComponent(user.username)}`)
 }
 
 export async function savePublicProfile(input: unknown) {

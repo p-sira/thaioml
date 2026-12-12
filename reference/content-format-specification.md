@@ -25,15 +25,16 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `parents`, `synonyms`, `specialty`, `tags` | Optional string arrays. Terminology IDs remain strings. |
 | `editorial_division`, `editorial_section` | Optional string arrays for overlapping Studio virtual folders. Legacy scalar labels are accepted. |
 | `abstract` | String: concise, reader-facing article summary (also used for editorial pitches and published article-link previews). |
-| `active_author`, `assigned_editor` | Username strings identifying current workflow assignments. |
-| `authors`, `editors` | Cumulative arrays of credited human usernames, independent of current assignments. |
-| `assigned_student_reviewers`, `assigned_reviewers` | Username arrays for current student and qualified reviewer assignments, respectively. |
-| `student_reviewers`, `reviewers` | Server-derived username arrays for valid completed student and qualified reviews of the current revision, respectively. |
+| `active_author`, `assigned_editor` | Clerk user ID strings identifying current workflow assignments. |
+| `authors`, `editors` | Cumulative arrays of credited contributors’ Clerk user IDs, independent of current assignments. |
+| `assigned_student_reviewers`, `assigned_reviewers` | Clerk user ID arrays for current student and qualified reviewer assignments, respectively. |
+| `student_reviewers`, `reviewers` | Server-derived Clerk user ID arrays for valid completed student and qualified reviews of the current revision, respectively. |
+| `contributor_names` | Server-maintained display labels keyed by Clerk user ID. Public credits link to the ID and show the saved display label. |
 | `review_history` | Array of server-recorded confirmations: `{ reviewer, kind, revision, reviewed_at, recorded_by }`; see below. |
 | `last_medical_review` | Optional server-derived ISO date of the latest valid qualified review of the current revision. No current qualified review means no current review date. |
 | `comments` | Optional array of [CommentThread](../webapp/src/types/editorial.ts) records; see comment anchors below. |
 
-Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id` and `snomed_id` for build plugins, and `type`, the four completed credit arrays and `last_medical_review` for public display. The contributor index reads completed public credits directly during the build. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
+Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id` and `snomed_id` for build plugins, and `type`, the four completed credit arrays, `contributor_names` and `last_medical_review` for public display. The contributor index reads completed public credits directly during the build. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
 
 ### Structured article-body containers
 
@@ -63,11 +64,11 @@ Each completed review record contains:
 
 | Field | Meaning |
 | --- | --- |
-| `reviewer` | Username of the human who completed the review. |
+| `reviewer` | Clerk user ID of the human who completed the review. |
 | `kind` | `student` or `professional`. |
 | `revision` | Opaque fingerprint computed by the server for the substantive content reviewed. |
 | `reviewed_at` | Server-recorded ISO timestamp of the confirmation. |
-| `recorded_by` | Authenticated username of the reviewer or the editor/administrator recording a proxy confirmation. |
+| `recorded_by` | Authenticated Clerk user ID of the reviewer or the editor/administrator recording a proxy confirmation. |
 
 The server computes the revision fingerprint conservatively from the body, author list, and content metadata, including references and terminology links. Assignment changes, editor credit, virtual folder division/section changes, and comments alone do not invalidate reviews; safe normalization of comment wrappers avoids treating annotation-only edits as substantive changes. Changes to the fingerprint invalidate current review credit and return approved articles to drafting. Earlier records remain in `review_history`. The server derives current review arrays and the medical review date from the valid confirmations; these fields cannot be supplied as proof of review by a client. Editorial approval and legacy status labels do not establish review credit. Publication still requires authorization as an editor or administrator and an unchanged saved approved revision.
 

@@ -1,5 +1,5 @@
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
-import { assignmentRoleMask, canAccessEditorialMetadata, editorialUsername, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
+import { assignmentRoleMask, canAccessEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
 import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, shardPath } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
@@ -70,10 +70,10 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
   // A pinned offset of zero resumes a first-page index miss.
   if (!cursor || (offset > 0 && Number.isInteger(page))) {
     const allDrafts = isUnrestrictedEditor(actor.roles);
-    const username = actor.username.toLowerCase();
+    const userId = actor.userId;
     const mask = assignmentRoleMask(actor.roles);
-    const assignedPath = !isScopedEditor(actor.roles) && mask && editorialUsername.test(username)
-      ? assignedDashboardPath(username, mask) : null;
+    const assignedPath = !isScopedEditor(actor.roles) && mask && editorialUserId.test(userId)
+      ? assignedDashboardPath(userId, mask) : null;
     const snapshotPath = allDrafts ? dashboardPath : assignedPath;
     const indexed = await githubQuery<TreeResult>(indexedBatchQuery, repository, token, {
       ...variables, manifest: `${ref}:${manifestPath}`, shard: `${ref}:${shardPath(page)}`,
@@ -88,7 +88,7 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
       if (!cursor) {
         let oid = allDrafts ? manifest.dashboard : undefined;
         if (!allDrafts && assignedPath && manifest.assignedDashboards) {
-          const snapshots = Object.hasOwn(manifest.assignedDashboards, username) ? manifest.assignedDashboards[username] : undefined;
+          const snapshots = Object.hasOwn(manifest.assignedDashboards, userId) ? manifest.assignedDashboards[userId] : undefined;
           oid = snapshots?.[mask];
           if (!oid && !indexed.dashboard?.oid) return { articles: [], collections: [], hubs: [], nextCursor: null };
         }

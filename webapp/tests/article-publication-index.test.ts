@@ -19,7 +19,7 @@ test('uses main merge dates and counts only substantive published revisions', ()
     } });
   }
   function commit(body: string, metadata: Record<string, unknown>, date: string) {
-    fs.writeFileSync(path.join(directory, 'topic.md'), matter.stringify(body, { title: 'Topic', review_status: 'published', authors: ['author'], ...metadata }));
+    fs.writeFileSync(path.join(directory, 'topic.md'), matter.stringify(body, { title: 'Topic', review_status: 'published', authors: ['user_author'], ...metadata }));
     git(['add', 'articles/topic.md']);
     git(['commit', '-m', 'Article change'], date);
   }
@@ -35,13 +35,13 @@ test('uses main merge dates and counts only substantive published revisions', ()
     // A migration of the evidence storage is not a new publication version.
     const article = path.join(directory, 'topic.md');
     const old = parseHistoricalArticleDocument(fs.readFileSync(article, 'utf8'));
-    fs.writeFileSync(article, stringifyArticleDocument(old.content, { ...old.data, editors: ['editor'] }));
+    fs.writeFileSync(article, stringifyArticleDocument(old.content, { ...old.data, editors: ['user_editor'] }));
     git(['add', 'articles/topic.md']);
     git(['commit', '-m', 'Migrate evidence and update editor credit'], '2026-01-04T12:00:00Z');
     expect(buildArticlePublicationIndex(directory)['topic.md']).toEqual({ version: 1, first_published: '2026-01-03', last_modified: '2026-01-03' });
     expect(buildArticlePublicationIndex(directory)['topic.md']?.version).toBe(1);
     git(['checkout', '-b', 'publish/revision']);
-    fs.writeFileSync(article, stringifyArticleDocument('Updated clinical content', { ...old.data, editors: ['editor'] }));
+    fs.writeFileSync(article, stringifyArticleDocument('Updated clinical content', { ...old.data, editors: ['user_editor'] }));
     git(['add', 'articles/topic.md']);
     git(['commit', '-m', 'Revise'], '2026-01-05T12:00:00Z');
     git(['checkout', 'main']);
@@ -49,7 +49,7 @@ test('uses main merge dates and counts only substantive published revisions', ()
     const history = publicArticleHistory(directory);
     expect(buildArticlePublicationIndex(directory, history)['topic.md']).toEqual({ version: 2, first_published: '2026-01-03', last_modified: '2026-01-08' });
     expect(articleRevisionDates(directory, history).get('topic.md')).toBe(Date.parse('2026-01-08T12:00:00Z'));
-    fs.writeFileSync(path.join(directory, 'topic.md'), matter.stringify('Uncommitted content', { title: 'Topic', review_status: 'published', authors: ['author'] }));
+    fs.writeFileSync(path.join(directory, 'topic.md'), matter.stringify('Uncommitted content', { title: 'Topic', review_status: 'published', authors: ['user_author'] }));
     expect(buildArticlePublicationIndex(directory)).toEqual({});
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

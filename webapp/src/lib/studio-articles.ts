@@ -4,14 +4,13 @@ import { editorialActor, isEditorialRole } from './editorial-access';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
-type Viewer = { username: string | null; publicMetadata: Parameters<typeof editorialActor>[1] };
+type Viewer = { id: string; publicMetadata: Parameters<typeof editorialActor>[1] };
 
 export async function studioArticles(request: Request, currentUser: () => Promise<Viewer | null>) {
   try {
     const user = await currentUser();
     if (!user) return new Response(null, { status: 401, headers });
-    if (!user.username) return new Response(null, { status: 403, headers });
-    const actor = editorialActor(user.username, user.publicMetadata);
+    const actor = editorialActor(user.id, user.publicMetadata);
     if (!actor.roles.some(isEditorialRole)) return new Response(null, { status: 403, headers });
 
     const params = new URL(request.url).searchParams;

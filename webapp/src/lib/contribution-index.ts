@@ -15,11 +15,11 @@ export function articleRevisionDates(articleDirectory: string, history = publicA
   return dates;
 }
 
-function reviewDate(history: unknown, username: string, kind: string): number {
+function reviewDate(history: unknown, userId: string, kind: string): number {
   if (!Array.isArray(history)) return 0;
   let latest = 0;
   for (const record of history) {
-    if (!record || typeof record.reviewer !== 'string' || record.reviewer.toLowerCase() !== username ||
+    if (!record || typeof record.reviewer !== 'string' || record.reviewer !== userId ||
       record.kind !== kind || typeof record.reviewed_at !== 'string') continue;
     const date = Date.parse(record.reviewed_at);
     if (Number.isFinite(date)) latest = Math.max(latest, date);
@@ -48,29 +48,28 @@ export function buildContributionIndex(articleDirectory: string, dates = article
       const url = `/articles/${slug.split('/').filter(Boolean).map(encodeURIComponent).join('/')}`;
       const credits = getArticleCredits(data);
       const roles = new Map<string, string[]>();
-      for (const [role, names] of [
+      for (const [role, ids] of [
         ['Author', credits.authors],
         ['Student reviewer', credits.student_reviewers],
         ['Reviewer', credits.reviewers],
         ['Editor', credits.editors],
       ] as const) {
-        for (const name of names) {
-          const username = name.toLowerCase();
-          const existing = roles.get(username) ?? [];
+        for (const userId of ids) {
+          const existing = roles.get(userId) ?? [];
           existing.push(role);
-          roles.set(username, existing);
+          roles.set(userId, existing);
         }
       }
-      for (const [username, articleRoles] of roles) {
-        const articles = index.get(username) ?? [];
+      for (const [userId, articleRoles] of roles) {
+        const articles = index.get(userId) ?? [];
         const revision = dates.get(relative) ?? 0;
         const timestamp = Math.max(...articleRoles.map(role => {
-          if (role === 'Student reviewer') return reviewDate(data.review_history, username, 'student') || revision;
-          if (role === 'Reviewer') return reviewDate(data.review_history, username, 'professional') || revision;
+          if (role === 'Student reviewer') return reviewDate(data.review_history, userId, 'student') || revision;
+          if (role === 'Reviewer') return reviewDate(data.review_history, userId, 'professional') || revision;
           return revision;
         }));
         articles.push({ url, title: data.title, roles: articleRoles, type: typeof data.type === 'string' ? data.type : undefined, timestamp });
-        index.set(username, articles);
+        index.set(userId, articles);
       }
     }
   }
@@ -78,7 +77,7 @@ export function buildContributionIndex(articleDirectory: string, dates = article
   for (const articles of index.values()) {
     articles.sort((a, b) => b.timestamp - a.timestamp || a.title.localeCompare(b.title, 'en') || a.url.localeCompare(b.url, 'en'));
   }
-  return new Map([...index].map(([username, articles]) => [username, articles.map(({ url, title, roles, type }) => ({ url, title, roles, type }))]));
+  return new Map([...index].map(([userId, articles]) => [userId, articles.map(({ url, title, roles, type }) => ({ url, title, roles, type }))]));
 }
 
 function writeJson(file: string, value: unknown) {
@@ -90,11 +89,11 @@ export function writeContributionAssets(index: Map<string, Contribution[]>, dire
   fs.mkdirSync(directory, { recursive: true });
   const expected = new Set<string>();
   const counts: Record<string, number> = Object.create(null);
-  for (const username of [...index.keys()].sort()) {
-    const articles = index.get(username)!;
-    counts[username] = articles.length;
+  for (const userId of [...index.keys()].sort()) {
+    const articles = index.get(userId)!;
+    counts[userId] = articles.length;
     for (let offset = 0; offset < articles.length; offset += ARTICLE_PAGE_SIZE) {
-      const file = contributionFilename(username, offset / ARTICLE_PAGE_SIZE + 1);
+      const file = contributionFilename(userId, offset / ARTICLE_PAGE_SIZE + 1);
       expected.add(file);
       writeJson(path.join(directory, file), articles.slice(offset, offset + ARTICLE_PAGE_SIZE));
     }

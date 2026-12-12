@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
-import ProfileBadges from '@/app/user/[username]/ProfileBadges'
+import ProfileBadges from '@/app/user/[userId]/ProfileBadges'
 
 test('medical verification is separate from administrative and editorial roles', () => {
   render(<ProfileBadges credentials={{ verifiedMD: true, specialties: ['Cardiology'] }}

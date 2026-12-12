@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen, Users } from 'lucide-react';
-import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, editorialConcept, isArticleAssignedTo, usernames, type EditorialArticle } from '@/lib/editorial';
+import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, editorialConcept, isArticleAssignedTo, contributorIds, type EditorialArticle } from '@/lib/editorial';
 import { fieldStyles } from '@/components/ui/FormField';
 import { buttonStyles } from '@/components/ui/Button';
 import { classNames } from '@/lib/classNames';
@@ -36,6 +36,7 @@ const articleHref = (article: EditorialArticle) => `/studio/${revisionPath(artic
 function ArticleCard({ article, currentUser }: { article: EditorialArticle; currentUser: string }) {
   const { data } = article;
   const published = isPublished(article);
+  const contributor = (id: string) => data.contributor_names?.[id] || 'Contributor';
 
   return (
     <article className="bg-background rounded-xl border border-border shadow-sm p-4 flex flex-col gap-3">
@@ -49,9 +50,9 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
         {!published && <div className="flex items-center gap-2 mb-2">
           <span className={classNames(
             'text-xs px-2 py-1 rounded font-medium',
-            usernames(data.active_author).includes(currentUser.toLowerCase()) ? 'bg-green-100 text-green-700' : 'bg-surface text-foreground-muted',
+            contributorIds(data.active_author).includes(currentUser) ? 'bg-green-100 text-green-700' : 'bg-surface text-foreground-muted',
           )}>
-            Author: @{data.active_author || 'none'}
+            Author: {data.active_author ? contributor(data.active_author) : 'None'}
           </span>
         </div>}
         <p className="text-xs text-foreground-muted mt-1 truncate">{article.path.split('/').pop()}</p>
@@ -64,7 +65,7 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
       )}
 
       <div className="text-xs text-foreground-muted flex flex-col gap-1">
-        {data.assigned_editor && <div><span className="font-medium text-foreground">Assigned editor:</span> {data.assigned_editor}</div>}
+        {data.assigned_editor && <div><span className="font-medium text-foreground">Assigned editor:</span> {contributor(data.assigned_editor)}</div>}
         {([
           ['Divisions', data.editorial_division],
           ['Sections', data.editorial_section],
@@ -79,8 +80,8 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
           ['Editors', data.editors],
           ['Student reviews completed', data.student_reviewers],
           ['Formal reviews completed', data.reviewers],
-        ] as const).map(([label, names]) => usernames(names).length > 0 && (
-          <div key={label}><span className="font-medium text-foreground">{label}:</span> {usernames(names).join(', ')}</div>
+        ] as const).map(([label, names]) => contributorIds(names).length > 0 && (
+          <div key={label}><span className="font-medium text-foreground">{label}:</span> {contributorIds(names).map(contributor).join(', ')}</div>
         ))}
       </div>
 

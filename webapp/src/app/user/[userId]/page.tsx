@@ -1,7 +1,8 @@
-import { clerkClient, currentUser, User } from '@clerk/nextjs/server';
+import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { Building2, Mail, ExternalLink, Pencil } from 'lucide-react';
+import { editorialUserId } from '@/lib/editorial-access';
 import { getUserRoles } from '@/lib/auth';
 import contributionCounts from '../../../../.source/contributions.json';
 import { readProfileCredentials, readPublicProfile } from '@/lib/user-profile';
@@ -11,34 +12,15 @@ import CredentialSettings from '@/components/profile/CredentialSettings';
 import ProfileBadges from './ProfileBadges';
 import ProfileContributions from './ProfileContributions';
 
-export default async function UserProfilePage({ params }: { params: Promise<{ username: string }> }) {
-  const { username } = await params;
-  
-  if (!username) {
-    notFound();
-  }
-  
+export default async function UserProfilePage({ params }: { params: Promise<{ userId: string }> }) {
+  const { userId } = await params;
+  if (!editorialUserId.test(userId)) notFound();
+
   const client = await clerkClient();
-  let users: User[] = [];
-  
-  if (username.startsWith('user_')) {
-    try {
-      const user = await client.users.getUser(username);
-      if (user) users = [user];
-    } catch {
-      // User not found by ID
-    }
-  }
-  if (!users.length) {
-    const response = await client.users.getUserList({ username: [username] });
-    users = response.data || response;
-  }
-  
-  if (!users || users.length === 0) {
-    notFound();
-  }
-  
-  const user = users[0];
+  const user = await client.users.getUser(userId).catch((error: unknown) => {
+    if (error && typeof error === 'object' && 'status' in error && error.status === 404) notFound();
+    throw error;
+  });
   const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username || 'Unknown';
   const profile = readPublicProfile(user.privateMetadata);
   const credentials = readProfileCredentials(user.privateMetadata);
@@ -48,9 +30,7 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
   const canManageCredentials = viewer && !isOwner && canManageEditorialUsers(getUserRoles(viewer));
   const hasDetails = profile.bio || profile.affiliations.length > 0 || profile.links.length > 0 || profile.contactEmail;
   
-  const usernameKey = user.username?.toLowerCase() ?? '';
-  const total = Object.hasOwn(contributionCounts, usernameKey)
-    ? (contributionCounts as Record<string, number>)[usernameKey] : 0;
+  const total = (contributionCounts as Record<string, number>)[user.id] ?? 0;
   
   return (
     <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -135,7 +115,7 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
           {canManageCredentials && <CredentialSettings userId={user.id} credentials={credentials} />}
         </div>
 
-        <ProfileContributions key={usernameKey} username={usernameKey} total={total} />
+        <ProfileContributions key={user.id} userId={user.id} total={total} />
       </div>
     </div>
   );

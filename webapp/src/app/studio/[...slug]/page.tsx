@@ -12,27 +12,21 @@ import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import { RecordStudioVisit } from '../studio-history';
 
-async function activeAuthorCanEdit(content: string, currentUsername: string) {
+async function activeAuthorCanEdit(content: string, currentUserId: string) {
   const { data } = matter(content);
   const activeAuthor = data.active_author;
 
   if (
     typeof activeAuthor !== 'string'
     || !activeAuthor
-    || activeAuthor === currentUsername
+    || activeAuthor === currentUserId
   ) {
     return false;
   }
 
   try {
     const client = await clerkClient();
-    const { data: users } = await client.users.getUserList({
-      username: [activeAuthor],
-      limit: 1,
-    });
-    const user = users.find(candidate => candidate.username === activeAuthor);
-
-    if (!user) return false;
+    const user = await client.users.getUser(activeAuthor);
     const actor = editorialActor(activeAuthor, user.publicMetadata);
     return actor.roles.includes('author') || canEditEditorialMetadata(data, actor);
   } catch (error) {
@@ -78,7 +72,8 @@ export default async function EditorRoute({
       assigned_editor: '',
       assigned_reviewers: [],
       assigned_student_reviewers: [],
-      active_author: user.username || '',
+      active_author: user.id,
+      contributor_names: { [user.id]: user.fullName || user.username || 'Contributor' },
       authors: [],
       editors: [],
       student_reviewers: [],
@@ -87,10 +82,10 @@ export default async function EditorRoute({
     });
   }
 
-  const actor = editorialActor(user.username ?? '', user.publicMetadata);
+  const actor = editorialActor(user.id, user.publicMetadata);
   const data = matter(content).data;
   const isEditor = sha ? canEditEditorialMetadata(data, actor) : hasEditorRole;
-  if (!isEditor && (sha && !isStaged || !isArticleAssignedTo({ path: filePath, data }, actor.username, { isAuthor, isEditor, isReviewer, isStudentReviewer }))) notFound();
+  if (!isEditor && (sha && !isStaged || !isArticleAssignedTo({ path: filePath, data }, actor.userId, { isAuthor, isEditor, isReviewer, isStudentReviewer }))) notFound();
 
   const currentAuthor = {
     id: user.id,
@@ -103,7 +98,7 @@ export default async function EditorRoute({
   };
   const showActiveAuthorWarning = await activeAuthorCanEdit(
     content,
-    currentAuthor.username,
+    currentAuthor.id,
   );
 
   return (

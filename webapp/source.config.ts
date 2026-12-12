@@ -4,6 +4,7 @@ import { buildTerminologyIndex } from './src/lib/terminology-index';
 import { buildPublishedMediaIndex } from './src/lib/published-media';
 import { articleRevisionDates, buildContributionIndex, writeContributionAssets } from './src/lib/contribution-index';
 import { CONTRIBUTION_ASSET_DIRECTORY } from './src/lib/contributions';
+import { editorialUserId } from './src/lib/editorial-access';
 import { buildArticlePublicationIndex, publicArticleHistory } from './src/lib/article-publication-index';
 import { buildPublishedArticleCatalog } from './src/lib/published-article-catalog';
 import { defineDocs, defineConfig } from 'fumadocs-mdx/config';
@@ -42,6 +43,8 @@ if (!fs.existsSync(terminologyPath) || fs.readFileSync(terminologyPath, 'utf8') 
   fs.writeFileSync(terminologyPath, serializedTerminology);
 }
 
+const creditedUsers = z.array(z.string().regex(editorialUserId)).optional();
+
 export const { docs, meta } = defineDocs({
   dir: 'content/docs',
   docs: {
@@ -50,10 +53,11 @@ export const { docs, meta } = defineDocs({
       snomed_id: z.string().optional(),
       type: z.string().optional(),
       abstract: z.string().optional(),
-      authors: z.array(z.string()).optional(),
-      student_reviewers: z.array(z.string()).optional(),
-      reviewers: z.array(z.string()).optional(),
-      editors: z.array(z.string()).optional(),
+      authors: creditedUsers,
+      student_reviewers: creditedUsers,
+      reviewers: creditedUsers,
+      editors: creditedUsers,
+      contributor_names: z.record(z.string().regex(editorialUserId), z.string()).optional(),
       last_medical_review: z.string().optional(),
     }),
   },

@@ -14,10 +14,11 @@ describe('Public article credits', () => {
 
   it('renders completed contributions as profile links with their distinct roles', () => {
     render(<ArticleCredits metadata={{
-      authors: ['sira', 'kk'],
-      student_reviewers: ['student'],
-      reviewers: ['professor'],
-      editors: ['editor'],
+      contributor_names: { user_Sira: 'Sira', user_kk: 'KK', user_student: 'Student', user_professor: 'Professor', user_editor: 'Editor' },
+      authors: ['user_Sira', 'user_kk'],
+      student_reviewers: ['user_student'],
+      reviewers: ['user_professor'],
+      editors: ['user_editor'],
       last_medical_review: '2026-12-12',
     }} />);
 
@@ -26,21 +27,22 @@ describe('Public article credits', () => {
     expect(credits.getByText('Student reviewers:')).toBeInTheDocument();
     expect(credits.getByText('Reviewers:')).toBeInTheDocument();
     expect(credits.getByText('Editors:')).toBeInTheDocument();
-    for (const username of ['sira', 'kk', 'student', 'professor', 'editor']) {
-      expect(credits.getByRole('link', { name: `@${username}` })).toHaveAttribute('href', `/user/${username}`);
+    for (const [id, name] of Object.entries({ user_Sira: 'Sira', user_kk: 'KK', user_student: 'Student', user_professor: 'Professor', user_editor: 'Editor' })) {
+      expect(credits.getByRole('link', { name })).toHaveAttribute('href', `/user/${id}`);
     }
     expect(credits.getByText('2026-12-12')).toHaveAttribute('datetime', '2026-12-12');
   });
 
   it('omits reviewer credits for authors and empty categories', () => {
     render(<ArticleCredits metadata={{
-      authors: ['sira', 'kk'],
-      student_reviewers: ['KK'],
-      reviewers: ['sira', 'professor', 'professor'],
+      contributor_names: { user_Sira: 'Sira', user_kk: 'KK', user_student: 'Student', user_professor: 'Professor', user_editor: 'Editor' },
+      authors: ['user_Sira', 'user_kk'],
+      student_reviewers: ['user_kk'],
+      reviewers: ['user_Sira', 'user_professor', 'user_professor'],
     }} />);
-    expect(screen.getAllByRole('link', { name: '@sira' })).toHaveLength(1);
-    expect(screen.getAllByRole('link', { name: '@kk' })).toHaveLength(1);
-    expect(screen.getAllByRole('link', { name: '@professor' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Sira' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'KK' })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Professor' })).toHaveLength(1);
     expect(screen.queryByText('Student reviewers:')).not.toBeInTheDocument();
     expect(screen.queryByText('Editors:')).not.toBeInTheDocument();
     expect(screen.queryByText('Last medical review:')).not.toBeInTheDocument();

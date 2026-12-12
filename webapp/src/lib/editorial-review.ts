@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { parseArticleDocument, stringifyArticleDocument } from './article-document';
 import MarkdownIt from 'markdown-it';
 import { editorialFolderValues } from './editorial-folders';
-import { canAccessEditorialMetadata, canEditEditorialMetadata, isEditorialRole, isUnrestrictedEditor, name, names, type EditorialActor } from './editorial-access';
+import { canAccessEditorialMetadata, canEditEditorialMetadata, isEditorialRole, isUnrestrictedEditor, editorialUserId, name, names, type EditorialActor } from './editorial-access';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
@@ -23,7 +23,7 @@ const assignmentKeys = ['active_author', 'assigned_editor', 'assigned_student_re
 const creditKeys = ['authors', 'editors'];
 const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review'];
 const folderKeys = ['editorial_division', 'editorial_section'];
-const nonContentKeys = new Set([...assignmentKeys, ...creditKeys, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory']);
+const nonContentKeys = new Set([...assignmentKeys, ...creditKeys, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory', 'contributor_names']);
 
 function canonical(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
@@ -49,21 +49,21 @@ function reviewBody(body: string) {
   };
 }
 
-export function articleRevisionFingerprint(body: string, data: Record<string, unknown>) {
+export function articleRevisionFingerprint(body: string, data: Record<string, unknown>, authors = names(data.authors)) {
   const content = Object.fromEntries(Object.entries(data).filter(([key]) => !nonContentKeys.has(key)));
   return createHash('sha256').update(JSON.stringify(canonical({
-    body: reviewBody(body), content, authors: names(data.authors).sort(),
+    body: reviewBody(body), content, authors: [...authors].sort(),
   }))).digest('hex');
 }
 
 function history(value: unknown): ReviewRecord[] {
   if (!Array.isArray(value)) return [];
   return value.filter((record): record is ReviewRecord =>
-    record && typeof record.reviewer === 'string'
+    record && typeof record.reviewer === 'string' && editorialUserId.test(record.reviewer)
     && ['student', 'professional'].includes(record.kind)
     && typeof record.revision === 'string' && /^[a-f0-9]{64}$/.test(record.revision)
     && typeof record.reviewed_at === 'string' && !Number.isNaN(Date.parse(record.reviewed_at))
-    && typeof record.recorded_by === 'string');
+    && typeof record.recorded_by === 'string' && editorialUserId.test(record.recorded_by));
 }
 
 function same(a: unknown, b: unknown) {
@@ -103,11 +103,10 @@ export async function prepareEditorialDocument({
   actor: EditorialActor;
   request?: ReviewRequest;
   publishing?: boolean;
-  reviewerRoles: (username: string) => Promise<string[]>;
+  reviewerRoles: (userId: string) => Promise<string[]>;
   now?: Date;
 }): Promise<string> {
-  if (!actor.username || !actor.roles.some(isEditorialRole)) throw new Error('Forbidden');
-  actor = { ...actor, username: actor.username.toLowerCase() };
+  if (!actor.userId || !actor.roles.some(isEditorialRole)) throw new Error('Forbidden');
   const old = previous ? parseArticleDocument(previous) : null;
   const before = old?.data ?? {};
   const { data, content: body } = parseArticleDocument(proposed);
@@ -126,7 +125,7 @@ export async function prepareEditorialDocument({
     const normalize = key === 'active_author' || key === 'assigned_editor' ? name : names;
     const next = normalize(data[key]);
     const prior = normalize(before[key]);
-    if (!editor && !same(next, prior) && !(key === 'active_author' && !old && next === actor.username)) {
+    if (!editor && !same(next, prior) && !(key === 'active_author' && !old && next === actor.userId)) {
       throw new Error('Only editors may change article assignments.');
     }
     data[key] = next;
@@ -135,7 +134,7 @@ export async function prepareEditorialDocument({
   // article. Only responsible authors and editors can change it.
   for (const key of folderKeys) {
     if (same(data[key], before[key])) continue;
-    if (!editor && !(author && data.active_author === actor.username)) {
+    if (!editor && !(author && data.active_author === actor.userId)) {
       throw new Error('Only the active author or an editor may change virtual folders.');
     }
     const value = data[key];
@@ -158,25 +157,25 @@ export async function prepareEditorialDocument({
   for (const [key, role] of [['assigned_student_reviewers', 'student_reviewer'], ['assigned_reviewers', 'reviewer']] as const) {
     const prior = names(before[key]);
     const assigned = names(data[key]);
-    for (const username of assigned.filter(username => !prior.includes(username))) {
-      if (authors.includes(username) || data.active_author === username) {
+    for (const userId of assigned.filter(id => !prior.includes(id))) {
+      if (authors.includes(userId) || data.active_author === userId) {
         throw new Error('Authors cannot be assigned to review their own article.');
       }
-      const roles = username === actor.username ? actor.roles : await reviewerRoles(username);
-      if (!roles.includes(role)) throw new Error(`@${username} does not have the required review role.`);
+      const roles = userId === actor.userId ? actor.roles : await reviewerRoles(userId);
+      if (!roles.includes(role)) throw new Error(`${userId} does not have the required review role.`);
     }
     // A reviewer who subsequently becomes an author is no longer assigned
     // to review the article; the historical confirmation remains recorded.
-    data[key] = assigned.filter(username => !authors.includes(username) && data.active_author !== username);
+    data[key] = assigned.filter(id => !authors.includes(id) && data.active_author !== id);
   }
   const studentAssignments = names(data.assigned_student_reviewers);
   const professionalAssignments = names(data.assigned_reviewers);
   const current = articleRevisionFingerprint(body, data);
   const priorRevision = old ? articleRevisionFingerprint(old.content, before) : null;
   const changed = priorRevision !== current;
-  const active = author && data.active_author === actor.username;
-  const assignedReviewer = (actor.roles.includes('reviewer') && professionalAssignments.includes(actor.username))
-    || (actor.roles.includes('student_reviewer') && studentAssignments.includes(actor.username));
+  const active = author && data.active_author === actor.userId;
+  const assignedReviewer = (actor.roles.includes('reviewer') && professionalAssignments.includes(actor.userId))
+    || (actor.roles.includes('student_reviewer') && studentAssignments.includes(actor.userId));
   if (!editor && !active && !assignedReviewer) throw new Error('You are not assigned to this article.');
   if (!editor && !active && changed) throw new Error('Reviewers may annotate an article but may not edit its content.');
   if (!editor && status !== oldStatus && !(active && (
@@ -192,20 +191,20 @@ export async function prepareEditorialDocument({
       throw new Error('Save the article in review before recording a review of that revision.');
     }
     if (request.confirmed !== true || !['student', 'professional'].includes(request.kind)
-      || typeof request.reviewer !== 'string' || name(request.reviewer) !== request.reviewer.toLowerCase()) {
+      || typeof request.reviewer !== 'string' || !editorialUserId.test(request.reviewer)) {
       throw new Error('An explicit review confirmation is required.');
     }
-    const reviewer = request.reviewer.toLowerCase();
-    if (!editor && reviewer !== actor.username) throw new Error('Only an editor may record a proxy review.');
+    const reviewer = request.reviewer;
+    if (!editor && reviewer !== actor.userId) throw new Error('Only an editor may record a proxy review.');
     const assigned = request.kind === 'student' ? studentAssignments : professionalAssignments;
     const priorAssigned = names(before[request.kind === 'student' ? 'assigned_student_reviewers' : 'assigned_reviewers']);
     if (authors.includes(reviewer) || data.active_author === reviewer) throw new Error('Authors cannot review their own article.');
     if (!assigned.includes(reviewer) || !priorAssigned.includes(reviewer)) throw new Error('The reviewer must be assigned before recording review.');
     const role = request.kind === 'student' ? 'student_reviewer' : 'reviewer';
-    const roles = reviewer === actor.username ? actor.roles : await reviewerRoles(reviewer);
+    const roles = reviewer === actor.userId ? actor.roles : await reviewerRoles(reviewer);
     if (!roles.includes(role)) throw new Error('The reviewer does not have the required review role.');
     if (!records.some(record => record.kind === request.kind && record.reviewer === reviewer && record.revision === current)) {
-      records.push({ reviewer, kind: request.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.username });
+      records.push({ reviewer, kind: request.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.userId });
     }
     status = 'approved';
   }

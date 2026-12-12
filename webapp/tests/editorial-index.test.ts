@@ -17,17 +17,17 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
   expect(manifest.shards).toEqual([0, 1, 2].map(page => gitBlobSha(Buffer.from(index.get(shardPath(page))!))));
   expect(manifest.concepts?.[0]).toContain('100');
   const previous = {
-    tree, manifest: { ...manifest, dashboard: 'c'.repeat(40), assignedDashboards: { reviewer: { 4: 'd'.repeat(40) } } },
+    tree, manifest: { ...manifest, dashboard: 'c'.repeat(40), assignedDashboards: { user_reviewer: { 4: 'd'.repeat(40) } } },
     readShards: jest.fn(async (pages: number[]) => new Map(pages.map((page) => [page, index.get(shardPath(page))!]))),
   };
   const replacement = { ...tree.files[0], oid: 'f'.repeat(40) };
   const updatedTree = { oid: 'b'.repeat(40), files: [replacement, ...tree.files.slice(1, -1)] };
-  const readDrafts = jest.fn(async () => ["---\ntitle: Reassigned\nsnomed_id: '999'\nassigned_reviewers: [reviewer]\n---\n"]);
+  const readDrafts = jest.fn(async () => ["---\ntitle: Reassigned\nsnomed_id: '999'\nassigned_reviewers: [user_reviewer]\n---\n"]);
   const updated = await buildEditorialIndex(updatedTree, readDrafts, previous);
   expect(readDrafts).toHaveBeenCalledWith([replacement]);
   expect(previous.readShards).toHaveBeenCalledWith([0]);
   expect(updated.map(change => change.path)).toEqual([shardPath(0), shardPath(2), manifestPath]);
-  expect(updated[0].content).toContain('"assigned_reviewers":["reviewer"]');
+  expect(updated[0].content).toContain('"assigned_reviewers":["user_reviewer"]');
   expect(updated[1].content).toBeNull();
   expect(parseManifest(updated[2].content!)?.shards[1]).toBe(manifest.shards[1]);
   expect(parseManifest(updated[2].content!)?.dashboard).toBeUndefined();
@@ -47,12 +47,12 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
 });
 
 it('precomputes unique assigned articles for each matching role combination', () => {
-  const authorDraft = { path: `${editorialDirectory}/author.md`, data: { active_author: 'Alice' } };
-  const studentDraft = { path: `${editorialDirectory}/student.md`, data: { assigned_student_reviewers: ['alice'] } };
-  const both = { path: `${editorialDirectory}/both.md`, data: { active_author: 'alice', assigned_reviewers: ['alice', 'bob'] } };
+  const authorDraft = { path: `${editorialDirectory}/author.md`, data: { active_author: 'user_alice' } };
+  const studentDraft = { path: `${editorialDirectory}/student.md`, data: { assigned_student_reviewers: ['user_alice'] } };
+  const both = { path: `${editorialDirectory}/both.md`, data: { active_author: 'user_alice', assigned_reviewers: ['user_alice', 'user_bob'] } };
   const { files, assignedDashboards } = buildEditorialDashboards([authorDraft, studentDraft, both]);
-  expect(JSON.parse(files.get(assignedDashboardPath('alice', 5))!).articles).toEqual([authorDraft, both]);
-  expect(JSON.parse(files.get(assignedDashboardPath('alice', 7))!).articles).toEqual([authorDraft, studentDraft, both]);
-  expect(JSON.parse(files.get(assignedDashboardPath('bob', 7))!).articles).toEqual([both]);
-  expect(assignedDashboards.bob[1]).toBeUndefined();
+  expect(JSON.parse(files.get(assignedDashboardPath('user_alice', 5))!).articles).toEqual([authorDraft, both]);
+  expect(JSON.parse(files.get(assignedDashboardPath('user_alice', 7))!).articles).toEqual([authorDraft, studentDraft, both]);
+  expect(JSON.parse(files.get(assignedDashboardPath('user_bob', 7))!).articles).toEqual([both]);
+  expect(assignedDashboards.user_bob[1]).toBeUndefined();
 });

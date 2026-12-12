@@ -12,12 +12,12 @@ const tree = 'a'.repeat(40);
 const shard = 'b'.repeat(40);
 const path = 'webapp/content/docs/editorial/unrelated-slug.md';
 const blob = (data: unknown) => ({ text: JSON.stringify(data), isTruncated: false });
-const actor = { username: 'alice', roles: ['author'] };
+const actor = { userId: 'user_alice', roles: ['author'] };
 
-function setup(concepts: string[][] | undefined, activeAuthor = 'alice', treeOid = tree) {
+function setup(concepts: string[][] | undefined, activeAuthor = 'user_alice', treeOid = tree) {
   query.mockReset();
   query.mockResolvedValueOnce({ visibility: 'PRIVATE', ref: { name: 'editorial' }, object: { oid: treeOid },
-    manifest: blob({ version: 1, tree, count: 1, shards: [shard], concepts }) });
+    manifest: blob({ version: 2, tree, count: 1, shards: [shard], concepts }) });
   query.mockResolvedValueOnce({ p0: blob([{ path, data: { snomed_id: '123', active_author: activeAuthor } }]) });
 }
 
@@ -36,9 +36,9 @@ it('resolves links from a current manifest created before the concept lookup was
 });
 
 it('does not expose inaccessible drafts or use an out-of-date index', async () => {
-  setup([['123']], 'bob');
+  setup([['123']], 'user_bob');
   await expect(findEditorialConcept('123', actor)).resolves.toBeUndefined();
-  setup([['123']], 'alice', 'c'.repeat(40));
+  setup([['123']], 'user_alice', 'c'.repeat(40));
   await expect(findEditorialConcept('123', actor)).rejects.toThrow('being refreshed');
   expect(query).toHaveBeenCalledTimes(1);
 });

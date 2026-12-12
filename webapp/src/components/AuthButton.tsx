@@ -19,9 +19,9 @@ function InnerAuthButton() {
     return <div className="w-[82px] h-[36px]"></div>; // Placeholder
   }
 
-  const profileUrl = user?.username ? `/user/${user.username}` : `/user/${user?.id}`;
+  const profileUrl = user ? `/user/${encodeURIComponent(user.id)}` : undefined;
 
-  return isSignedIn ? (
+  return isSignedIn && profileUrl ? (
     <UserButton
       userProfileMode="navigation"
       userProfileUrl="/settings"

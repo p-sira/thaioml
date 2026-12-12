@@ -25,8 +25,8 @@ const imageRecord = { data: { type: 'file', encoding: 'base64', size: imageBytes
 const obsoleteId = 'b'.repeat(64) + '.png';
 const imageBody = `![Gram stain](${mediaPath('bacteria', imageId)} "Original image; creator; license")\n`;
 const draft = matter.stringify('# Bacteria\n\nTeaching content.\n', {
-  title: 'Bacteria', active_author: 'sira', authors: ['sira'], assigned_student_reviewers: ['kk'],
-  assigned_reviewers: ['prof'], review_status: 'in_review',
+  title: 'Bacteria', active_author: 'user_sira', authors: ['user_sira'], assigned_student_reviewers: ['user_kk'],
+  assigned_reviewers: ['user_prof'], review_status: 'in_review',
 });
 const getContent = jest.fn();
 const getRepo = jest.fn();
@@ -44,6 +44,7 @@ const list = jest.fn();
 const create = jest.fn();
 const requestReviewers = jest.fn();
 const getUserList = jest.fn();
+const getUser = jest.fn();
 const mockClient = { rest: { repos: { get: getRepo, getContent },
   git: { getRef, getTree, createRef, getCommit, createBlob, createTree, createCommit, updateRef, getBlob }, pulls: { list, create, requestReviewers } } };
 const stored = (content: string, sha = 'saved-sha') => ({
@@ -72,11 +73,11 @@ async function dashboard(cursor: EditorialBatch['nextCursor'] = null) {
   return GET(new Request(new URL(response.headers.get('location')!, url)));
 }
 
-const request = { kind: 'professional' as const, reviewer: 'prof', confirmed: true as const };
+const request = { kind: 'professional' as const, reviewer: 'user_prof', confirmed: true as const };
 
 function signIn(username: string, roles: string[]) {
   jest.mocked(currentUser).mockResolvedValue({
-    username, publicMetadata: { roles }, firstName: username, lastName: '', emailAddresses: [],
+    id: `user_${username}`, username, publicMetadata: { roles }, firstName: username, lastName: '', emailAddresses: [],
   } as unknown as Awaited<ReturnType<typeof currentUser>>);
 }
 
@@ -92,7 +93,8 @@ describe('Editorial server actions', () => {
     getRepo.mockResolvedValue({ data: { private: true, visibility: 'private' } });
     getRef.mockResolvedValue({ data: { object: { sha: 'commit' } } });
     jest.mocked(Octokit).mockImplementation(() => mockClient as unknown as Octokit);
-    jest.mocked(clerkClient).mockResolvedValue({ users: { getUserList } } as unknown as Awaited<ReturnType<typeof clerkClient>>);
+    jest.mocked(clerkClient).mockResolvedValue({ users: { getUserList, getUser } } as unknown as Awaited<ReturnType<typeof clerkClient>>);
+    getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ path }) => {
       if (path.endsWith('.md')) return stored(draft);
       throw { status: 404 };
@@ -164,7 +166,7 @@ describe('Editorial server actions', () => {
       if (query.includes('qualifiedName')) return treeResult(entries);
       blobRequests++;
       const blobs = Array.from(query.matchAll(/a(\d+):object\(oid:"([a-f0-9]+)"\)/g), ([, alias, oid]) => [`a${alias}`, {
-        text: stringifyArticleDocument('# Draft\n', { title: `Article ${parseInt(oid, 16)}`, active_author: 'sira', review_status: 'drafting', references: [] }),
+        text: stringifyArticleDocument('# Draft\n', { title: `Article ${parseInt(oid, 16)}`, active_author: 'user_sira', review_status: 'drafting', references: [] }),
         isTruncated: false,
       }]);
       expect(blobs).toHaveLength(Math.min(10, count - (blobRequests - 1) * 10));
@@ -186,7 +188,7 @@ describe('Editorial server actions', () => {
     expect(blobRequests).toBe(Math.ceil(count / 10));
     expect(fetchGitHub).toHaveBeenCalledTimes(blobRequests * 2 + Math.ceil(count / 20));
     expect(articles[0].data).not.toHaveProperty('references');
-    expect(articles.every(article => isArticleAssignedTo(article, 'sira', {
+    expect(articles.every(article => isArticleAssignedTo(article, 'user_sira', {
       isEditor: true, isAuthor: false, isReviewer: false, isStudentReviewer: false,
     }))).toBe(true);
   });
@@ -222,7 +224,7 @@ describe('Editorial server actions', () => {
     const body = '## Gram-positive bacteria\r\n- [Staphylococcus](snomed:65195000)\r\n';
     fetchGitHub.mockResolvedValueOnce(treeResult(entries)).mockResolvedValueOnce(treeResult(entries)).mockResolvedValueOnce(githubResult({
       a0: { text: draft.slice(0, draft.indexOf('# Bacteria')).replaceAll('\n', '\r\n') + body, isTruncated: false },
-      a1: { text: matter.stringify('# Private', { title: 'Unassigned', active_author: 'other' }), isTruncated: false },
+      a1: { text: matter.stringify('# Private', { title: 'Unassigned', active_author: 'user_other' }), isTruncated: false },
     })).mockResolvedValueOnce(treeResult(entries));
     const path = 'webapp/content/docs/editorial/409822003.md';
     const batch: EditorialBatch = await (await dashboard()).json();
@@ -234,8 +236,8 @@ describe('Editorial server actions', () => {
 
   it('uses one GitHub query for a verified shard and checks the viewer against the indexed assignments', async () => {
     const articles = [
-      { path: draftPath, data: { title: 'Bacteria', assigned_reviewers: ['prof'] } },
-      { path: 'webapp/content/docs/editorial/other.md', data: { title: 'Private', assigned_reviewers: ['other'] } },
+      { path: draftPath, data: { title: 'Bacteria', assigned_reviewers: ['user_prof'] } },
+      { path: 'webapp/content/docs/editorial/other.md', data: { title: 'Private', assigned_reviewers: ['user_other'] } },
     ];
     const text = indexJson(articles);
     const oid = gitBlobSha(Buffer.from(text));
@@ -250,14 +252,14 @@ describe('Editorial server actions', () => {
   });
 
   it.each(['tree', 'shard'])('ignores index assignments when the %s hash mismatches', async mismatch => {
-    const text = indexJson([{ path: draftPath, data: { title: 'Private', assigned_reviewers: ['prof'] } }]);
+    const text = indexJson([{ path: draftPath, data: { title: 'Private', assigned_reviewers: ['user_prof'] } }]);
     const oid = gitBlobSha(Buffer.from(text));
     fetchGitHub.mockResolvedValueOnce(githubResult({
       visibility: 'PRIVATE', ref: { name: 'editorial' }, object: { oid: treeOid },
       manifest: { text: indexJson({ version: indexVersion, tree: mismatch === 'tree' ? 'b'.repeat(40) : treeOid, count: 1, shards: [oid] }), isTruncated: false },
       shard: { oid: mismatch === 'shard' ? 'c'.repeat(40) : oid, text, isTruncated: false },
     })).mockResolvedValueOnce(treeResult([treeEntry('bacteria.md', 'd'.repeat(40))]))
-      .mockResolvedValueOnce(githubResult({ a0: { text: matter.stringify('# Private', { assigned_reviewers: ['other'] }), isTruncated: false } }));
+      .mockResolvedValueOnce(githubResult({ a0: { text: matter.stringify('# Private', { assigned_reviewers: ['user_other'] }), isTruncated: false } }));
     signIn('prof', ['reviewer']);
     expect(await (await dashboard()).json()).toMatchObject({ articles: [], nextCursor: null });
     expect(fetchGitHub).toHaveBeenCalledTimes(3);
@@ -283,7 +285,7 @@ describe('Editorial server actions', () => {
 
   it('rejects a proxy review for an unqualified reviewer or against a stale SHA', async () => {
     signIn('sira', ['editor', 'author']);
-    getUserList.mockResolvedValue({ data: [{ username: 'prof', publicMetadata: { roles: ['student_reviewer'] } }] });
+    getUser.mockResolvedValue({ publicMetadata: { roles: ['student_reviewer'] } });
     await expect(saveMarkdownFile(draftPath, draft, 'Record review', 'old-sha', request)).rejects.toThrow('Reload');
     await expect(saveMarkdownFile(draftPath, draft, 'Record review', 'saved-sha', request)).rejects.toThrow('required review role');
     expect(updateRef).not.toHaveBeenCalled();
@@ -300,16 +302,17 @@ describe('Editorial server actions', () => {
 
   it('records the qualified reviewer on the server and publishes the saved approval', async () => {
     signIn('sira', ['editor', 'author']);
-    getUserList.mockResolvedValue({ data: [{ username: 'prof', publicMetadata: { roles: ['reviewer'] } }] });
+    getUser.mockResolvedValue({ publicMetadata: { roles: ['reviewer'] } });
     const result = await saveMarkdownFile(draftPath, draft, 'Record review', 'saved-sha', request);
     expect(result.sha).toBe(gitBlobSha(Buffer.from(result.content)));
-    expect(matter(result.content).data).toMatchObject({ reviewers: ['prof'], review_status: 'approved' });
+    expect(matter(result.content).data).toMatchObject({ reviewers: ['user_prof'], review_status: 'approved' });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', base_tree: 'next-tree', tree: [
       expect.objectContaining({ path: shardPath(0), content: expect.stringContaining('"review_status":"approved"') }),
       expect.objectContaining({ path: manifestPath }),
     ] }));
-    expect(getUserList).toHaveBeenCalledWith({ username: ['prof'], limit: 1 });
+    expect(getUser).toHaveBeenCalledWith('user_prof');
 
+    getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ path }) => {
       if (path.endsWith('.md')) return stored(result.content, 'next-sha');
       throw { status: 404 };
@@ -317,7 +320,7 @@ describe('Editorial server actions', () => {
     list.mockResolvedValue({ data: [] });
     create.mockResolvedValue({ data: { number: 12 } });
     const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(result.content, 'published'), 'Publish', 'next-sha');
-    expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: ['prof'] });
+    expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: ['user_prof'] });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'thaioml', tree: [expect.objectContaining({ path: articlePath, sha: expect.any(String) })] }));
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ owner: 'p-sira', repo: 'thaioml', head: 'publish/bacteria', base: 'main' }));
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [{ path: draftPath, mode: '100644', type: 'blob', sha: null }] }));
@@ -329,6 +332,7 @@ describe('Editorial server actions', () => {
     signIn('prof', ['reviewer']);
     const approved = await saveMarkdownFile(draftPath, draft, 'Record review', 'saved-sha', request);
     signIn('sira', ['editor', 'author']);
+    getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ path }) => {
       if (path.endsWith('.md')) return stored(approved.content, 'next-sha');
       throw { status: 404 };
@@ -351,6 +355,7 @@ describe('Editorial server actions', () => {
     signIn('sira', ['editor', 'author']);
     const approved = await saveMarkdownFile(draftPath, proposedStatus(draft, 'approved'), 'Approve', 'saved-sha');
     expect(matter(approved.content).data).toMatchObject({ review_status: 'approved', reviewers: [], student_reviewers: [], review_history: [] });
+    getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ path }) => {
       if (path.endsWith('.md')) return stored(approved.content, 'next-sha');
       throw { status: 404 };
@@ -365,6 +370,7 @@ describe('Editorial server actions', () => {
 
   it('loads a published article into a new editorial revision without permitting a review before staging', async () => {
     signIn('sira', ['editor', 'author']);
+    getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ repo, ref, path }) => {
       if (repo === 'thaioml' && ref === 'main' && path === articlePath) return stored(proposedStatus(draft, 'published'), 'main-sha');
       throw { status: 404 };
@@ -400,6 +406,7 @@ describe('Editorial server actions', () => {
       { path: imageFile, mode: '100644', type: 'blob', sha: gitBlobSha(imageBytes) },
     ] }));
     expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', ref: 'heads/editorial', force: false }));
+    getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ path }) => path === imageFile ? imageRecord : stored(result.content, result.sha));
     expect(await readArticleMedia('bacteria', imageId)).toMatchObject({ bytes: imageBytes, type: 'image/png' });
     signIn('other', ['author']);
@@ -412,6 +419,7 @@ describe('Editorial server actions', () => {
     getContent.mockResolvedValue(stored(matter.stringify(imageBody, data)));
     await expect(removeArticleMedia(draftPath, 'saved-sha', imageId)).rejects.toThrow('Remove the image');
     expect(updateRef).not.toHaveBeenCalled();
+    getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ path }) => path === imageFile ? imageRecord : stored(matter.stringify('Teaching content.\n', data)));
     const removed = await removeArticleMedia(draftPath, 'saved-sha', imageId);
     expect(matter(removed.content).data.media_inventory).toBeUndefined();
@@ -427,6 +435,7 @@ describe('Editorial server actions', () => {
     getContent.mockResolvedValue(stored(content));
     signIn('prof', ['reviewer']);
     const approved = await saveMarkdownFile(draftPath, content, 'Review', 'saved-sha', request);
+    getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ path, repo }) => {
       if (path === draftPath) return stored(approved.content, 'next-sha');
       if (repo === 'private-drafts' && path === imageFile) return imageRecord;

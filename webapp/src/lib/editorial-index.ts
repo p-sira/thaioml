@@ -1,13 +1,13 @@
 import { EDITORIAL_BATCH_SIZE, type ArticleData, type EditorialArticle, type EditorialCollectionMembership } from './editorial';
-import { editorialUsername } from './editorial-access';
+import { editorialUserId } from './editorial-access';
 
 export const editorialDirectory = 'webapp/content/docs/editorial';
 export const indexDirectory = 'webapp/content/index';
 export const manifestPath = `${indexDirectory}/manifest.json`;
 export const dashboardPath = `${indexDirectory}/dashboard.json`;
 export const assignedDashboardDirectory = `${indexDirectory}/assigned`;
-export const assignedDashboardPath = (username: string, mask: number) => `${assignedDashboardDirectory}/${username}/${mask}.json`;
-export const indexVersion = 1;
+export const assignedDashboardPath = (userId: string, mask: number) => `${assignedDashboardDirectory}/${userId}/${mask}.json`;
+export const indexVersion = 2;
 export const gitOid = /^[a-f0-9]{40}$/;
 export const draftFilename = /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/;
 export const isEditorialDraftPath = (path: string) =>
@@ -16,7 +16,7 @@ export const shardPath = (page: number) => `${indexDirectory}/${String(page).pad
 
 const dashboardFields = [
   'title', 'review_status', 'abstract', 'active_author', 'assigned_editor',
-  'assigned_student_reviewers', 'assigned_reviewers', 'authors', 'editors',
+  'assigned_student_reviewers', 'assigned_reviewers', 'authors', 'editors', 'contributor_names',
   'student_reviewers', 'reviewers', 'snomed_id', 'id', 'type', 'specialty', 'tags',
   'parents', 'editorial_division', 'editorial_section',
 ] as const satisfies readonly (keyof ArticleData)[];
@@ -46,7 +46,7 @@ export interface IndexManifest {
 
 function validAssignedDashboards(value: unknown) {
   return value && typeof value === 'object' && !Array.isArray(value) &&
-    Object.entries(value).every(([username, masks]) => editorialUsername.test(username) && username === username.toLowerCase() &&
+    Object.entries(value).every(([userId, masks]) => editorialUserId.test(userId) &&
       masks && typeof masks === 'object' && !Array.isArray(masks) &&
       Object.entries(masks).every(([mask, oid]) => /^[1-7]$/.test(mask) && typeof oid === 'string' && gitOid.test(oid)));
 }
