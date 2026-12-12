@@ -234,3 +234,37 @@ body {
   vertical-align: super;
   color: var(--color-accent);
 }
+
+/* Markdown tables in Studio use native ProseMirror table cells. */
+.ProseMirror .tableWrapper {
+  overflow-x: auto;
+}
+.ProseMirror table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: auto;
+}
+.ProseMirror th,
+.ProseMirror td {
+  border: 1px solid var(--color-border);
+  min-width: 4rem;
+  padding: 0.5rem;
+  position: relative;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.ProseMirror th {
+  background: var(--color-surface);
+  font-weight: 600;
+}
+.ProseMirror th p,
+.ProseMirror td p {
+  margin: 0;
+}
+.ProseMirror .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  pointer-events: none;
+}

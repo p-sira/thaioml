@@ -4,8 +4,10 @@ import { useEditor, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
+import { markdownTableExtensions, validateMarkdownTableRoundTrip } from './extensions/MarkdownTable';
+import TableToolbar from './TableToolbar';
 import { useRouter } from 'next/navigation';
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import matter from 'gray-matter';
 import { saveMarkdownFile, moveMarkdownFile } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion } from '@/app/actions/medical';
@@ -196,6 +198,7 @@ export default function Editor({
           },
         }),
         Markdown,
+        ...markdownTableExtensions,
         SlashCommand.configure({
           suggestion: getSuggestionOptions(),
         }),
@@ -213,11 +216,6 @@ export default function Editor({
       },
       editable: canEditBody,
       immediatelyRender: false,
-      onCreate: ({ editor }) => {
-        // @ts-expect-error tiptap-markdown extends storage dynamically
-        setSavedEditorMarkdown(editor.storage.markdown.getMarkdown());
-        setCitationGroups(editorCitationGroups(editor.state.doc));
-      },
       onUpdate: ({ editor }) => setCitationGroups(editorCitationGroups(editor.state.doc)),
       onSelectionUpdate: ({ editor }) => {
         if (editor.isFocused) {
@@ -236,6 +234,16 @@ export default function Editor({
     },
     [initialBody]
   );
+
+  // Capture the normalized initial document before any user interaction.
+  // Tiptap dispatches its create event asynchronously, which otherwise allows
+  // an immediate save to reserialize untouched Markdown.
+  useLayoutEffect(() => {
+    if (!editor) return;
+    // @ts-expect-error tiptap-markdown extends storage dynamically
+    setSavedEditorMarkdown(editor.storage.markdown.getMarkdown());
+    setCitationGroups(editorCitationGroups(editor.state.doc));
+  }, [editor]);
 
   useEffect(() => {
     editor?.setEditable(canEditBody, false);
@@ -562,6 +570,7 @@ export default function Editor({
       );
       const issues = citationErrors(dataToSave.references, editorCitationGroups(editor.state.doc));
       if (issues.length) throw new Error(issues.join('\n'));
+      if (!reviewRequest && markdown !== savedEditorMarkdown) validateMarkdownTableRoundTrip(editor, markdown);
       validateCitationDocument(fileContent);
       terminologyLinks(dataToSave.snomed_links);
 
@@ -927,6 +936,9 @@ export default function Editor({
               <Minus className="w-4 h-4" />
             </button>
 
+            <div className="w-px h-5 bg-border mx-1" />
+
+            <TableToolbar editor={editor} />
             <div className="w-px h-5 bg-border mx-1" />
 
             {/* Links */}

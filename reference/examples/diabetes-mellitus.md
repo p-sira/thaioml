@@ -80,14 +80,18 @@ comments:
 
 ## Evaluation
 
-- Diagnostic thresholds for **nonpregnant adults**: [@niddk-diagnosis]
-  - **Fasting plasma glucose ≥ 126 mg/dL**, after at least **8 hours** fasting.
-  - **2-hour oral glucose tolerance test ≥ 200 mg/dL**.
-  - **HbA1c ≥ 6.5%**.
-  - **Random plasma glucose ≥ 200 mg/dL** when diabetes symptoms are present.
-  - Without unequivocal symptomatic hyperglycemia, obtain <mark data-highlight="emerald" class="theme-highlight theme-highlight-emerald">confirmatory testing</mark>.
-  - > [!IMPORTANT]
-    > **High-Yield (NL):** Pair a diagnostic glucose result with its clinical context; **symptomatic random glucose ≥ 200 mg/dL** is the key immediate-diagnosis pattern. [@niddk-diagnosis]
+Diagnostic thresholds for **nonpregnant adults**: [@niddk-diagnosis]
+
+| Test | Diagnostic threshold | Context |
+| --- | ---: | --- |
+| Fasting plasma glucose | **≥ 126 mg/dL** | At least **8 hours** fasting |
+| 2-hour oral glucose tolerance test | **≥ 200 mg/dL** | 2-hour result |
+| HbA1c | **≥ 6.5%** | See limitations below |
+| Random plasma glucose | **≥ 200 mg/dL** | Diabetes symptoms present |
+
+- Without unequivocal symptomatic hyperglycemia, obtain <mark data-highlight="emerald" class="theme-highlight theme-highlight-emerald">confirmatory testing</mark>.
+- > [!IMPORTANT]
+  > **High-Yield (NL):** Pair a diagnostic glucose result with its clinical context; **symptomatic random glucose ≥ 200 mg/dL** is the key immediate-diagnosis pattern. [@niddk-diagnosis]
 - <mark data-comment-id="comment_example_open" class="comment-highlight">HbA1c may be unreliable</mark> with some hemoglobin variants or altered red-cell conditions; consider **plasma glucose testing** when results disagree. [@niddk-diagnosis]
 - Diagnostic reasoning:
   ```mermaid

@@ -76,6 +76,10 @@ Use nested bullets, **bold** key findings and thresholds, and the disease sectio
 
 Highlight colors: `amber`, `emerald`, `sky`, `purple`, `rose`, `accent`. Text colors: `default`, `muted`, `accent`, `blue`, `green`, `amber`, `red`, `purple`; `default` removes the color mark. Studio serializes corresponding theme classes as well as the data attributes. Escape comparison signs in inline HTML (`&lt;`, `&gt;`).
 
+### Tables
+
+Use GFM pipe tables with one header row, a rectangular grid and one paragraph per cell. Inline formatting, SNOMED links, citations, literal escaped pipes and column alignment are supported. Studio provides an insert-table control and row/column insertion and deletion. Complex HTML tables, merged cells and multiple block elements per cell are not supported; Studio blocks saves of changed bodies when a table cannot be serialized and parsed back without changing its structure or cell content. Metadata-only saves preserve the original Markdown body.
+
 Comment anchor IDs must match frontmatter threads. A thread has `id`, `createdAt`, `author`, `content`, `status` (`open` or `resolved`) and `replies`; optional fields include `highlightedText`, `resolvedBy`, `resolvedAt`, `updatedAt`. Authors contain `id`, `name`, `username` and optional `avatar`, `role`. Replies contain `id`, `createdAt`, `author`, `content` and optional `updatedAt`. See the type definition for the exact interface; resolved anchors and thread status must agree.
 
 ### Terminology behavior
@@ -88,7 +92,7 @@ A build-generated terminology index supplies stub content from Git metadata with
 
 ### Current rendering boundaries
 
-Stored syntax does not guarantee identical Studio and public presentation. The current public page supplies no custom Mermaid or GitHub-alert component: Mermaid remains code, exam alerts remain blockquotes; terminology links are resolved by the build plugin. Studio's configured extensions do not provide dedicated image, table or Mermaid editing. Check round-trip preservation before editing such blocks in Studio. The current `.md` compiler removes raw HTML tags, so highlight/color/comment wrappers retain their text but lose their markup publicly; Studio retains the wrappers and theme classes. These limitations must be updated when support changes.
+Stored syntax does not guarantee identical Studio and public presentation. The current public page supplies no custom Mermaid or GitHub-alert component: Mermaid remains code, exam alerts remain blockquotes; terminology links are resolved by the build plugin. Studio's configured extensions do not provide dedicated image or Mermaid editing. Check round-trip preservation before editing such blocks in Studio. The current `.md` compiler removes raw HTML tags, so highlight/color/comment wrappers retain their text but lose their markup publicly; Studio retains the wrappers and theme classes. Raw HTML line breaks in cells may also lose their formatting in the public renderer. These limitations must be updated when support changes.
 
 ## References and citations
 
