@@ -8,12 +8,14 @@ import { fieldStyles } from '@/components/ui/FormField';
 import { buttonStyles } from '@/components/ui/Button';
 import { classNames } from '@/lib/classNames';
 import { ALL_ARTICLES, buildEditorialFolders, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
+import { useRecentArticlePaths } from './studio-history';
 
 export interface DashboardClientProps {
   articles: EditorialArticle[];
   publishedArticles?: EditorialArticle[];
   publishedLoading?: boolean;
   publishedError?: boolean;
+  historyUserId?: string;
   currentUser: string;
   isAdmin: boolean;
   isEditor: boolean;
@@ -26,6 +28,7 @@ export interface DashboardClientProps {
 
 const isPublished = (article: EditorialArticle) => article.path.startsWith('webapp/content/docs/articles/');
 const revisionPath = (article: EditorialArticle) => article.path.replace('webapp/content/docs/articles/', 'webapp/content/docs/editorial/');
+const articleHref = (article: EditorialArticle) => `/studio/${revisionPath(article)}${isPublished(article) ? '?revise=1' : ''}`;
 
 function ArticleCard({ article, currentUser }: { article: EditorialArticle; currentUser: string }) {
   const { data } = article;
@@ -73,7 +76,7 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
 
       <div className="mt-auto pt-3 border-t border-border">
         <Link
-          href={`/studio/${revisionPath(article)}${published ? '?revise=1' : ''}`}
+          href={articleHref(article)}
           prefetch={false}
           className="flex items-center justify-center gap-2 text-sm font-medium text-accent hover:opacity-80 bg-surface py-2 rounded-md transition w-full"
         >
@@ -109,7 +112,7 @@ function FolderNavigation({ folder, selected, onSelect, showCounts, depth = 0 }:
   );
 }
 
-export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination }: DashboardClientProps) {
+export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination }: DashboardClientProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
@@ -123,6 +126,10 @@ export default function DashboardClient({ articles, publishedArticles, published
     const draftPaths = new Set(drafts.map(article => article.path));
     return [...drafts, ...publishedArticles.filter(article => !draftPaths.has(revisionPath(article)))];
   }, [articles, publishedArticles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer]);
+  const recentArticles = useRecentArticlePaths(historyUserId).flatMap(path => {
+    const article = visibleArticles.find(candidate => revisionPath(candidate) === path);
+    return article ? [article] : [];
+  });
   const folders = useMemo(() => buildEditorialFolders(visibleArticles), [visibleArticles]);
   const selectedFolder = useMemo(() => findEditorialFolder(folders, folderId) || folders, [folders, folderId]);
   const searchableArticles = useMemo(() => visibleArticles.map(article => ({
@@ -244,6 +251,16 @@ export default function DashboardClient({ articles, publishedArticles, published
         </ul>
       </nav>
       <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
+      {recentArticles.length > 0 && <section aria-labelledby="recent-studio-articles">
+        <h2 id="recent-studio-articles" className="text-sm font-semibold text-foreground-strong">Recently opened</h2>
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          {recentArticles.map(article => <li key={article.path}>
+            <Link href={articleHref(article)} prefetch={false} className="text-accent hover:underline">
+              {article.data.title || article.path.split('/').pop()}
+            </Link>
+          </li>)}
+        </ul>
+      </section>}
       {searching ? <h2 className="font-semibold text-foreground-strong">{query ? 'Search results' : 'Published articles'}</h2> : <div className="border-b border-border">
         <nav className="-mb-px flex space-x-8">
           <button

@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DashboardClient from '@/app/studio/DashboardClient';
 import DashboardLoader from '@/app/studio/DashboardLoader';
+import { RecordStudioVisit } from '@/app/studio/studio-history';
 const fetchBatch = jest.fn();
 const fetchPublished = jest.fn();
 const originalFetch = globalThis.fetch;
@@ -14,6 +15,7 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  window.localStorage.clear();
 });
 
 const json = (data: unknown) => ({ ok: true, json: async () => data });
@@ -94,6 +96,25 @@ describe('Editorial dashboard', () => {
     expect(screen.getAllByRole('article')).toHaveLength(30);
     expect(screen.getByRole('heading', { name: 'Topic 1' })).toBeInTheDocument();
     expect(fetchBatch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps five unique recent visits per account and only links currently visible articles', () => {
+    const articles = Array.from({ length: 7 }, (_, index) => ({
+      path: `webapp/content/docs/editorial/topic-${index}.md`,
+      data: { title: `Topic ${index}`, active_author: index === 6 ? 'someone-else' : 'psira' },
+    }));
+    const visit = render(<RecordStudioVisit userId="user_a" path={articles[0].path} />);
+    for (const article of [...articles.slice(1), articles[3]]) {
+      visit.rerender(<RecordStudioVisit userId="user_a" path={article.path} />);
+    }
+    visit.rerender(<RecordStudioVisit userId="user_b" path={articles[1].path} />);
+    const dashboard = (historyUserId: string) => <DashboardClient historyUserId={historyUserId} articles={articles}
+      currentUser="psira" isAdmin={false} isEditor={false} isAuthor isReviewer={false} isStudentReviewer={false} />;
+    const view = render(dashboard('user_a'));
+    const recent = screen.getByRole('region', { name: 'Recently opened' });
+    expect(within(recent).getAllByRole('link').map(link => link.textContent)).toEqual(['Topic 3', 'Topic 5', 'Topic 4', 'Topic 2']);
+    view.rerender(dashboard('user_b'));
+    expect(within(recent).getAllByRole('link').map(link => link.textContent)).toEqual(['Topic 1']);
   });
 
   it('shows a reload control when the batch request fails', async () => {

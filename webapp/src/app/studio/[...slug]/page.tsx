@@ -9,6 +9,7 @@ import { notFound } from 'next/navigation';
 import { isArticleAssignedTo } from '@/lib/editorial';
 import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
+import { RecordStudioVisit } from '../studio-history';
 
 const EDITORIAL_ROLES = new Set(['admin', 'author', 'editor']);
 
@@ -102,6 +103,7 @@ export default async function EditorRoute({
 
   return (
     <div className="flex flex-col min-w-0 bg-background">
+      <RecordStudioVisit userId={user.id} path={filePath} />
       <header className="bg-background border-b border-border px-3 sm:px-6 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3 min-w-0">
           <Link href="/studio" aria-label="Back to Studio" className="p-2 text-foreground-muted hover:text-foreground hover:bg-surface rounded-md transition shrink-0">

@@ -21,6 +21,7 @@ function SignedInDashboard() {
   return (
     <DashboardLoader
       key={JSON.stringify([user.id, user.username, roles])}
+      historyUserId={user.id}
       currentUser={user.username}
       {...permissions}
       newArticleForm={permissions.isEditor || permissions.isAuthor ? <NewArticleForm /> : undefined}
