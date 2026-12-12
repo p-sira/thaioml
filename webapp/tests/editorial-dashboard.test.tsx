@@ -35,9 +35,12 @@ describe('Editorial dashboard', () => {
     fireEvent.change(search, { target: { value: '195967001' } });
     expect(await screen.findByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Revise' })).toHaveAttribute('href', '/studio/webapp/content/docs/editorial/asthma.md?revise=1');
-    fireEvent.change(search, { target: { value: 'glaucoma.md' } });
+    fireEvent.change(search, { target: { value: '  GLAUCOMA.MD  ' } });
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'View / Edit' })).toHaveAttribute('href', '/studio/webapp/content/docs/editorial/glaucoma.md');
+    fireEvent.change(search, { target: { value: ' aStHmA ' } });
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: '' } });
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'published' } });
     expect(screen.getByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
@@ -50,6 +53,21 @@ describe('Editorial dashboard', () => {
     await screen.findByRole('heading', { name: 'Glaucoma' });
     expect(fetchPublished).not.toHaveBeenCalled();
     expect(screen.queryByRole('link', { name: 'Revise' })).not.toBeInTheDocument();
+  });
+
+  it('refreshes search results and replaces a published match when its draft loads', async () => {
+    fetchPublished.mockResolvedValue(json(published));
+    const nextCursor = { tree: 'a'.repeat(40), offset: 20 };
+    fetchBatch.mockResolvedValueOnce(json({ articles: [], hubs: [], nextCursor }))
+      .mockResolvedValueOnce(json({ articles: [draft], hubs: [], nextCursor: null }));
+    render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    const search = screen.getByPlaceholderText('Search articles...');
+    fireEvent.change(search, { target: { value: 'glaucoma' } });
+    expect(await screen.findByRole('link', { name: 'Revise' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('link', { name: 'View / Edit' })).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(search).toHaveValue('glaucoma');
   });
 
   it('loads an initial batch, reveals 10 cards and refills the buffer using the next cursor', async () => {

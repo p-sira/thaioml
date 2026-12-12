@@ -114,10 +114,6 @@ export default function DashboardClient({ articles, publishedArticles, published
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
   const [visibleCount, setVisibleCount] = useState(EDITORIAL_DISPLAY_SIZE);
   const [folderId, setFolderId] = useState(ALL_ARTICLES);
-  const roles = { isEditor, isAuthor, isReviewer, isStudentReviewer };
-  const isAssigned = (article: EditorialArticle) => !isPublished(article) && isArticleAssignedTo(article, currentUser, roles);
-
-  // 1. Filter by permissions / related to you
   const visibleArticles = useMemo(() => {
     const drafts = articles.filter(article =>
       isAdmin || isEditor || isArticleAssignedTo(article, currentUser, { isEditor, isAuthor, isReviewer, isStudentReviewer })
@@ -127,21 +123,43 @@ export default function DashboardClient({ articles, publishedArticles, published
     return [...drafts, ...publishedArticles.filter(article => !draftPaths.has(revisionPath(article)))];
   }, [articles, publishedArticles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer]);
   const folders = useMemo(() => buildEditorialFolders(visibleArticles), [visibleArticles]);
-  const selectedFolder = findEditorialFolder(folders, folderId) || folders;
+  const selectedFolder = useMemo(() => findEditorialFolder(folders, folderId) || folders, [folders, folderId]);
+  const searchableArticles = useMemo(() => visibleArticles.map(article => ({
+    article,
+    title: (article.data.title || '').toLowerCase(),
+    filename: (article.path.split('/').pop() || '').toLowerCase(),
+    concept: editorialConcept(article.data).toLowerCase(),
+  })), [visibleArticles]);
 
-  // 2. Filter by search and status
   const query = searchQuery.trim().toLowerCase();
-  const filteredArticles = visibleArticles.filter(article => {
-    const matchesSearch = [article.data.title || '', article.path.split('/').pop() || '', editorialConcept(article.data)]
-      .some(value => value.toLowerCase().includes(query));
-    const matchesStatus = statusFilter === 'all' || article.data.review_status === statusFilter;
-    return selectedFolder.articles.has(article.path) && matchesSearch && matchesStatus;
-  });
+  const filteredArticles = useMemo(() => {
+    const matches: EditorialArticle[] = [];
+    for (const { article, title, filename, concept } of searchableArticles) {
+      if (!selectedFolder.articles.has(article.path)) continue;
+      if (statusFilter !== 'all' && article.data.review_status !== statusFilter) continue;
+      if (query && !title.includes(query) && !filename.includes(query) && !concept.includes(query)) continue;
+      matches.push(article);
+    }
+    return matches;
+  }, [searchableArticles, selectedFolder, statusFilter, query]);
 
-  // 3. Group into My Active vs Archived/Others
-  const myActiveArticles = filteredArticles.filter(isAssigned);
-  const archivedArticles = filteredArticles.filter(article => !isAssigned(article));
   const searching = Boolean(query) || statusFilter === 'published';
+  const { myActiveArticles, archivedArticles } = useMemo(() => {
+    const myActiveArticles: EditorialArticle[] = [];
+    const archivedArticles: EditorialArticle[] = [];
+    if (!searching) {
+      const roles = { isEditor, isAuthor, isReviewer, isStudentReviewer };
+      for (const article of filteredArticles) {
+        if (!isPublished(article) && isArticleAssignedTo(article, currentUser, roles)) {
+          myActiveArticles.push(article);
+        } else {
+          archivedArticles.push(article);
+        }
+      }
+    }
+    return { myActiveArticles, archivedArticles };
+  }, [filteredArticles, searching, currentUser, isEditor, isAuthor, isReviewer, isStudentReviewer]);
+
   const displayedArticles = searching ? filteredArticles : activeTab === 'active' ? myActiveArticles : archivedArticles;
   const showPublishedState = isEditor && (searching || activeTab === 'archived');
   const pageArticles = displayedArticles.slice(0, visibleCount);
