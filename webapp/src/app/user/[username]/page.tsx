@@ -41,7 +41,7 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
   const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username || 'Unknown';
   const profile = readPublicProfile(user.privateMetadata);
   const credentials = readProfileCredentials(user.privateMetadata);
-  const isAdmin = getUserRoles(user).includes('admin');
+  const roles = getUserRoles(user);
   const viewer = await currentUser();
   const isOwner = viewer?.id === user.id;
   const canManageCredentials = viewer && !isOwner && canVerifyMedicalCredentials(getUserRoles(viewer));
@@ -69,7 +69,7 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
                 {user.username && <p className="text-sm text-foreground-muted mt-1 wrap-break-word">@{user.username}</p>}
               </div>
             </div>
-            <ProfileBadges credentials={credentials} isAdmin={isAdmin} />
+            <ProfileBadges credentials={credentials} isAdmin={roles.includes('admin')} roles={roles} />
             {isOwner && (
               <Link href="/settings#/public-profile" className={buttonStyles({ variant: 'secondary', size: 'sm', className: 'mt-4 w-full sm:w-auto lg:w-full' })}>
                 <Pencil size={14} aria-hidden="true" /> Edit profile
