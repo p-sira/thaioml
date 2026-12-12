@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { goToRandomArticle } from './actions/randomArticle'
 import { LibrarySearchBox } from '@/components/LibrarySearchBox'
 import { TrendingArticles } from '@/components/TrendingArticles'
+import { getPublishedArticleCount } from '@/lib/source'
 
 const disciplines = [
   { title: 'Clinical Microbiology', href: '/articles/medical-microbiology-394820005' },
@@ -26,7 +27,7 @@ export default async function Home() {
 
         {/* Search and Random Article */}
         <div className="flex w-full max-w-2xl items-stretch gap-3">
-          <LibrarySearchBox />
+          <LibrarySearchBox articleCount={getPublishedArticleCount()} />
 
           <form action={goToRandomArticle} className="flex shrink-0 items-center">
             <button

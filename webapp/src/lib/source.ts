@@ -6,3 +6,7 @@ export const source = loader({
   baseUrl: '/',
   source: toFumadocsSource(docs, meta),
 });
+
+export function getPublishedArticleCount() {
+  return source.getPages().filter(page => page.url.startsWith('/articles/')).length;
+}

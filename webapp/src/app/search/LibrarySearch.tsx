@@ -33,7 +33,7 @@ function groupResults(results: SortedResult[]) {
   return groups;
 }
 
-export default function LibrarySearch() {
+export default function LibrarySearch({ articleCount }: { articleCount: number }) {
   const query = normalizeQuery(useSearchParams().get('q') ?? '');
   const [result, setResult] = useState<{ query: string; groups: ReturnType<typeof groupResults> | null }>();
 
@@ -63,7 +63,7 @@ export default function LibrarySearch() {
 
   return (
     <>
-      <LibrarySearchBox key={query} query={query} onSubmit={submit} />
+      <LibrarySearchBox key={query} articleCount={articleCount} query={query} onSubmit={submit} />
 
       <div className="mt-8" aria-label="Search results" aria-live="polite">
         {!query ? (

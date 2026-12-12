@@ -1,7 +1,8 @@
 import { Search } from 'lucide-react';
 import type { FormEventHandler } from 'react';
 
-export function LibrarySearchBox({ query = '', onSubmit }: {
+export function LibrarySearchBox({ articleCount, query = '', onSubmit }: {
+  articleCount: number;
   query?: string;
   onSubmit?: FormEventHandler<HTMLFormElement>;
 }) {
@@ -14,7 +15,7 @@ export function LibrarySearchBox({ query = '', onSubmit }: {
           defaultValue={query}
           maxLength={200}
           aria-label="Search the medical library"
-          placeholder="What are you learning today?"
+          placeholder={`Search ${articleCount.toLocaleString('en-US')} articles`}
           className="min-w-0 flex-1 bg-transparent outline-none text-foreground placeholder:text-foreground/50"
         />
         <button
