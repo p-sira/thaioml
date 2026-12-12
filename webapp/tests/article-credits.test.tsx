@@ -3,6 +3,15 @@ import { render, screen, within } from '@testing-library/react';
 import ArticleCredits from '@/components/ArticleCredits';
 
 describe('Public article credits', () => {
+  it('renders publication metadata even without individual credits', () => {
+    render(<ArticleCredits metadata={{}} publication={{ version: 2, first_published: '2026-10-15', last_modified: '2026-12-01' }} />);
+    const details = within(screen.getByRole('contentinfo', { name: 'Article credits' }));
+    expect(details.getByText('Version:')).toBeInTheDocument();
+    expect(details.getByText('2')).toBeInTheDocument();
+    expect(details.getByText('2026-10-15')).toHaveAttribute('datetime', '2026-10-15');
+    expect(details.getByText('2026-12-01')).toHaveAttribute('datetime', '2026-12-01');
+  });
+
   it('renders completed contributions as profile links with their distinct roles', () => {
     render(<ArticleCredits metadata={{
       authors: ['sira', 'kk'],

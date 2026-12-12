@@ -1,0 +1,93 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import matter from 'gray-matter';
+import { articleRevisionFingerprint } from './editorial-review';
+import type { ArticlePublication } from './article-publication';
+
+interface Revision {
+  file: string;
+  oid: string;
+  date: string;
+}
+
+/** Walk the checked-out public branch, using merge commits' committer dates
+ * rather than the dates of changes on the publication PR branch. */
+export function publicArticleHistory(directory: string): Revision[] {
+  if (!fs.existsSync(directory)) return [];
+  const output = execFileSync('git', [
+    'log', '--first-parent', '--diff-merges=first-parent', '--reverse',
+    '--format=commit:%cI', '--raw', '--no-abbrev', '--no-renames', '-z', '--relative', '--', '.',
+  ], { cwd: directory, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const fields = output.split('\0');
+  const revisions: Revision[] = [];
+  let date = '';
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i].trim();
+    if (field.startsWith('commit:')) {
+      date = new Date(field.slice(7)).toISOString();
+      continue;
+    }
+    if (!field.startsWith(':')) continue;
+    const [, , , oid] = field.split(' ');
+    const file = fields[++i];
+    if (date && /\.mdx?$/.test(file) && /^[a-f0-9]{40,64}$/.test(oid)) revisions.push({ file, oid, date });
+  }
+  return revisions;
+}
+
+/** One bounded batch of immutable Git blobs, with no shell interpolation. */
+function readBlobs(directory: string, oids: string[]): Map<string, string> {
+  const output = execFileSync('git', ['cat-file', '--batch'], {
+    cwd: directory, input: oids.join('\n') + '\n', maxBuffer: 64 * 1024 * 1024,
+  });
+  const blobs = new Map<string, string>();
+  let offset = 0;
+  for (const oid of oids) {
+    const end = output.indexOf(10, offset);
+    if (end < 0) throw new Error('Incomplete article history.');
+    const [actual, kind, length] = output.toString('utf8', offset, end).split(' ');
+    const size = Number(length);
+    if (actual !== oid || kind !== 'blob' || !Number.isSafeInteger(size) || size < 0 || output[end + 1 + size] !== 10) {
+      throw new Error('Invalid article history blob.');
+    }
+    blobs.set(oid, output.toString('utf8', end + 1, end + 1 + size));
+    offset = end + size + 2;
+  }
+  return blobs;
+}
+
+/** Derive reader-facing publication versions only from committed public
+ * articles. The medical review fingerprint defines substantive changes. */
+export function buildArticlePublicationIndex(directory: string, history = publicArticleHistory(directory)): Record<string, ArticlePublication> {
+  const result: Record<string, ArticlePublication> = Object.create(null);
+  const state = new Map<string, { publication: ArticlePublication; fingerprint: string }>();
+  // Ignore historical files that are absent from the current checkout.
+  const present = new Set(history.map(entry => entry.file).filter(file => fs.existsSync(path.join(directory, file))));
+  const revisions = history.filter(entry => present.has(entry.file));
+  for (let start = 0; start < revisions.length; start += 100) {
+    const batch = revisions.slice(start, start + 100);
+    const oids = [...new Set(batch.map(entry => entry.oid).filter(oid => !/^0+$/.test(oid)))];
+    const blobs = oids.length ? readBlobs(directory, oids) : new Map<string, string>();
+    for (const { file, oid, date: timestamp } of batch) {
+      const date = timestamp.slice(0, 10);
+      const text = blobs.get(oid);
+      if (text === undefined) { delete result[file]; continue; }
+      const { data, content } = matter(text, {});
+      if (data.review_status !== 'published') { delete result[file]; continue; }
+      const fingerprint = articleRevisionFingerprint(content, data);
+      const prior = state.get(file);
+      const publication = !prior ? { version: 1, first_published: date, last_modified: date }
+        : prior.fingerprint === fingerprint ? prior.publication
+        : { ...prior.publication, version: prior.publication.version + 1, last_modified: date };
+      state.set(file, { publication, fingerprint });
+      result[file] = publication;
+    }
+  }
+  // Never label uncommitted substantive content as an already published version.
+  for (const file of Object.keys(result)) {
+    const { data, content } = matter(fs.readFileSync(path.join(directory, file), 'utf8'), {});
+    if (data.review_status !== 'published' || articleRevisionFingerprint(content, data) !== state.get(file)?.fingerprint) delete result[file];
+  }
+  return result;
+}

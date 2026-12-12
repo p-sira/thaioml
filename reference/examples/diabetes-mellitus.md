@@ -10,6 +10,7 @@ tags: [example, diagnosis, glycemic-control]
 editorial_division: [Endocrinology]
 editorial_section: [Endocrinology / Diabetes]
 review_status: drafting
+# Publication version and dates are derived from public Git history, not authored.
 abstract: "Internal format example: diagnosis, insulin physiology and complication prevention. Editorial identities are fictional; clinical review is pending."
 active_author: example-author
 assigned_editor: example-editor

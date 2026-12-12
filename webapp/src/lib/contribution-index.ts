@@ -1,23 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import matter from 'gray-matter';
 import { getArticleCredits } from './article-credits';
 import { ARTICLE_PAGE_SIZE } from './article-pagination';
 import { contributionFilename, type Contribution } from './contributions';
+import { publicArticleHistory } from './article-publication-index';
 
 /** Latest public revision dates, collected in one build-time Git history walk. */
-export function articleRevisionDates(articleDirectory: string): Map<string, number> {
+export function articleRevisionDates(articleDirectory: string, history = publicArticleHistory(articleDirectory)): Map<string, number> {
   const dates = new Map<string, number>();
-  if (!fs.existsSync(articleDirectory)) return dates;
-  const history = execFileSync('git', ['log', '--first-parent', '--diff-merges=first-parent', '--format=%x00%cI', '--name-only', '--relative', '--', '.'], {
-    cwd: articleDirectory, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
-  });
-  for (const commit of history.split('\0')) {
-    const [date, ...files] = commit.split('\n');
-    const timestamp = Date.parse(date);
-    if (!Number.isFinite(timestamp)) continue;
-    for (const file of files) if (file && !dates.has(file)) dates.set(file, timestamp);
+  for (const { file, date } of history) {
+    dates.set(file, Date.parse(date));
   }
   return dates;
 }

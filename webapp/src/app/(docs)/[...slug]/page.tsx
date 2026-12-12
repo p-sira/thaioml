@@ -1,6 +1,8 @@
 import { source } from '@/lib/source';
 import { notFound } from 'next/navigation';
 import ArticleCredits from '@/components/ArticleCredits';
+import publications from '../../../../.source/article-publications.json';
+import type { ArticlePublication } from '@/lib/article-publication';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import { articlePreviewAttributes } from '@/lib/article-preview';
 import { parseMediaPath, publicMediaPath } from '@/lib/article-media';
@@ -49,7 +51,7 @@ export default async function Page(props: {
         prose-strong:text-foreground prose-li:text-foreground">
         <MDX components={{ a: ArticleLink, img: ArticleImage }} />
       </ArticleAbstractPreviews>
-      {params.slug[0] === 'articles' && <ArticleCredits metadata={page.data} />}
+      {params.slug[0] === 'articles' && <ArticleCredits metadata={page.data} publication={(publications as Record<string, ArticlePublication>)[page.path.replace(/^articles\//, '')]} />}
     </div>
   );
 }

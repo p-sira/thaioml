@@ -35,7 +35,13 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `references` | Optional array of `{ id, text, url? }`; see citations below. |
 | `comments` | Optional array of [CommentThread](../webapp/src/types/editorial.ts) records; see comment anchors below. |
 
-Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id`, `snomed_id`, `references` and `snomed_links` for build plugins, and `type`, the four completed credit arrays and `last_medical_review` for public display. Article and contributor profile credits use the compiled library metadata. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
+Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id`, `snomed_id`, `references` and `snomed_links` for build plugins, and `type`, the four completed credit arrays and `last_medical_review` for public display. The contributor index reads completed public credits directly during the build. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
+
+### Publication versions and dates
+
+Publication metadata is derived at build time from the first-parent history of public `main`, using the commit's UTC committer date (the merge date for publication PRs). It is not written into article frontmatter or the pending publication branch. Version 1 begins at the first committed `published` revision at the article path. Each subsequent published revision with a different medical review fingerprint increments the version and updates the last-modified date. Administrative-only changes, drafts, and pending PRs do not advance it. The first-published date remains unchanged. Credits and medical review dates continue to come from frontmatter.
+
+The article footer shows the version, first publication date, latest substantive modification date and available credits and medical review date. Studio's individual article editor shows the publication information from the deployed library build, which may lag recent merges. Uncommitted articles or substantively modified working copies do not receive publication dates or versions. Full public Git history is needed for accurate historical version counts; article paths are treated as stable identities. Do not invent dates or manually add derived publication fields.
 
 ### Studio virtual folders
 

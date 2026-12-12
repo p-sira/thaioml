@@ -49,7 +49,7 @@ function reviewBody(body: string) {
   };
 }
 
-function revision(body: string, data: Record<string, unknown>) {
+export function articleRevisionFingerprint(body: string, data: Record<string, unknown>) {
   const content = Object.fromEntries(Object.entries(data).filter(([key]) => !nonContentKeys.has(key)));
   return createHash('sha256').update(JSON.stringify(canonical({
     body: reviewBody(body), content, authors: names(data.authors).sort(),
@@ -167,8 +167,8 @@ export async function prepareEditorialDocument({
   }
   const studentAssignments = names(data.assigned_student_reviewers);
   const professionalAssignments = names(data.assigned_reviewers);
-  const current = revision(body, data);
-  const priorRevision = old ? revision(old.content, before) : null;
+  const current = articleRevisionFingerprint(body, data);
+  const priorRevision = old ? articleRevisionFingerprint(old.content, before) : null;
   const changed = priorRevision !== current;
   const active = author && data.active_author === actor.username;
   const assignedReviewer = (actor.roles.includes('reviewer') && professionalAssignments.includes(actor.username))

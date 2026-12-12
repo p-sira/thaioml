@@ -7,6 +7,8 @@ import { getUserRoles, requireEditorialUser } from '@/lib/auth';
 import matter from 'gray-matter';
 import { notFound } from 'next/navigation';
 import { isArticleAssignedTo } from '@/lib/editorial';
+import publications from '../../../../.source/article-publications.json';
+import type { ArticlePublication } from '@/lib/article-publication';
 
 const EDITORIAL_ROLES = new Set(['admin', 'author', 'editor']);
 
@@ -117,6 +119,7 @@ export default async function EditorRoute({
           initialContent={content}
           initialSha={sha}
           initialIsStaged={isStaged}
+          publication={(publications as Record<string, ArticlePublication>)[filePath.replace(/^webapp\/content\/docs\/editorial\//, '')]}
           filePath={filePath}
           isEditor={isEditor}
           isAuthor={isAuthor}

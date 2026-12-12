@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildTerminologyIndex } from './src/lib/terminology-index';
 import { buildPublishedMediaIndex } from './src/lib/published-media';
-import { buildContributionIndex, writeContributionAssets } from './src/lib/contribution-index';
+import { articleRevisionDates, buildContributionIndex, writeContributionAssets } from './src/lib/contribution-index';
 import { CONTRIBUTION_ASSET_DIRECTORY } from './src/lib/contributions';
+import { buildArticlePublicationIndex, publicArticleHistory } from './src/lib/article-publication-index';
 import { defineDocs, defineConfig } from 'fumadocs-mdx/config';
 import { remarkThaiOMLLinker } from './src/lib/remark-thaioml-linker';
 import { remarkCitations } from './src/lib/remark-citations';
@@ -12,8 +13,15 @@ import { z } from 'zod';
 
 const terminology = buildTerminologyIndex(path.resolve('content/docs'));
 fs.mkdirSync('.source', { recursive: true });
+const articleDirectory = path.resolve('content/docs/articles');
+const articleHistory = publicArticleHistory(articleDirectory);
+const publicationIndexPath = path.resolve('.source/article-publications.json');
+const publications = JSON.stringify(buildArticlePublicationIndex(articleDirectory, articleHistory));
+if (!fs.existsSync(publicationIndexPath) || fs.readFileSync(publicationIndexPath, 'utf8') !== publications) {
+  fs.writeFileSync(publicationIndexPath, publications);
+}
 writeContributionAssets(
-  buildContributionIndex(path.resolve('content/docs/articles')),
+  buildContributionIndex(articleDirectory, articleRevisionDates(articleDirectory, articleHistory)),
   path.resolve('public', CONTRIBUTION_ASSET_DIRECTORY),
   path.resolve('.source/contributions.json'),
 );

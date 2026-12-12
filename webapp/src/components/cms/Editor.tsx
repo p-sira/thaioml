@@ -29,6 +29,7 @@ import ReferencesPanel from './ReferencesPanel';
 import { terminologyLinks } from '@/lib/terminology';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
 import { usernames, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
+import type { ArticlePublication } from '@/lib/article-publication';
 import {
   HighlightPickerDropdown,
   TextColorPickerDropdown,
@@ -72,6 +73,7 @@ interface EditorProps {
   initialContent: string;
   initialSha?: string | null;
   initialIsStaged?: boolean;
+  publication?: ArticlePublication;
   filePath: string;
   isEditor?: boolean;
   isAuthor?: boolean;
@@ -85,6 +87,7 @@ export default function Editor({
   initialContent,
   initialSha = null,
   initialIsStaged = false,
+  publication,
   filePath,
   isEditor = false,
   isAuthor = false,
@@ -1537,6 +1540,11 @@ export default function Editor({
                   onChange={val => handleFrontmatterChange('editors', [...new Set([...usernames(frontmatter.editors), ...usernames(val)])])}
                   disabled={isSaving} multiple placeholder="ThaiOML username" />}
                 <dl className="text-xs space-y-2">
+                  {publication && <>
+                    <div><dt className="font-semibold">Published version (deployed library)</dt><dd>{publication.version}</dd></div>
+                    <div><dt className="font-semibold">First published</dt><dd>{publication.first_published}</dd></div>
+                    <div><dt className="font-semibold">Last published content modification</dt><dd>{publication.last_modified}</dd></div>
+                  </>}
                   <div><dt className="font-semibold">Student reviewers (current saved revision)</dt><dd>{usernames(frontmatter.student_reviewers).join(', ') || 'None'}</dd></div>
                   <div><dt className="font-semibold">Reviewers (current saved revision)</dt><dd>{usernames(frontmatter.reviewers).join(', ') || 'None'}</dd></div>
                   <div><dt className="font-semibold">Last medical review</dt><dd>{frontmatter.last_medical_review ? String(frontmatter.last_medical_review) : 'None'}</dd></div>
