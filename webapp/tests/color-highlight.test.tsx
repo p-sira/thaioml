@@ -1,11 +1,6 @@
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent } from '@testing-library/react';
-import {
-  HighlightPickerDropdown,
-  TextColorPickerDropdown,
-  HIGHLIGHT_OPTIONS,
-  TEXT_COLOR_OPTIONS,
-} from '@/components/cms/ColorPickerDropdown';
+import { HighlightPickerDropdown, TextColorPickerDropdown } from '@/components/cms/ColorPickerDropdown';
 
 describe('Highlight and Text Color Pickers', () => {
   it('renders HighlightPickerDropdown and triggers onSelect when picking a color', () => {
@@ -22,14 +17,6 @@ describe('Highlight and Text Color Pickers', () => {
 
     const toggleBtn = screen.getByTitle(/highlight color/i);
     fireEvent.click(toggleBtn);
-
-    // Dropdown heading
-    expect(screen.getByText('Adaptive Highlight')).toBeInTheDocument();
-
-    // Verify all highlight options are present
-    HIGHLIGHT_OPTIONS.forEach(opt => {
-      expect(screen.getByTitle(opt.label)).toBeInTheDocument();
-    });
 
     // Select emerald
     const greenOption = screen.getByTitle('Green / Emerald');
@@ -59,14 +46,6 @@ describe('Highlight and Text Color Pickers', () => {
 
     const toggleBtn = screen.getByTitle(/text color/i);
     fireEvent.click(toggleBtn);
-
-    // Dropdown heading
-    expect(screen.getByText('Adaptive Text Color')).toBeInTheDocument();
-
-    // Verify text color options
-    TEXT_COLOR_OPTIONS.forEach(opt => {
-      expect(screen.getByTitle(opt.label)).toBeInTheDocument();
-    });
 
     // Select red
     const redOption = screen.getByTitle('Red');

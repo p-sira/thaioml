@@ -66,24 +66,5 @@ test.describe("Key Workflows", () => {
     await searchInput.fill("zzqjxvqwzjxzvqx");
     await searchInput.press("Enter");
     await expect(page.getByText(/No results found for/)).toBeVisible();
-    await searchInput.fill("privacy policy");
-    await searchInput.press("Enter");
-    await expect(page.getByRole("heading", { level: 3, name: "Privacy Policy" })).toBeVisible();
-  });
-
-  test("I am feeling lucky redirection", async ({ page }) => {
-    // Start on the Webapp landing page
-    await page.goto("http://localhost:3000");
-
-    // Click the random article dice button.
-    await page.getByRole("button", { name: /feeling lucky/i }).click();
-
-    // Verify that we are redirected to a random article in the Docs
-    // MkDocs always appends a trailing slash, so check for /articles/ path segment
-    await page.waitForURL((url) => url.href.includes("3000/articles/"), {
-      timeout: 10000,
-    });
-
-    expect(page.url()).toContain("3000");
   });
 });

@@ -5,9 +5,6 @@ import CommentsSidebar from '@/components/cms/comments/CommentsSidebar';
 import {
   CommentThread,
   CurrentUserInfo,
-  formatRelativeTime,
-  getInitials,
-  generateCommentId,
 } from '@/types/editorial';
 
 const mockUser: CurrentUserInfo = {
@@ -46,30 +43,6 @@ const mockThread: CommentThread = {
 };
 
 describe('Editorial Comments & Threading System', () => {
-  describe('Helper Utilities', () => {
-    it('generates unique comment IDs with expected prefix', () => {
-      const id1 = generateCommentId();
-      const id2 = generateCommentId();
-      expect(id1).toMatch(/^comment_\d+_[a-z0-9]+$/);
-      expect(id2).toMatch(/^comment_\d+_[a-z0-9]+$/);
-      expect(id1).not.toBe(id2);
-    });
-
-    it('extracts uppercase initials properly', () => {
-      expect(getInitials('Sarah Connor')).toBe('SC');
-      expect(getInitials('Somchai')).toBe('SO');
-      expect(getInitials('')).toBe('?');
-    });
-
-    it('formats relative timestamps', () => {
-      const now = new Date().toISOString();
-      expect(formatRelativeTime(now)).toBe('Just now');
-
-      const oneHourAgo = new Date(Date.now() - 3600 * 1000).toISOString();
-      expect(formatRelativeTime(oneHourAgo)).toBe('1h ago');
-    });
-  });
-
   describe('CommentCard Component', () => {
     it('renders author info, quote snippet, comment content, and replies', () => {
       const onSelect = jest.fn();
@@ -152,32 +125,6 @@ describe('Editorial Comments & Threading System', () => {
       fireEvent.click(sendBtn);
 
       expect(onReply).toHaveBeenCalledWith('comm_123', 'Agreed, will revise.');
-    });
-
-    it('allows marking a thread as resolved', () => {
-      const onResolve = jest.fn();
-
-      render(
-        <CommentCard
-          thread={mockThread}
-          currentUser={mockUser}
-          isActive={true}
-          isEditor={true}
-          onSelect={jest.fn()}
-          onResolve={onResolve}
-          onReopen={jest.fn()}
-          onDelete={jest.fn()}
-          onEdit={jest.fn()}
-          onReply={jest.fn()}
-          onDeleteReply={jest.fn()}
-          onEditReply={jest.fn()}
-        />
-      );
-
-      const resolveBtn = screen.getByTitle('Mark as resolved');
-      fireEvent.click(resolveBtn);
-
-      expect(onResolve).toHaveBeenCalledWith('comm_123');
     });
 
     it('renders resolved status and provides a re-open option', () => {

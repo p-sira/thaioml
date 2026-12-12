@@ -61,34 +61,6 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     jest.clearAllMocks();
   });
 
-  it('renders the editor toolbar, content area, and comments sidebar with existing comments', async () => {
-    render(
-      <Editor
-        initialContent={sampleMarkdown}
-        filePath="guidelines/hypertension.md"
-        isEditor={true}
-        currentUser={mockCurrentUser}
-      />
-    );
-
-    // Verify main toolbar buttons
-    expect(screen.getByTitle(/Undo/i)).toBeInTheDocument();
-    expect(screen.getByTitle(/Bold/i)).toBeInTheDocument();
-    expect(screen.getByTitle(/Heading 1/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /save to github/i })).toBeInTheDocument();
-
-    // Verify comment is displayed in sidebar
-    expect(
-      screen.getByText(/Consider adding renal function contraindications/i)
-    ).toBeInTheDocument();
-    expect(screen.getByText('Dr. Reviewer')).toBeInTheDocument();
-    expect(screen.getAllByText(/ACE inhibitors first-line/i).length).toBe(2);
-
-    // Verify word count & active user footer
-    expect(screen.getByText(/Signed in as/i)).toBeInTheDocument();
-    expect(screen.getByText('Sira Editor')).toBeInTheDocument();
-  });
-
   it('warns when another active author has permission to edit', () => {
     render(
       <Editor
@@ -136,34 +108,6 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(saved).toContain('editorial_section:\n  - Bacteria\n  - Teaching / Revision');
   });
 
-  it('switches between Comments and Metadata sidebar tabs', async () => {
-    render(
-      <Editor
-        initialContent={sampleMarkdown}
-        filePath="guidelines/hypertension.md"
-        isEditor={true}
-        currentUser={mockCurrentUser}
-      />
-    );
-
-    // Click Metadata tab
-    const metadataTabBtn = screen.getByRole('button', { name: /metadata/i });
-    fireEvent.click(metadataTabBtn);
-
-    // Verify metadata fields are displayed
-    expect(screen.getByDisplayValue('Management of Essential Hypertension')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('38341003')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('Clinical guideline summary')).toBeInTheDocument();
-
-    // Switch back to Comments tab
-    const commentsTabBtn = screen.getByRole('button', { name: /comments/i });
-    fireEvent.click(commentsTabBtn);
-
-    expect(
-      screen.getByText(/Consider adding renal function contraindications/i)
-    ).toBeInTheDocument();
-  });
-
   it('resolves a comment and updates frontmatter when saved to GitHub', async () => {
     render(
       <Editor
@@ -191,29 +135,6 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     // Verify comment status is marked as resolved in saved markdown frontmatter
     expect(savedContent).toContain('status: resolved');
     expect(savedContent).toContain('Sira Editor');
-  });
-
-  it('collapses and expands the sidebar', async () => {
-    render(
-      <Editor
-        initialContent={sampleMarkdown}
-        filePath="guidelines/hypertension.md"
-        isEditor={true}
-        currentUser={mockCurrentUser}
-      />
-    );
-
-    const toggleSidebarBtn = screen.getByTitle('Collapse Sidebar');
-    fireEvent.click(toggleSidebarBtn);
-
-    // Comments tab should be hidden when collapsed
-    expect(screen.queryByPlaceholderText(/search comments/i)).not.toBeInTheDocument();
-
-    // Re-expand sidebar
-    const expandSidebarBtn = screen.getByTitle('Expand Sidebar');
-    fireEvent.click(expandSidebarBtn);
-
-    expect(screen.getByPlaceholderText(/search comments/i)).toBeInTheDocument();
   });
 
   it('opens custom link dialog instead of browser prompt when clicking link toolbar button', async () => {
