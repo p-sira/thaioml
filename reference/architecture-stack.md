@@ -7,7 +7,7 @@ ThaiOML uses a decoupled three-tier architecture. Git remains the source of trut
 - `webapp/` uses Next.js 16, React 19, Fumadocs, and Tailwind CSS v4.
 - Cloudflare Workers hosts the application through OpenNext with Node.js compatibility.
 - Fumadocs compiles Markdown and MDX from `webapp/content/docs/`; documentation pages do not query PostgreSQL at runtime.
-- ThaiOML Studio manages editorial files through GitHub-backed server actions.
+- ThaiOML Studio manages drafts through GitHub-backed server actions in a separate private repository. The repository is configured by `THAIOML_EDITORIAL_REPOSITORY` (owner/name); its `editorial` branch retains the editorial file paths. The server verifies repository privacy and branch availability before accessing drafts, with no fallback to public editorial storage. Approved publication PRs target the public site repository; private history is never merged into public `main`.
 - Relevant deployment configuration lives in `webapp/wrangler.jsonc` and `webapp/open-next.config.ts`.
 
 ## AI, search, and terminology backend
@@ -32,7 +32,7 @@ ThaiOML uses a decoupled three-tier architecture. Git remains the source of trut
 
 - Clerk is the authority for identities, sessions, and roles.
 - PostHog provides client and server telemetry.
-- GitHub stores canonical articles, editorial drafts, and governance content.
+- GitHub stores published articles and governance in the public site repository, and drafts in a separate private repository.
 - OpenRouter and Hugging Face provide model and embedding services where configured.
 
 ## Configuration contract
@@ -43,7 +43,8 @@ Keep environment-specific values in environment variables or deployment secrets.
 | --- | --- | --- |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Webapp | Public Clerk configuration |
 | `CLERK_SECRET_KEY` | Webapp server | Clerk server operations |
-| `THAIOML_BOT_GITHUB_TOKEN` | Webapp server | Editorial GitHub operations |
+| `THAIOML_BOT_GITHUB_TOKEN` | Webapp server | GitHub bot credentials with private draft access and public publication permissions |
+| `THAIOML_EDITORIAL_REPOSITORY` | Webapp server | Private editorial repository (`owner/name`); production supplied through the GitHub Actions repository variable of the same name |
 | `NEXT_PUBLIC_API_URL` | Webapp | Browser-visible backend URL |
 | `BACKEND_URL` | Webapp server | Server-side backend URL |
 | `DATABASE_URL` | Backend | PostgreSQL connection string |

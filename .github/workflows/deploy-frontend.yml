@@ -44,7 +44,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: webapp
-          command: deploy -c wrangler.jsonc --var NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          command: deploy -c wrangler.jsonc --var NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }} --var THAIOML_EDITORIAL_REPOSITORY:${{ vars.THAIOML_EDITORIAL_REPOSITORY }}
           secrets: |
             CLERK_SECRET_KEY
         env:

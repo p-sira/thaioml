@@ -16,7 +16,7 @@ const draft = matter.stringify('# Bacteria\n\nTeaching content.\n', {
 });
 const getContent = jest.fn();
 const getBranch = jest.fn();
-const merge = jest.fn();
+const getRepo = jest.fn();
 const createOrUpdateFileContents = jest.fn();
 const deleteFile = jest.fn();
 const getRef = jest.fn();
@@ -27,7 +27,7 @@ const list = jest.fn();
 const create = jest.fn();
 const requestReviewers = jest.fn();
 const getUserList = jest.fn();
-const mockClient = { graphql, rest: { repos: { getContent, getBranch, merge, createOrUpdateFileContents, deleteFile },
+const mockClient = { graphql, rest: { repos: { get: getRepo, getContent, getBranch, createOrUpdateFileContents, deleteFile },
   git: { getRef, getTree, createRef }, pulls: { list, create, requestReviewers } } };
 const stored = (content: string, sha = 'saved-sha') => ({
   data: { type: 'file', content: Buffer.from(content).toString('base64'), sha },
@@ -46,9 +46,13 @@ function signIn(username: string, roles: string[]) {
 
 describe('Editorial server actions', () => {
   const originalToken = process.env.THAIOML_BOT_GITHUB_TOKEN;
+  const originalRepository = process.env.THAIOML_EDITORIAL_REPOSITORY;
   beforeEach(() => {
     jest.resetAllMocks();
     process.env.THAIOML_BOT_GITHUB_TOKEN = 'test-token';
+    process.env.THAIOML_EDITORIAL_REPOSITORY = 'test-owner/private-drafts';
+    getRepo.mockResolvedValue({ data: { private: true, visibility: 'private' } });
+    getRef.mockResolvedValue({ data: { object: { sha: 'commit' } } });
     jest.mocked(Octokit).mockImplementation(() => mockClient as unknown as Octokit);
     jest.mocked(clerkClient).mockResolvedValue({ users: { getUserList } } as unknown as Awaited<ReturnType<typeof clerkClient>>);
     getContent.mockResolvedValue(stored(draft));
@@ -57,6 +61,8 @@ describe('Editorial server actions', () => {
   afterAll(() => {
     if (originalToken === undefined) delete process.env.THAIOML_BOT_GITHUB_TOKEN;
     else process.env.THAIOML_BOT_GITHUB_TOKEN = originalToken;
+    if (originalRepository === undefined) delete process.env.THAIOML_EDITORIAL_REPOSITORY;
+    else process.env.THAIOML_EDITORIAL_REPOSITORY = originalRepository;
   });
 
   it('rejects anonymous and non-editorial accounts before accessing GitHub', async () => {
@@ -73,6 +79,23 @@ describe('Editorial server actions', () => {
     await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('not assigned');
     expect(getBranch).not.toHaveBeenCalled();
     expect(createOrUpdateFileContents).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when private storage is missing, public, or inaccessible', async () => {
+    signIn('sira', ['admin']);
+    delete process.env.THAIOML_EDITORIAL_REPOSITORY;
+    await expect(listEditorialArticles()).rejects.toThrow('separate private');
+    process.env.THAIOML_EDITORIAL_REPOSITORY = 'P-SIRA/THAIOML';
+    await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('separate private');
+    expect(getRepo).not.toHaveBeenCalled();
+    process.env.THAIOML_EDITORIAL_REPOSITORY = 'test-owner/private-drafts';
+    getRepo.mockResolvedValueOnce({ data: { private: false, visibility: 'public' } });
+    await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('must be private');
+    getRef.mockRejectedValueOnce({ status: 404 });
+    await expect(getMarkdownFile(draftPath)).rejects.toMatchObject({ status: 404 });
+    expect(getContent).not.toHaveBeenCalled();
+    expect(createOrUpdateFileContents).not.toHaveBeenCalled();
+    expect(createRef).not.toHaveBeenCalled();
   });
 
   it('lists more than 1,000 drafts in bounded batches from a pinned tree', async () => {
@@ -95,6 +118,9 @@ describe('Editorial server actions', () => {
     const articles = await listEditorialArticles();
     expect(articles).toHaveLength(count);
     expect(graphql).toHaveBeenCalledTimes(Math.ceil(count / 50));
+    expect(getRef).toHaveBeenCalledWith({ owner: 'test-owner', repo: 'private-drafts', ref: 'heads/editorial' });
+    expect(getTree.mock.calls.every(([params]) => params.repo === 'private-drafts')).toBe(true);
+    expect(graphql.mock.calls.every(([, params]) => params.repo === 'private-drafts')).toBe(true);
     expect(getContent).not.toHaveBeenCalled();
     expect(articles[0].data).not.toHaveProperty('references');
     expect(articles.every(article => isArticleAssignedTo(article, 'sira', {
@@ -126,7 +152,7 @@ describe('Editorial server actions', () => {
     expect(createOrUpdateFileContents).not.toHaveBeenCalled();
   });
 
-  it('rejects a save if the draft changes while the editorial branch is synchronized', async () => {
+  it('rejects a save if the draft changes during validation', async () => {
     signIn('sira', ['editor', 'author']);
     getContent.mockResolvedValueOnce(stored(draft)).mockResolvedValueOnce(stored(draft, 'other-sha'));
     await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('Reload');
@@ -139,7 +165,7 @@ describe('Editorial server actions', () => {
     const result = await saveMarkdownFile(draftPath, draft, 'Record review', 'saved-sha', request);
     expect(result.sha).toBe('next-sha');
     expect(matter(result.content).data).toMatchObject({ reviewers: ['prof'], review_status: 'approved' });
-    expect(createOrUpdateFileContents).toHaveBeenCalledWith(expect.objectContaining({ sha: 'saved-sha', branch: 'editorial' }));
+    expect(createOrUpdateFileContents).toHaveBeenCalledWith(expect.objectContaining({ owner: 'test-owner', repo: 'private-drafts', sha: 'saved-sha', branch: 'editorial' }));
     expect(getUserList).toHaveBeenCalledWith({ username: ['prof'], limit: 1 });
 
     getContent.mockResolvedValue(stored(result.content, 'next-sha'));
@@ -147,8 +173,9 @@ describe('Editorial server actions', () => {
     create.mockResolvedValue({ data: { number: 12 } });
     const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(result.content, 'published'), 'Publish', 'next-sha');
     expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: ['prof'] });
-    expect(createOrUpdateFileContents).toHaveBeenLastCalledWith(expect.objectContaining({ path: articlePath, branch: 'publish/bacteria' }));
-    expect(deleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, sha: 'next-sha', branch: 'editorial' }));
+    expect(createOrUpdateFileContents).toHaveBeenLastCalledWith(expect.objectContaining({ owner: 'p-sira', repo: 'thaioml', path: articlePath, branch: 'publish/bacteria' }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ owner: 'p-sira', repo: 'thaioml', head: 'publish/bacteria', base: 'main' }));
+    expect(deleteFile).toHaveBeenCalledWith(expect.objectContaining({ owner: 'test-owner', repo: 'private-drafts', path: draftPath, sha: 'next-sha', branch: 'editorial' }));
     expect(create.mock.invocationCallOrder[0]).toBeLessThan(deleteFile.mock.invocationCallOrder[0]);
   });
 
@@ -173,8 +200,8 @@ describe('Editorial server actions', () => {
 
   it('loads a published article into a new editorial revision without permitting a review before staging', async () => {
     signIn('sira', ['editor', 'author']);
-    getContent.mockImplementation(async ({ ref, path }) => {
-      if (ref === 'main' && path === articlePath) return stored(proposedStatus(draft, 'published'), 'main-sha');
+    getContent.mockImplementation(async ({ repo, ref, path }) => {
+      if (repo === 'thaioml' && ref === 'main' && path === articlePath) return stored(proposedStatus(draft, 'published'), 'main-sha');
       throw { status: 404 };
     });
     const source = await getMarkdownFile(draftPath);
@@ -182,6 +209,6 @@ describe('Editorial server actions', () => {
     expect(matter(source.content!).data.review_status).toBe('drafting');
     await expect(saveMarkdownFile(draftPath, source.content!, 'Review', 'main-sha', request)).rejects.toThrow('Save the editorial draft');
     await saveMarkdownFile(draftPath, source.content!, 'Stage', 'main-sha');
-    expect(createOrUpdateFileContents).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, branch: 'editorial', sha: undefined }));
+    expect(createOrUpdateFileContents).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', path: draftPath, branch: 'editorial', sha: undefined }));
   });
 });

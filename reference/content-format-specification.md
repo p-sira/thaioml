@@ -8,12 +8,12 @@ Articles use Markdown with YAML frontmatter; Git is the source of truth. Public 
 
 | Content | Path | Branch |
 | --- | --- | --- |
-| Editorial drafts | `webapp/content/docs/editorial/{slug}.md` | `editorial` |
+| Editorial drafts | `webapp/content/docs/editorial/{slug}.md` | `editorial` in the configured private editorial repository |
 | Approved articles | `webapp/content/docs/articles/{slug}.md` | `main`, through a publication PR |
 | Public policies | `webapp/content/docs/guidelines/{slug}.md` | `main` |
 | Developer specification and examples | `reference/` | `main`, through a development PR |
 
-Workflow: `pitch → accepted → drafting → in_review → approved → published`. Studio locks the body and reference controls during `pitch`; reviewers annotate through comments. An editor must credit the active author before the active author can submit the draft for review. A completed independent student review is optional; recording a valid independent qualified review of the current revision advances the article to `approved`. Publication requires the already saved, approved revision. Saving a `published` editorial file writes its article counterpart on `publish/{slug}`, removes the editorial copy, and creates a PR targeting `main`. It does not merge the PR automatically. Revisions of published articles are prepared in editorial staging and require renewed approval before publication.
+Workflow: `pitch → accepted → drafting → in_review → approved → published`. Studio locks the body and reference controls during `pitch`; reviewers annotate through comments. An editor must credit the active author before the active author can submit the draft for review. A completed independent student review is optional; recording a valid independent qualified review of the current revision advances the article to `approved`. Publication requires the already saved, approved revision. Saving a `published` editorial file writes its article counterpart on `publish/{slug}` in the public site repository, creates a PR targeting public `main`, then removes the draft from the private editorial repository. It does not merge the PR automatically. The repositories have independent histories. Revisions of published articles are prepared in private editorial staging and require renewed approval before publication.
 
 ## Frontmatter
 

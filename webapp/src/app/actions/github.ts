@@ -19,8 +19,22 @@ const getOctokit = () => {
   return new Octokit({ auth: token });
 };
 
-const OWNER = 'p-sira';
-const REPO = 'thaioml';
+const publicRepository = { owner: 'p-sira', repo: 'thaioml' };
+const editorialBranch = 'editorial';
+type Repository = typeof publicRepository;
+
+async function getEditorialStore(octokit: Octokit) {
+  const configured = process.env.THAIOML_EDITORIAL_REPOSITORY?.trim();
+  const match = configured?.match(/^([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)$/);
+  if (!configured || !match || configured.toLowerCase() === `${publicRepository.owner}/${publicRepository.repo}`.toLowerCase()) {
+    throw new Error('Configure a separate private editorial repository.');
+  }
+  const repository = { owner: match[1], repo: match[2] };
+  const { data } = await octokit.rest.repos.get(repository);
+  if (!data.private || data.visibility !== 'private') throw new Error('The editorial repository must be private.');
+  const { data: ref } = await octokit.rest.git.getRef({ ...repository, ref: `heads/${editorialBranch}` });
+  return { repository, sha: ref.object.sha };
+}
 
 async function editorialUser() {
   const user = await currentUser();
@@ -40,9 +54,9 @@ function notFound(error: unknown) {
   return typeof error === 'object' && error !== null && 'status' in error && error.status === 404;
 }
 
-async function readFile(octokit: Octokit, path: string, ref: string) {
+async function readFile(octokit: Octokit, repository: Repository, path: string, ref: string) {
   try {
-    const { data } = await octokit.rest.repos.getContent({ owner: OWNER, repo: REPO, path, ref });
+    const { data } = await octokit.rest.repos.getContent({ ...repository, path, ref });
     if (Array.isArray(data) || data.type !== 'file') throw new Error('Path is not a file.');
     return { content: Buffer.from(data.content, 'base64').toString('utf-8'), sha: data.sha };
   } catch (error) {
@@ -51,11 +65,11 @@ async function readFile(octokit: Octokit, path: string, ref: string) {
   }
 }
 
-async function readEditorialSource(octokit: Octokit, filePath: string) {
-  const draft = await readFile(octokit, filePath, 'editorial');
+async function readEditorialSource(octokit: Octokit, repository: Repository, filePath: string) {
+  const draft = await readFile(octokit, repository, filePath, editorialBranch);
   if (draft) return { ...draft, draftSha: draft.sha };
   const publishedPath = filePath.replace('/editorial/', '/articles/');
-  const published = await readFile(octokit, publishedPath, 'main');
+  const published = await readFile(octokit, publicRepository, publishedPath, 'main');
   if (published) return { ...published, content: draftFromPublished(published.content), draftSha: undefined };
   return { content: null, sha: null, draftSha: undefined };
 }
@@ -66,8 +80,9 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   const { user, actor } = await editorialUser();
 
   const octokit = getOctokit();
+  const { repository } = await getEditorialStore(octokit);
   // Reject unauthorized or stale changes before any branch mutations.
-  const initial = await readEditorialSource(octokit, filePath);
+  const initial = await readEditorialSource(octokit, repository, filePath);
   assertExpectedRevision(initial.sha, expectedSha);
   if (initial.content && (!canAccessEditorialDocument(initial.content, actor)
     || (!initial.draftSha && !actor.roles.some(role => role === 'admin' || role === 'editor')))) {
@@ -76,70 +91,22 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   if (reviewRequest && !initial.draftSha) throw new Error('Save the editorial draft before recording a review.');
   content = await prepareEditorialDocument({ previous: initial.content, proposed: content, actor, request: reviewRequest, reviewerRoles });
 
-  // 1. Check if 'editorial' branch exists
-  let editorialBranchExists = false;
-  try {
-    await octokit.rest.repos.getBranch({ owner: OWNER, repo: REPO, branch: 'editorial' });
-    editorialBranchExists = true;
-  } catch (error: unknown) {
-    if (typeof error === 'object' && error !== null && 'status' in error && (error as { status: number }).status === 404) {
-      editorialBranchExists = false;
-    } else {
-      throw error;
-    }
-  }
-
-  // 2. If it doesn't exist, create it from main
-  if (!editorialBranchExists) {
-    const { data: mainRef } = await octokit.rest.git.getRef({
-      owner: OWNER,
-      repo: REPO,
-      ref: 'heads/main'
-    });
-
-    await octokit.rest.git.createRef({
-      owner: OWNER,
-      repo: REPO,
-      ref: 'refs/heads/editorial',
-      sha: mainRef.object.sha
-    });
-  } else {
-    // 3. If it does exist, attempt to merge main into editorial
-    try {
-      await octokit.rest.repos.merge({
-        owner: OWNER,
-        repo: REPO,
-        base: 'editorial',
-        head: 'main',
-        commit_message: 'Merge main into editorial'
-      });
-    } catch (error: unknown) {
-      // 409 means merge conflict. 
-      if (typeof error === 'object' && error !== null && 'status' in error && (error as { status: number }).status === 409) {
-        throw new Error('Merge conflict when updating editorial branch from main. Please resolve manually on GitHub.');
-      }
-      // Any other error we might just log or throw
-      console.warn('Merge main into editorial failed (it might be already up to date):', error);
-    }
-  }
-
-  // 4. Recheck after synchronizing main. GitHub's file SHA also protects the
-  // actual write from concurrent changes between this read and the write.
-  const source = await readEditorialSource(octokit, filePath);
+  // Recheck after validation and reviewer lookup. The two repositories are
+  // independent; never merge the private editorial history into public main.
+  const source = await readEditorialSource(octokit, repository, filePath);
   assertExpectedRevision(source.sha, expectedSha);
   if (source.draftSha !== initial.draftSha) throw new Error('The article has changed. Reload it before saving.');
 
-  // 5. Commit the file to the editorial branch
+  // Commit only to the private editorial repository.
   const base64Content = Buffer.from(content).toString('base64');
 
   const { data: saved } = await octokit.rest.repos.createOrUpdateFileContents({
-    owner: OWNER,
-    repo: REPO,
+    ...repository,
     path: filePath,
     message: message || `Update ${filePath}`,
     content: base64Content,
     sha: source.draftSha,
-    branch: 'editorial',
+    branch: editorialBranch,
     committer: {
       name: user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'ThaiOML Studio',
       email: user.emailAddresses[0]?.emailAddress || 'studio@thaioml.org',
@@ -156,7 +123,8 @@ export async function getMarkdownFile(filePath: string) {
   const { actor } = await editorialUser();
   assertArticlePath(filePath);
   const octokit = getOctokit();
-  const { content, sha, draftSha } = await readEditorialSource(octokit, filePath);
+  const { repository } = await getEditorialStore(octokit);
+  const { content, sha, draftSha } = await readEditorialSource(octokit, repository, filePath);
   if (content !== null && (!canAccessEditorialDocument(content, actor)
     || (!draftSha && !actor.roles.some(role => role === 'admin' || role === 'editor')))) {
     return { content: null, sha: null, isStaged: false, forbidden: true };
@@ -175,21 +143,13 @@ const dashboardFields = [
 export async function listEditorialArticles(): Promise<EditorialArticle[]> {
   const { actor } = await editorialUser();
   const octokit = getOctokit();
-  const ref = async (branch: string) => (await octokit.rest.git.getRef({
-    owner: OWNER, repo: REPO, ref: `heads/${branch}`,
-  })).data.object.sha;
-  let treeSha: string;
-  try {
-    treeSha = await ref('editorial');
-  } catch (error) {
-    if (!notFound(error)) throw error;
-    treeSha = await ref('main');
-  }
+  const { repository, sha } = await getEditorialStore(octokit);
+  let treeSha = sha;
 
   // Walk the pinned tree rather than using the Contents API's 1,000-file
   // directory listing. No unrelated repository blobs need to be loaded.
   const getTree = async (sha: string) => {
-    const { data } = await octokit.rest.git.getTree({ owner: OWNER, repo: REPO, tree_sha: sha });
+    const { data } = await octokit.rest.git.getTree({ ...repository, tree_sha: sha });
     if (data.truncated) throw new Error('GitHub returned an incomplete editorial tree.');
     return data.tree;
   };
@@ -211,12 +171,12 @@ export async function listEditorialArticles(): Promise<EditorialArticle[]> {
       // Blob IDs are validated Git object hashes, not user input. Read immutable
       // objects in bounded batches to avoid thousands of Contents API requests.
       const fields = batch.map((file, j) => `a${j}:object(oid:"${file.sha}"){... on Blob{text isTruncated}}`).join('\n');
-      const { repository } = await octokit.graphql<{ repository: Record<string, BlobResult | null> }>(
+      const { repository: blobs } = await octokit.graphql<{ repository: Record<string, BlobResult | null> }>(
         `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
-        { owner: OWNER, repo: REPO },
+        repository,
       );
       return batch.flatMap((file, j) => {
-        const blob = repository?.[`a${j}`];
+        const blob = blobs?.[`a${j}`];
         if (!blob || blob.isTruncated || typeof blob.text !== 'string') {
           throw new Error(`GitHub returned incomplete article content: ${file.path}`);
         }
@@ -241,7 +201,8 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   const { user, actor } = await editorialUser();
   if (!actor.roles.some(role => role === 'admin' || role === 'editor')) throw new Error('Only editors may publish articles.');
   const octokit = getOctokit();
-  const draft = await readFile(octokit, oldPath, 'editorial');
+  const { repository } = await getEditorialStore(octokit);
+  const draft = await readFile(octokit, repository, oldPath, editorialBranch);
   if (!draft) throw new Error('Save the editorial draft before publishing.');
   assertExpectedRevision(draft.sha, expectedSha);
   content = await prepareEditorialDocument({ previous: draft.content, proposed: content, actor, publishing: true, reviewerRoles });
@@ -254,7 +215,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   // 2. Check if publish branch exists
   let publishBranchExists = false;
   try {
-    await octokit.rest.repos.getBranch({ owner: OWNER, repo: REPO, branch: publishBranch });
+    await octokit.rest.repos.getBranch({ ...publicRepository, branch: publishBranch });
     publishBranchExists = true;
   } catch (error: unknown) {
     if (typeof error === 'object' && error !== null && 'status' in error && (error as { status: number }).status === 404) {
@@ -267,14 +228,12 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   // 3. If it doesn't exist, create it from main
   if (!publishBranchExists) {
     const { data: mainRef } = await octokit.rest.git.getRef({
-      owner: OWNER,
-      repo: REPO,
+      ...publicRepository,
       ref: 'heads/main'
     });
 
     await octokit.rest.git.createRef({
-      owner: OWNER,
-      repo: REPO,
+      ...publicRepository,
       ref: publishRef,
       sha: mainRef.object.sha
     });
@@ -284,8 +243,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   let sha: string | undefined = undefined;
   try {
     const { data } = await octokit.rest.repos.getContent({
-      owner: OWNER,
-      repo: REPO,
+      ...publicRepository,
       path: newPath,
       ref: publishBranch,
     });
@@ -301,8 +259,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   // 5. Commit the new file to the publish branch
   const base64Content = Buffer.from(content).toString('base64');
   await octokit.rest.repos.createOrUpdateFileContents({
-    owner: OWNER,
-    repo: REPO,
+    ...publicRepository,
     path: newPath,
     message: message || `Publish ${newPath}`,
     content: base64Content,
@@ -320,17 +277,15 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
 
   // 6. Ensure an open publication PR exists before removing the draft.
   const { data: pulls } = await octokit.rest.pulls.list({
-    owner: OWNER,
-    repo: REPO,
+    ...publicRepository,
     state: 'open',
-    head: `${OWNER}:${publishBranch}`,
+    head: `${publicRepository.owner}:${publishBranch}`,
     base: 'main'
   });
 
   if (pulls.length === 0) {
     const { data: pr } = await octokit.rest.pulls.create({
-      owner: OWNER,
-      repo: REPO,
+      ...publicRepository,
       title: `Publish: ${filename}`,
       head: publishBranch,
       base: 'main',
@@ -338,8 +293,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
     });
 
     await octokit.rest.pulls.requestReviewers({
-      owner: OWNER,
-      repo: REPO,
+      ...publicRepository,
       pull_number: pr.number,
       reviewers: ['p-sira']
     });
@@ -348,12 +302,11 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   // 7. Delete only the approved draft that was actually validated. If it
   // changed during publication, GitHub rejects the stale SHA and retains it.
   await octokit.rest.repos.deleteFile({
-    owner: OWNER,
-    repo: REPO,
+    ...repository,
     path: oldPath,
     message: `Delete ${oldPath} (publication PR for ${newPath})`,
     sha: draft.sha,
-    branch: 'editorial',
+    branch: editorialBranch,
     committer: {
       name: user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'ThaiOML Studio',
       email: user.emailAddresses[0]?.emailAddress || 'studio@thaioml.org',
