@@ -3,9 +3,14 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { assignEditorialRoles } from '@/app/actions/editorial-roles';
-import { assignableEditorialRoles, type AssignableEditorialRole } from '@/lib/editorial-roles';
+import type { AssignableEditorialRole, assignableEditorialRoles } from '@/lib/editorial-roles';
 
-export default function RoleAssignment({ userId, initialRoles, isSelf }: { userId: string; initialRoles: string[]; isSelf: boolean }) {
+export default function RoleAssignment({ userId, initialRoles, isSelf, roleOptions }: {
+  userId: string;
+  initialRoles: string[];
+  isSelf: boolean;
+  roleOptions: ReadonlyArray<typeof assignableEditorialRoles[number]>;
+}) {
   const [roles, setRoles] = useState(initialRoles);
   const [selected, setSelected] = useState<AssignableEditorialRole[]>([]);
   const [saving, setSaving] = useState(false);
@@ -35,7 +40,7 @@ export default function RoleAssignment({ userId, initialRoles, isSelf }: { userI
       <p className="text-sm text-foreground-muted">Current roles: {roles.join(', ') || 'None'}</p>
       <fieldset disabled={saving} className="flex flex-wrap gap-x-5 gap-y-2">
         <legend className="mb-2 text-sm font-medium">Editorial roles</legend>
-        {assignableEditorialRoles.map(([role, label]) => {
+        {roleOptions.map(([role, label]) => {
           const assigned = roles.includes(role);
           return <label key={role} className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={assigned || selected.includes(role)} disabled={assigned || (isSelf && role !== 'author')}

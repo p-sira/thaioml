@@ -46,10 +46,16 @@ it('displays the creation action only to eligible users', () => {
   expect(screen.getByRole('button', { name: 'New Article' })).toBeVisible();
 });
 
-it('shows user management only to editors and administrators', () => {
+it('shows user management only to division editors and higher roles', () => {
   viewer(['author', 'reviewer']);
   const { rerender } = render(<StudioDashboard />);
   expect(screen.queryByRole('link', { name: 'Manage Users' })).toBeNull();
+  viewer(['section_editor']);
+  rerender(<StudioDashboard />);
+  expect(screen.queryByRole('link', { name: 'Manage Users' })).toBeNull();
+  viewer(['division_editor']);
+  rerender(<StudioDashboard />);
+  expect(screen.getByRole('link', { name: 'Manage Users' })).toBeVisible();
   viewer(['editor']);
   rerender(<StudioDashboard />);
   expect(screen.getByRole('link', { name: 'Manage Users' })).toHaveAttribute('href', '/studio/users');

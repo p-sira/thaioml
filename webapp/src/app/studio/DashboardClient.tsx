@@ -9,6 +9,7 @@ import { buttonStyles } from '@/components/ui/Button';
 import { classNames } from '@/lib/classNames';
 import { ALL_ARTICLES, buildEditorialFolders, editorialFolderValues, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
 import { canEditEditorialMetadata, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from '@/lib/editorial-access';
+import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { useRecentArticlePaths } from './studio-history';
 
 export interface DashboardClientProps {
@@ -129,7 +130,7 @@ export default function DashboardClient({ articles, publishedArticles, published
   const [folderId, setFolderId] = useState(ALL_ARTICLES);
   const scopedEditor = Boolean(actor && isScopedEditor(actor.roles) && !isUnrestrictedEditor(actor.roles));
   const chief = actor?.roles.includes('editor_in_chief') ?? false;
-  const canManageUsers = actor ? isUnrestrictedEditor(actor.roles) : isEditor;
+  const canManageUsers = actor ? canManageEditorialUsers(actor.roles) : isEditor;
   const visibleArticles = useMemo(() => {
     const drafts = articles.filter(article =>
       isAdmin || isEditor || isArticleAssignedTo(article, currentUser, { isEditor, isAuthor, isReviewer, isStudentReviewer })
