@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { assignEditorialRoles } from '@/app/actions/editorial-roles';
-import type { AssignableEditorialRole, assignableEditorialRoles } from '@/lib/editorial-roles';
+import { editorialRoleLabel, type AssignableEditorialRole, type assignableEditorialRoles } from '@/lib/editorial-roles';
 
 export default function RoleAssignment({ userId, initialRoles, roleOptions }: {
   userId: string;
@@ -36,7 +36,7 @@ export default function RoleAssignment({ userId, initialRoles, roleOptions }: {
 
   return (
     <form onSubmit={submit} className="space-y-3">
-      <p className="text-sm text-foreground-muted">Current roles: {roles.join(', ') || 'None'}</p>
+      <p className="text-sm text-foreground-muted">Current roles: {roles.map(editorialRoleLabel).join(', ') || 'None'}</p>
       <fieldset disabled={saving} className="flex flex-wrap gap-x-5 gap-y-2">
         <legend className="mb-2 text-sm font-medium">Editorial roles</legend>
         {roleOptions.map(([role, label]) => {

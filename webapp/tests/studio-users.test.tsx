@@ -30,7 +30,7 @@ it('protects the page before querying Clerk for accounts', async () => {
   expect(clerkClient).not.toHaveBeenCalled();
 });
 
-it('lets a division editor assign reviewer roles to themselves', async () => {
+it('lets a division editor assign reviewer roles to themselves and displays readable role names', async () => {
   const actor = account('user_actor', ['division_editor', 'author']);
   jest.mocked(currentUser).mockResolvedValue(actor);
   getUserList.mockResolvedValue({ data: [actor], totalCount: 1 });
@@ -42,7 +42,7 @@ it('lets a division editor assign reviewer roles to themselves', async () => {
   fireEvent.click(screen.getByRole('checkbox', { name: 'Medical reviewer' }));
   fireEvent.click(screen.getByRole('button', { name: 'Assign Roles' }));
 
-  expect(await screen.findByText('Roles assigned.')).toBeVisible();
+  expect(await screen.findByText('Current roles: Division editor, Author, Student reviewer, Medical reviewer')).toBeVisible();
   expect(assignEditorialRoles).toHaveBeenCalledWith(actor.id, ['student_reviewer', 'reviewer']);
   expect(screen.getByRole('checkbox', { name: 'Medical reviewer (assigned)' })).toBeDisabled();
 });

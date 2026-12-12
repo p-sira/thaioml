@@ -1,10 +1,24 @@
-import { isUnrestrictedEditor } from './editorial-access';
+import { editorTitles, isUnrestrictedEditor } from './editorial-access';
 
 export const assignableEditorialRoles = [
   ['author', 'Author'],
   ['student_reviewer', 'Student reviewer'],
   ['reviewer', 'Medical reviewer'],
 ] as const;
+
+const roleLabels = new Map<string, string>([
+  ...editorTitles,
+  ...assignableEditorialRoles,
+  ['admin', 'Administrator'],
+  ['editor', 'Editor'],
+]);
+
+export function editorialRoleLabel(role: string) {
+  const label = roleLabels.get(role);
+  if (label) return label;
+  const words = role.replace(/_+/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 export type AssignableEditorialRole = typeof assignableEditorialRoles[number][0];
 
