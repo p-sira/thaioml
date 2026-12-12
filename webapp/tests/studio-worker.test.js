@@ -96,3 +96,14 @@ it('uses current Clerk assignments for each batch and never caches the response'
   expect((await request(api)).status).toBe(403);
   expect(loadEditorialBatch).toHaveBeenCalledTimes(1);
 });
+
+it('streams the dashboard without caching it', async () => {
+  clerk.authenticateRequest.mockResolvedValueOnce({ isAuthenticated: true, toAuth: () => ({ userId: 'user_test' }) });
+  clerk.users.getUser.mockResolvedValueOnce({ username: 'sam', publicMetadata: { roles: ['editor'] } });
+  const snapshot = Response.json({ articles: [], collections: [], hubs: [], nextCursor: null });
+  loadEditorialBatch.mockResolvedValueOnce({ dashboard: snapshot.body });
+  const response = await request(api);
+  expect(response.body).toBe(snapshot.body);
+  expect(response.headers.get('cache-control')).toBe('private, no-store');
+  expect(response.headers.get('content-type')).toBe('application/json');
+});

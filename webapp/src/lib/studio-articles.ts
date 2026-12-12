@@ -23,6 +23,9 @@ export async function studioArticles(request: Request, currentUser: () => Promis
     }
 
     const batch = await loadEditorialBatch({ username: user.username, roles }, tree ? { tree, offset } : null);
+    if (batch && 'dashboard' in batch) {
+      return new Response(batch.dashboard, { headers: { ...headers, 'Content-Type': 'application/json' } });
+    }
     if (batch && 'liveTree' in batch) {
       const query = new URLSearchParams({ tree: batch.liveTree, offset: '0' });
       return new Response(null, { status: 307, headers: { ...headers, Location: `/api/studio/articles?${query}` } });

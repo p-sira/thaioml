@@ -99,6 +99,7 @@ export async function buildEditorialIndex(
   for (let page = shards.length; page < (previous?.manifest.shards.length ?? 0); page++) {
     changes.push({ path: shardPath(page), content: null });
   }
-  changes.push({ path: manifestPath, content: indexJson({ version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts }) });
+  const dashboard = reusable && reusable.tree.oid === tree.oid ? reusable.manifest.dashboard : undefined;
+  changes.push({ path: manifestPath, content: indexJson({ version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts, dashboard }) });
   return changes;
 }

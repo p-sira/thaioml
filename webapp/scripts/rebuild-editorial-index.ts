@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { buildEditorialIndex, type DraftTree } from '../src/lib/editorial-index-build';
-import { draftFilename, editorialDirectory, indexDirectory, manifestPath, parseManifest, shardPath } from '../src/lib/editorial-index';
+import { EDITORIAL_BATCH_SIZE, type EditorialBatch } from '../src/lib/editorial';
+import { dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, indexDirectory, indexJson, manifestPath, parseManifest, parseShard, shardPath } from '../src/lib/editorial-index';
+import { gitBlobSha } from '../src/lib/github-media';
 
 async function main() {
   const checkout = process.argv[2];
@@ -20,28 +22,52 @@ async function main() {
     }
   }
 
-  // Studio commits already contain a complete index. Avoid reopening drafts
-  // when a workflow run follows a Studio write.
+  // Reuse the verified shards that Studio writes with each draft change.
   const indexFiles = new Map(git('ls-tree', '-r', '-z', head, '--', indexDirectory).split('\0').flatMap(record => {
     const file = /^100644 blob ([a-f0-9]{40})\t([^\n]+)$/.exec(record);
     return file ? [[file[2], file[1]] as const] : [];
   }));
   const manifestOid = indexFiles.get(manifestPath);
   const manifest = manifestOid ? parseManifest(git('cat-file', 'blob', manifestOid)) : null;
-  if (manifest?.concepts && manifest.tree === tree.oid && manifest.count === tree.files.length &&
+  const current = manifest?.concepts && manifest.tree === tree.oid && manifest.count === tree.files.length &&
     manifest.shards.every((oid, page) => indexFiles.get(shardPath(page)) === oid) &&
-    [...indexFiles.keys()].filter(path => /^\d{3,}\.json$/.test(path.slice(indexDirectory.length + 1))).length === manifest.shards.length) return;
+    [...indexFiles.keys()].filter(path => /^\d{3,}\.json$/.test(path.slice(indexDirectory.length + 1))).length === manifest.shards.length
+    ? manifest : null;
+  if (current?.dashboard && indexFiles.get(dashboardPath) === current.dashboard) return;
 
-  const changes = await buildEditorialIndex(tree, async files => files.map(file => git('cat-file', 'blob', file.oid)));
+  const changes = current ? [] : await buildEditorialIndex(tree, async files => files.map(file => git('cat-file', 'blob', file.oid)));
+  const updated = current ?? parseManifest(changes.at(-1)?.content ?? null);
+  if (!updated) throw new Error('Could not generate the editorial manifest.');
+  const changed = new Map(changes.map(({ path, content }) => [path, content]));
+  const articles: EditorialBatch['articles'] = [];
+  const collections: NonNullable<EditorialBatch['collections']> = [];
+  for (const [page, oid] of updated.shards.entries()) {
+    const text = changed.get(shardPath(page)) ?? git('cat-file', 'blob', oid);
+    const offset = page * EDITORIAL_BATCH_SIZE;
+    const entries = parseShard(text, Math.min(EDITORIAL_BATCH_SIZE, updated.count - offset));
+    if (!entries || gitBlobSha(Buffer.from(text)) !== oid ||
+      entries.some((entry, i) => entry.path !== `${editorialDirectory}/${tree.files[offset + i].name}`)) {
+      throw new Error('Could not verify the dashboard metadata shard.');
+    }
+    for (const { path, data, collection } of entries) {
+      articles.push({ path, data: dashboardMetadata(data) });
+      if (collection) collections.push(collection);
+    }
+  }
+  const dashboard: EditorialBatch = { articles, collections, hubs: [], nextCursor: null };
+  const content = `${JSON.stringify(dashboard)}\n`;
+  changed.set(dashboardPath, content);
+  changed.set(manifestPath, indexJson({ ...updated, dashboard: gitBlobSha(Buffer.from(content)) }));
+
   if (git('rev-parse', 'HEAD').trim() !== head) throw new Error('The editorial checkout changed during generation.');
   const directory = join(cwd, indexDirectory);
   mkdirSync(directory, { recursive: true });
-  const generated = new Set(changes.map(change => change.path));
-  for (const change of changes) {
-    if (change.content !== null) writeFileSync(join(cwd, change.path), change.content);
+  for (const [path, text] of changed) {
+    if (text !== null) writeFileSync(join(cwd, path), text);
   }
+  const shards = new Set(updated.shards.map((_, page) => shardPath(page)));
   for (const file of readdirSync(directory)) {
-    if (/^\d{3,}\.json$/.test(file) && !generated.has(`${indexDirectory}/${file}`)) unlinkSync(join(directory, file));
+    if (/^\d{3,}\.json$/.test(file) && !shards.has(`${indexDirectory}/${file}`)) unlinkSync(join(directory, file));
   }
 }
 

@@ -17,7 +17,7 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
   expect(manifest.shards).toEqual([0, 1, 2].map(page => gitBlobSha(Buffer.from(index.get(shardPath(page))!))));
   expect(manifest.concepts?.[0]).toContain('100');
   const previous = {
-    tree, manifest,
+    tree, manifest: { ...manifest, dashboard: 'c'.repeat(40) },
     readShards: jest.fn(async (pages: number[]) => new Map(pages.map((page) => [page, index.get(shardPath(page))!]))),
   };
   const replacement = { ...tree.files[0], oid: 'f'.repeat(40) };
@@ -30,6 +30,7 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
   expect(updated[0].content).toContain('"assigned_reviewers":["reviewer"]');
   expect(updated[1].content).toBeNull();
   expect(parseManifest(updated[2].content!)?.shards[1]).toBe(manifest.shards[1]);
+  expect(parseManifest(updated[2].content!)?.dashboard).toBeUndefined();
   const concepts = parseManifest(updated[2].content!)?.concepts;
   expect(concepts?.[0]).toContain('999');
   expect(concepts?.[0]).not.toContain('100');

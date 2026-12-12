@@ -1,17 +1,18 @@
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
-import { canAccessEditorialMetadata, type EditorialActor } from './editorial-access';
-import { dashboardMetadata, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, shardPath } from './editorial-index';
-import { editorialBranch, getEditorialRepository, githubToken } from './github-config';
+import { canAccessEditorialMetadata, editorialRoleFlags, type EditorialActor } from './editorial-access';
+import { dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, shardPath } from './editorial-index';
+import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
 
-const indexedBatchQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$shard:String!){
+const indexedBatchQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$shard:String!,$dashboard:String!,$includeDashboard:Boolean!){
   repository(owner:$owner,name:$repo){
     visibility
     ref(qualifiedName:$ref){name}
     object(expression:$directory){... on Tree{oid}}
     manifest:object(expression:$manifest){... on Blob{text isTruncated}}
     shard:object(expression:$shard){... on Blob{oid text isTruncated}}
+    dashboard:object(expression:$dashboard) @include(if:$includeDashboard){... on Blob{oid}}
   }
 }`;
 
@@ -36,9 +37,29 @@ interface TreeResult {
   object: { oid: string; entries?: TreeEntry[] } | null;
   manifest?: GitHubTextBlob | null;
   shard?: GitHubTextBlob | null;
+  dashboard?: { oid: string } | null;
 }
 
-export async function loadEditorialBatch(actor: EditorialActor, cursor: EditorialBatch['nextCursor']): Promise<EditorialBatch | { liveTree: string } | null> {
+async function streamDashboard({ owner, repo }: Repository, token: string, oid: string) {
+  try {
+    const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/blobs/${oid}`, {
+      cache: 'no-store',
+      redirect: 'error',
+      headers: {
+        Accept: 'application/vnd.github.raw+json',
+        Authorization: `Bearer ${token}`,
+        'User-Agent': 'ThaiOML Studio',
+      },
+    });
+    if (response.ok) return response.body;
+    await response.body?.cancel();
+  } catch {
+    // The first shard is already available if the dashboard blob fails.
+  }
+  return null;
+}
+
+export async function loadEditorialBatch(actor: EditorialActor, cursor: EditorialBatch['nextCursor']): Promise<EditorialBatch | { liveTree: string } | { dashboard: ReadableStream<Uint8Array> } | null> {
   const repository = getEditorialRepository();
   const token = githubToken();
   const ref = `refs/heads/${editorialBranch}`;
@@ -48,8 +69,10 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
 
   // A pinned offset of zero resumes a first-page index miss.
   if (!cursor || (offset > 0 && Number.isInteger(page))) {
+    const includeDashboard = !cursor && editorialRoleFlags(actor.roles)?.isEditor === true;
     const indexed = await githubQuery<TreeResult>(indexedBatchQuery, repository, token, {
       ...variables, manifest: `${ref}:${manifestPath}`, shard: `${ref}:${shardPath(page)}`,
+      dashboard: `${ref}:${dashboardPath}`, includeDashboard,
     });
     assertPrivateBranch(indexed);
     if (cursor && cursor.tree !== indexed.object?.oid) return null;
@@ -57,6 +80,10 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
     const manifest = parseManifest(blobText(indexed.manifest));
     if (manifest && manifest.tree === treeOid) {
       if (offset >= manifest.count) return { articles: [], hubs: [], nextCursor: null };
+      if (includeDashboard && manifest.dashboard && manifest.dashboard === indexed.dashboard?.oid) {
+        const dashboard = await streamDashboard(repository, token, manifest.dashboard);
+        if (dashboard) return { dashboard };
+      }
       const text = blobText(indexed.shard);
       const entries = text !== null && indexed.shard?.oid === manifest.shards[page]
         ? parseShard(text, Math.min(EDITORIAL_BATCH_SIZE, manifest.count - offset)) : null;

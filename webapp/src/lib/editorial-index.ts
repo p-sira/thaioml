@@ -3,6 +3,7 @@ import { EDITORIAL_BATCH_SIZE, type ArticleData, type EditorialArticle, type Edi
 export const editorialDirectory = 'webapp/content/docs/editorial';
 export const indexDirectory = 'webapp/content/index';
 export const manifestPath = `${indexDirectory}/manifest.json`;
+export const dashboardPath = `${indexDirectory}/dashboard.json`;
 export const indexVersion = 1;
 export const gitOid = /^[a-f0-9]{40}$/;
 export const draftFilename = /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/;
@@ -34,6 +35,7 @@ export interface IndexManifest {
   count: number;
   shards: string[];
   concepts?: string[][];
+  dashboard?: string;
 }
 
 export function parseManifest(text: string | null): IndexManifest | null {
@@ -44,6 +46,7 @@ export function parseManifest(text: string | null): IndexManifest | null {
       !Number.isSafeInteger(manifest.count) || manifest.count < 0 || !Array.isArray(manifest.shards) ||
       manifest.shards.length !== Math.ceil(manifest.count / EDITORIAL_BATCH_SIZE) ||
       !manifest.shards.every(oid => typeof oid === 'string' && gitOid.test(oid)) ||
+      (manifest.dashboard !== undefined && (typeof manifest.dashboard !== 'string' || !gitOid.test(manifest.dashboard))) ||
       (manifest.concepts !== undefined && (!Array.isArray(manifest.concepts) || manifest.concepts.length !== manifest.shards.length ||
         !manifest.concepts.every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string' && /^\d+$/.test(id)))))) return null;
     return manifest;
