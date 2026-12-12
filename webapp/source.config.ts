@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildTerminologyIndex } from './src/lib/terminology-index';
+import { buildPublishedMediaIndex } from './src/lib/published-media';
 import { defineDocs, defineConfig } from 'fumadocs-mdx/config';
 import { remarkThaiOMLLinker } from './src/lib/remark-thaioml-linker';
 import { remarkCitations } from './src/lib/remark-citations';
@@ -9,6 +10,11 @@ import { z } from 'zod';
 
 const terminology = buildTerminologyIndex(path.resolve('content/docs'));
 fs.mkdirSync('.source', { recursive: true });
+const mediaIndexPath = path.resolve('.source/media.json');
+const mediaIndex = JSON.stringify(buildPublishedMediaIndex(path.resolve('content/docs/articles'), path.resolve('public')));
+if (!fs.existsSync(mediaIndexPath) || fs.readFileSync(mediaIndexPath, 'utf8') !== mediaIndex) {
+  fs.writeFileSync(mediaIndexPath, mediaIndex);
+}
 const terminologyPath = path.resolve('.source/terminology.json');
 const serializedTerminology = JSON.stringify(terminology);
 if (!fs.existsSync(terminologyPath) || fs.readFileSync(terminologyPath, 'utf8') !== serializedTerminology) {
@@ -36,6 +42,9 @@ export const { docs, meta } = defineDocs({
 
 export default defineConfig({
   mdxOptions: {
+    // Managed media is resolved at request time. Do not probe private images
+    // or treat the API path as a file under public/ during static compilation.
+    remarkImageOptions: false,
     remarkPlugins: [remarkCitations, [remarkThaiOMLLinker, terminology, terminologyPath]],
   },
 });

@@ -77,7 +77,7 @@ Use nested bullets, **bold** key findings and thresholds, and the disease sectio
 | Resolved comment | `<mark data-comment-id="comment_example" data-resolved="true">text</mark>` |
 | Manual terminology link | `[Diabetes mellitus](snomed:73211009)` |
 | Ordinary link | `[Guideline](https://example.org/guideline)` |
-| Image | `![Descriptive alt text](./diagram.svg)` |
+| Managed image | `![Descriptive alt text](/api/media/article-slug/SHA256.png "Caption; creator; source; license")` |
 | Flowchart | A fenced `mermaid` block inside a bullet. |
 | Exam alert | A nested blockquote starting with `[!IMPORTANT]`, followed by `**High-Yield (NL):**`. |
 
@@ -86,6 +86,12 @@ Highlight colors: `amber`, `emerald`, `sky`, `purple`, `rose`, `accent`. Text co
 ### Tables
 
 Use GFM pipe tables with one header row, a rectangular grid and one paragraph per cell. Inline formatting, SNOMED links, citations, literal escaped pipes and column alignment are supported. Studio provides an insert-table control and row/column insertion and deletion. Complex HTML tables, merged cells and multiple block elements per cell are not supported; Studio blocks saves of changed bodies when a table cannot be serialized and parsed back without changing its structure or cell content. Metadata-only saves preserve the original Markdown body.
+
+### Media
+
+Keep existing external figure source links as ordinary Markdown links. Studio's Article media control can insert a source link without downloading it, import a direct HTTPS image URL in the browser if the source permits CORS, or upload a PNG, JPEG, WebP or GIF attachment (maximum 5 MiB and 20 registered images per article). Managed images need descriptive alt text and a caption with creator, source and license. Verify reuse rights and remove unauthorized patient information, including identifying metadata, before uploading. Git stores the original bytes using an article-specific path containing the SHA-256 digest and raster extension. No remote images are fetched during the library build. SVG is excluded from uploads.
+
+The server owns the `media_inventory` map (content-hash filename to `available` for a private upload or `retained` for an inherited published copy). Do not hand-edit this field. Uploads and deletions require a saved draft and the active author or editor role. Remove all uses of an image and save the article, then delete its unused registration from the media panel. Private file and inventory changes are atomic Git commits. Inherited published copies remain public until the revised publication PR is merged. Publication blocks unused private uploads, copies only referenced assets alongside approved Markdown, removes obsolete public assets from the PR, then removes the private article and its registered private copies together. Deletion from a branch does not erase earlier Git commits. Caption, alt text and the content-addressed image path participate in the review fingerprint; inventory-only changes do not. Replacing a figure requires a different image ID and renewed review. Studio checks image serialization round trips on body saves. Direct third-party embeds and raw HTML media are not supported for Studio writes; ordinary source links remain supported.
 
 Comment anchor IDs must match frontmatter threads. A thread has `id`, `createdAt`, `author`, `content`, `status` (`open` or `resolved`) and `replies`; optional fields include `highlightedText`, `resolvedBy`, `resolvedAt`, `updatedAt`. Authors contain `id`, `name`, `username` and optional `avatar`, `role`. Replies contain `id`, `createdAt`, `author`, `content` and optional `updatedAt`. See the type definition for the exact interface; resolved anchors and thread status must agree.
 
@@ -101,7 +107,7 @@ Published article links in rendered library documents display the target article
 
 ### Current rendering boundaries
 
-Stored syntax does not guarantee identical Studio and public presentation. The current public page supplies no custom Mermaid or GitHub-alert component: Mermaid remains code, exam alerts remain blockquotes; terminology links are resolved by the build plugin. Studio's configured extensions do not provide dedicated image or Mermaid editing. Check round-trip preservation before editing such blocks in Studio. The current `.md` compiler removes raw HTML tags, so highlight/color/comment wrappers retain their text but lose their markup publicly; Studio retains the wrappers and theme classes. Raw HTML line breaks in cells may also lose their formatting in the public renderer. These limitations must be updated when support changes.
+Stored syntax does not guarantee identical Studio and public presentation. The current public page supplies no custom Mermaid or GitHub-alert component: Mermaid remains code, exam alerts remain blockquotes; terminology links are resolved by the build plugin. Studio supports managed Markdown images but does not provide dedicated Mermaid editing. Check round-trip preservation before editing Mermaid blocks in Studio. The current `.md` compiler removes raw HTML tags, so highlight/color/comment wrappers retain their text but lose their markup publicly; Studio retains the wrappers and theme classes. Raw HTML line breaks in cells may also lose their formatting in the public renderer. These limitations must be updated when support changes.
 
 ## References and citations
 

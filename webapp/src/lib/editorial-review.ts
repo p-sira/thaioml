@@ -26,7 +26,7 @@ const assignmentKeys = ['active_author', 'assigned_editor', 'assigned_student_re
 const creditKeys = ['authors', 'editors'];
 const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review'];
 const folderKeys = ['editorial_division', 'editorial_section'];
-const nonContentKeys = new Set([...assignmentKeys, ...creditKeys, ...derivedKeys, ...folderKeys, 'review_status', 'comments']);
+const nonContentKeys = new Set([...assignmentKeys, ...creditKeys, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory']);
 
 export const isEditorialRole = (role: string) =>
   ['admin', 'editor', 'author', 'student_reviewer', 'reviewer'].includes(role);

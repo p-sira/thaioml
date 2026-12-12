@@ -1,0 +1,65 @@
+import { createHash } from 'node:crypto';
+import type { Octokit } from 'octokit';
+import { maxImageBytes, mediaIdPattern } from './article-media';
+import { verifiedImage } from './image-bytes';
+
+type Repository = { owner: string; repo: string };
+type Change = { path: string; bytes: Buffer | null | (() => Promise<Buffer>) };
+export type CommitIdentity = { name: string; email: string };
+
+export function gitBlobSha(bytes: Buffer) {
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+}
+function missing(error: unknown) {
+  return typeof error === 'object' && error !== null && 'status' in error && error.status === 404;
+}
+export async function branchHead(octokit: Octokit, repository: Repository, branch: string) {
+  const { data } = await octokit.rest.git.getRef({ ...repository, ref: `heads/${branch}` });
+  return data.object.sha;
+}
+
+/** Read bytes at a pinned commit, using Git blobs for Contents API files over 1 MB. */
+export async function readGitImage(octokit: Octokit, repository: Repository, path: string, ref: string, id: string) {
+  try {
+    const { data } = await octokit.rest.repos.getContent({ ...repository, path, ref });
+    if (Array.isArray(data) || data.type !== 'file' || data.size > maxImageBytes) throw new Error('Invalid stored image.');
+    const content = data.encoding === 'base64' ? data.content : (await octokit.rest.git.getBlob({ ...repository, file_sha: data.sha })).data.content;
+    return verifiedImage(Buffer.from(content, 'base64'), id);
+  } catch (error) {
+    if (missing(error)) return null;
+    throw error;
+  }
+}
+
+export async function listGitImages(octokit: Octokit, repository: Repository, directory: string, ref: string) {
+  try {
+    const { data } = await octokit.rest.repos.getContent({ ...repository, path: directory, ref });
+    if (!Array.isArray(data)) throw new Error('Invalid article media directory.');
+    return data.filter(entry => entry.type === 'file' && mediaIdPattern.test(entry.name)).map(entry => entry.name);
+  } catch (error) {
+    if (missing(error)) return [];
+    throw error;
+  }
+}
+
+/** A single fast-forward commit changes all files or none. No force pushes.
+ * If another writer advances the branch, updateRef rejects the stale parent.
+ */
+export async function commitFiles(octokit: Octokit, repository: Repository, branch: string, head: string, changes: Change[], message: string, identity: CommitIdentity) {
+  const { data: parent } = await octokit.rest.git.getCommit({ ...repository, commit_sha: head });
+  const tree: { path: string; mode: '100644'; type: 'blob'; sha: string | null }[] = [];
+  for (const change of changes) {
+    let sha: string | null = null;
+    if (change.bytes !== null) {
+      const bytes = typeof change.bytes === 'function' ? await change.bytes() : change.bytes;
+      const blob = await octokit.rest.git.createBlob({ ...repository, content: bytes.toString('base64'), encoding: 'base64' });
+      sha = blob.data.sha;
+      if (sha !== gitBlobSha(bytes)) throw new Error('GitHub returned an unexpected blob identifier.');
+    }
+    tree.push({ path: change.path, mode: '100644', type: 'blob', sha });
+  }
+  const { data: nextTree } = await octokit.rest.git.createTree({ ...repository, base_tree: parent.tree.sha, tree });
+  const { data: commit } = await octokit.rest.git.createCommit({ ...repository, message, tree: nextTree.sha, parents: [head], author: identity, committer: identity });
+  await octokit.rest.git.updateRef({ ...repository, ref: `heads/${branch}`, sha: commit.sha, force: false });
+  return commit.sha;
+}

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import ArticleCredits from '@/components/ArticleCredits';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import { articlePreviewAttributes } from '@/lib/article-preview';
+import { parseMediaPath, publicMediaPath } from '@/lib/article-media';
 import type { ComponentPropsWithoutRef } from 'react';
 
 export default async function Page(props: {
@@ -20,6 +21,20 @@ export default async function Page(props: {
     });
     return <a {...props} {...attributes} />;
   }
+  function ArticleImage(props: ComponentPropsWithoutRef<'img'>) {
+    const { src, alt, title } = props;
+    if (typeof src !== 'string') return null;
+    const managed = parseMediaPath(src);
+    // Use a native image: Next's optimizer cannot access authenticated
+    // draft media. Published media is deployed as ordinary static assets.
+    /* eslint-disable @next/next/no-img-element */
+    if (!managed) return <img {...props} loading="lazy" alt={alt ?? ''} />;
+    return <span className="article-media" role="group" aria-label={alt}>
+      <img src={publicMediaPath(managed.slug, managed.id)} alt={alt ?? ''} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+      {title && <span className="article-media-caption">{title}</span>}
+    </span>;
+    /* eslint-enable @next/next/no-img-element */
+  }
 
   return (
     <div className="flex-1 w-full max-w-3xl mx-auto px-6 py-12">
@@ -32,7 +47,7 @@ export default async function Page(props: {
         prose-pre:bg-foreground/5 prose-pre:border prose-pre:border-foreground/10
         prose-blockquote:border-foreground/30 prose-blockquote:text-foreground/70
         prose-strong:text-foreground prose-li:text-foreground">
-        <MDX components={{ a: ArticleLink }} />
+        <MDX components={{ a: ArticleLink, img: ArticleImage }} />
       </ArticleAbstractPreviews>
       {params.slug[0] === 'articles' && <ArticleCredits metadata={page.data} />}
     </div>

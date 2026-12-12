@@ -296,3 +296,25 @@ body {
   font-size: 0.8125rem;
   line-height: 1.5;
 }
+
+.article-media, .editor-media-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.article-media img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.75rem 0 0.25rem;
+}
+.article-media-caption {
+  display: block;
+  color: var(--md-default-fg-color--light);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.editor-media-image.ProseMirror-selectednode {
+  outline: 2px solid var(--md-accent-fg-color);
+  outline-offset: 3px;
+}

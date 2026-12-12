@@ -9,6 +9,7 @@ ThaiOML uses a decoupled three-tier architecture. Git remains the source of trut
 - Fumadocs compiles Markdown and MDX from `webapp/content/docs/`; documentation pages do not query PostgreSQL at runtime.
 - ThaiOML Studio manages drafts through GitHub-backed server actions in a separate private repository. The repository is configured by `THAIOML_EDITORIAL_REPOSITORY` (owner/name); its `editorial` branch retains the editorial file paths. The server verifies repository privacy and branch availability before accessing drafts, with no fallback to public editorial storage. Approved publication PRs target the public site repository; private history is never merged into public `main`.
 - Relevant deployment configuration lives in `webapp/wrangler.jsonc` and `webapp/open-next.config.ts`.
+- GitHub stores managed figure bytes under `webapp/media/editorial/{slug}/{image-id}` in the private editorial repository. Approved images are copied into `webapp/public/media/{slug}/{image-id}` in the same public publication commit as the Markdown article. Readers receive static site assets; draft image access requires article access. Image identifiers contain the SHA-256 digest and raster extension.
 
 ## AI, search, and terminology backend
 
@@ -53,3 +54,9 @@ Keep environment-specific values in environment variables or deployment secrets.
 | `CLERK_JWKS_URL` | Backend | JWT verification endpoint |
 
 Before adding a variable, check existing settings and deployment configuration. Publicly prefixed values must never contain secrets.
+
+### Git-backed media
+
+Studio reuses the existing GitHub bot credential and private editorial repository; no separate image service configuration is needed. Upload PNG, JPEG, WebP and GIF attachments up to 5 MiB, with at most 20 registered images per article. Browser URL imports require CORS permission; otherwise download and attach the image manually or preserve its source link. The server does not fetch arbitrary external URLs. Media is stored as supplied, without resizing, metadata stripping or full image decoding. Verify reuse rights and patient privacy, including file metadata, before uploading. SVG is excluded from uploads.
+
+Article and image changes use atomic Git data API commits with non-forced fast-forward ref updates. If another writer advances the branch, reload the draft before retrying. Published assets are verified by content hash during the build. After a publication PR exists, the exact private draft and its registered private image copies are removed together. Obsolete article-owned published images are removed in the revised publication PR. Git retains earlier commits, so deletion is not irreversible erasure. Monitor repository size and GitHub API usage before expanding image-heavy content.

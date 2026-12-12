@@ -6,11 +6,15 @@ import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
 import { markdownTableExtensions, validateMarkdownTableRoundTrip } from './extensions/MarkdownTable';
 import TableToolbar from './TableToolbar';
+import MediaPanel from './MediaPanel';
+import { MarkdownImage, validateMarkdownImageRoundTrip } from './extensions/MarkdownImage';
+import { articleSlug, mediaInventory } from '@/lib/article-media';
+import { importImageUrl } from '@/lib/import-image';
 import { EDITORIAL_DIVISIONS, EDITORIAL_SECTIONS, editorialFolderValues } from '@/lib/editorial-folders';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import matter from 'gray-matter';
-import { saveMarkdownFile, moveMarkdownFile } from '@/app/actions/github';
+import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion } from '@/app/actions/medical';
 import { SlashCommand, getSuggestionOptions } from './extensions/SlashCommand';
 import { CommentMark } from './extensions/CommentMark';
@@ -60,6 +64,7 @@ import {
   ChevronLeft,
   MessageSquarePlus,
   Save,
+  ImagePlus,
   Check,
 } from 'lucide-react';
 
@@ -90,6 +95,7 @@ export default function Editor({
 }: EditorProps) {
   const router = useRouter();
   const [isSaving, setIsSaving] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isLinking, setIsLinking] = useState(false);
   const [isSuggesting, setIsSuggesting] = useState(false);
@@ -199,6 +205,7 @@ export default function Editor({
           },
         }),
         Markdown,
+        MarkdownImage,
         ...markdownTableExtensions,
         SlashCommand.configure({
           suggestion: getSuggestionOptions(),
@@ -576,7 +583,10 @@ export default function Editor({
       );
       const issues = citationErrors(dataToSave.references, editorCitationGroups(editor.state.doc));
       if (issues.length) throw new Error(issues.join('\n'));
-      if (!reviewRequest && markdown !== savedEditorMarkdown) validateMarkdownTableRoundTrip(editor, markdown);
+      if (!reviewRequest && markdown !== savedEditorMarkdown) {
+        validateMarkdownTableRoundTrip(editor, markdown);
+        validateMarkdownImageRoundTrip(editor, markdown);
+      }
       validateCitationDocument(fileContent);
       terminologyLinks(dataToSave.snomed_links);
 
@@ -625,6 +635,43 @@ export default function Editor({
       setIsSaving(false);
     }
   };
+
+  async function uploadMedia(form: FormData) {
+    if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody) throw new Error('Save the draft before uploading images.');
+    setIsSaving(true);
+    try {
+      const url = form.get('url');
+      if (typeof url === 'string') {
+        const attachment = await importImageUrl(url);
+        form.delete('url');
+        form.set('file', attachment);
+      }
+      form.set('filePath', filePath);
+      form.set('expectedSha', savedSha);
+      const response = await fetch('/api/media', { method: 'POST', body: form });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Image upload failed.');
+      setSavedContent(result.content);
+      setSavedSha(result.sha);
+      setFrontmatter(matter(result.content).data);
+      return result.src as string;
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function removeMedia(id: string) {
+    if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody) throw new Error('Save the draft before deleting images.');
+    setIsSaving(true);
+    try {
+      const result = await removeArticleMedia(filePath, savedSha, id);
+      setSavedContent(result.content);
+      setSavedSha(result.sha);
+      setFrontmatter(matter(result.content).data);
+    } finally {
+      setIsSaving(false);
+    }
+  }
 
   const handleAutoLink = async () => {
     setIsLinking(true);
@@ -945,6 +992,11 @@ export default function Editor({
             <div className="w-px h-5 bg-border mx-1" />
 
             <TableToolbar editor={editor} />
+            <button type="button" title="Article media" aria-label="Article media" aria-expanded={mediaOpen}
+              className="p-1.5 rounded text-foreground-muted hover:bg-border/60"
+              onClick={() => setMediaOpen(open => !open)}>
+              <ImagePlus className="w-4 h-4" />
+            </button>
             <div className="w-px h-5 bg-border mx-1" />
 
             {/* Links */}
@@ -1064,6 +1116,10 @@ export default function Editor({
           </div>
         </div>
 
+        {mediaOpen && <MediaPanel editor={editor} slug={articleSlug(filePath)} inventory={mediaInventory(savedDocument.data.media_inventory)}
+          busy={isSaving || isLinking || isSuggesting}
+          canInsert={canEditBody} canManage={canEditBody && isStaged && Boolean(savedSha) && !hasUnsavedChanges}
+          onUpload={uploadMedia} onRemove={removeMedia} onClose={() => setMediaOpen(false)} />}
         {/* Warning Banner for Active Author */}
         {showActiveAuthorWarning &&
           frontmatter.active_author &&
