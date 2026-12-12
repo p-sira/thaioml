@@ -40,4 +40,6 @@ For existing articles, preserve their schema and inspect the current Studio impl
 
 Use the format supported by the current editor, backend, and `webapp/src/lib/remark-thaioml-linker.ts`. Linking conventions are implementation-dependent; do not declare an existing format obsolete or rewrite links globally without verifying every consumer.
 
+Apply [autolink](../autolink/SKILL.md) when drafting or revising clinically significant terminology links. After synthesizing related articles, perform a contextual linking pass across the affected corpus to connect new and existing topics.
+
 After editing, validate the frontmatter parses, the article renders, terminology targets resolve or fall back as designed, and the status matches the editorial action taken.
