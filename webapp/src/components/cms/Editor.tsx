@@ -258,15 +258,16 @@ export default function Editor({
     [initialBody]
   );
 
-  // Capture the normalized initial document before any user interaction.
-  // Tiptap dispatches its create event asynchronously, which otherwise allows
-  // an immediate save to reserialize untouched Markdown.
-  useLayoutEffect(() => {
-    if (!editor) return;
+  // Capture the initial document when TipTap supplies a new editor instance.
+  // Its create event is asynchronous; an immediate save must still preserve
+  // the original Markdown. React retries this render with the new snapshot.
+  const [initializedEditor, setInitializedEditor] = useState<typeof editor>(null);
+  if (editor && editor !== initializedEditor) {
+    setInitializedEditor(editor);
     // @ts-expect-error tiptap-markdown extends storage dynamically
     setSavedEditorMarkdown(editor.storage.markdown.getMarkdown());
     setCitationGroups(editorCitationGroups(editor.state.doc));
-  }, [editor]);
+  }
 
   useEffect(() => {
     editor?.setEditable(canEditBody, false);
