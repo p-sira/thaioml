@@ -22,7 +22,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       const response = await fetch(`/api/studio/articles${query}`);
       if (!response.ok) throw new Error('Unable to load articles.');
       const batch: EditorialBatch = await response.json();
-      const collections: EditorialCollectionMembership[] = [];
+      const collections = batch.collections ?? [];
       if (batch.hubs.length) {
         const { editorialCollectionMembership } = await import('@/lib/editorial-collections');
         const articlesByPath = new Map(batch.articles.map(article => [article.path, article]));

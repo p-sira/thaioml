@@ -1,0 +1,97 @@
+import { EDITORIAL_BATCH_SIZE } from './editorial';
+import {
+  editorialDirectory, indexJson, indexVersion, manifestPath, parseShard, shardPath,
+  type IndexEntry, type IndexManifest,
+} from './editorial-index';
+import { draftSummary } from './editorial-summary';
+import { editorialCollectionMembership } from './editorial-collections';
+import { gitBlobSha } from './github-media';
+
+export interface DraftTree {
+  oid: string | null;
+  files: { name: string; oid: string }[];
+}
+
+interface PriorIndex {
+  tree: DraftTree;
+  manifest: IndexManifest;
+  readShards(pages: number[]): Promise<Map<number, string>>;
+}
+
+export type IndexChange = { path: string; content: string | null };
+
+export async function buildEditorialIndex(
+  tree: DraftTree,
+  readDrafts: (files: DraftTree['files']) => Promise<string[]>,
+  previous?: PriorIndex,
+): Promise<IndexChange[]> {
+  const shards: string[] = [];
+  const changes: IndexChange[] = [];
+  const changedPages: { page: number; files: DraftTree['files'] }[] = [];
+  const priorPages = new Set<number>();
+  const reusable = previous && previous.manifest.tree === previous.tree.oid && previous.manifest.count === previous.tree.files.length
+    ? previous : undefined;
+  const oldPositions = new Map(reusable?.tree.files.map((file, offset) => [file.name, { oid: file.oid, offset }]));
+
+  for (let offset = 0; offset < tree.files.length; offset += EDITORIAL_BATCH_SIZE) {
+    const page = offset / EDITORIAL_BATCH_SIZE;
+    const files = tree.files.slice(offset, offset + EDITORIAL_BATCH_SIZE);
+    const oldLength = Math.min(EDITORIAL_BATCH_SIZE, (reusable?.tree.files.length ?? 0) - offset);
+    if (reusable && oldLength === files.length && files.every(({ name, oid }, index) => {
+      const old = oldPositions.get(name);
+      return old?.oid === oid && old.offset === offset + index;
+    })) {
+      shards[page] = reusable.manifest.shards[page];
+      continue;
+    }
+    changedPages.push({ page, files });
+    if (reusable) {
+      for (const { name, oid } of files) {
+        const old = oldPositions.get(name);
+        if (old?.oid === oid) priorPages.add(Math.floor(old.offset / EDITORIAL_BATCH_SIZE));
+      }
+    }
+  }
+
+  const summaries = new Map<string, IndexEntry>();
+  if (reusable && priorPages.size) {
+    const previousShards = await reusable.readShards([...priorPages]);
+    for (const [page, text] of previousShards) {
+      if (gitBlobSha(Buffer.from(text)) !== reusable.manifest.shards[page]) continue;
+      const offset = page * EDITORIAL_BATCH_SIZE;
+      const oldFiles = reusable.tree.files.slice(offset, offset + EDITORIAL_BATCH_SIZE);
+      const entries = parseShard(text, oldFiles.length);
+      if (!entries || entries.some((entry, index) => entry.path !== `${editorialDirectory}/${oldFiles[index].name}`)) continue;
+      for (const [index, entry] of entries.entries()) summaries.set(oldFiles[index].name, entry);
+    }
+  }
+
+  // Bootstrap and recovery use the same producer as ordinary saves. Normal
+  // saves read just the changed draft, since unchanged entries are reusable.
+  const missing = changedPages.flatMap(({ files }) => files.filter(file => !summaries.has(file.name) ||
+    oldPositions.get(file.name)?.oid !== file.oid));
+  const contents = await readDrafts(missing);
+  if (contents.length !== missing.length) throw new Error('GitHub returned incomplete editorial drafts.');
+  for (const [index, file] of missing.entries()) {
+    const { article, hub } = draftSummary(`${editorialDirectory}/${file.name}`, contents[index]);
+    const collection = hub && editorialCollectionMembership(article, hub.body);
+    summaries.set(file.name, collection ? { ...article, collection } : article);
+  }
+
+  for (const { page, files } of changedPages) {
+    const entries = files.map(file => {
+      const entry = summaries.get(file.name);
+      if (!entry) throw new Error('Missing editorial metadata.');
+      return entry;
+    });
+    const content = indexJson(entries);
+    const oid = gitBlobSha(Buffer.from(content));
+    shards[page] = oid;
+    changes.push({ path: shardPath(page), content });
+  }
+  for (let page = shards.length; page < (previous?.manifest.shards.length ?? 0); page++) {
+    changes.push({ path: shardPath(page), content: null });
+  }
+  changes.push({ path: manifestPath, content: indexJson({ version: indexVersion, tree: tree.oid, count: tree.files.length, shards }) });
+  return changes;
+}

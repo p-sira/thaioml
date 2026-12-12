@@ -1,5 +1,6 @@
 import { currentUser } from '@clerk/nextjs/server';
-import { gitOid, loadEditorialBatch } from '@/lib/editorial-dashboard';
+import { loadEditorialBatch } from '@/lib/editorial-dashboard';
+import { gitOid } from '@/lib/editorial-index';
 import { isEditorialRole, rolesFromMetadata } from '@/lib/editorial-access';
 
 const headers = { 'Cache-Control': 'private, no-store' };

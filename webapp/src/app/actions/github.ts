@@ -7,6 +7,7 @@ import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
 import { branchHead, commitFiles, gitBlobSha, listGitImages, readGitImage } from '@/lib/github-media';
+import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, publicRepository, type Repository } from '@/lib/github-config';
 import { isEditorialRole, rolesFromMetadata } from '@/lib/editorial-access';
 import {
@@ -53,8 +54,8 @@ async function readFile(octokit: Octokit, repository: Repository, path: string, 
   }
 }
 
-async function readEditorialSource(octokit: Octokit, repository: Repository, filePath: string) {
-  const draft = await readFile(octokit, repository, filePath, editorialBranch);
+async function readEditorialSource(octokit: Octokit, repository: Repository, filePath: string, ref = editorialBranch) {
+  const draft = await readFile(octokit, repository, filePath, ref);
   if (draft) return { ...draft, draftSha: draft.sha };
   const publishedPath = filePath.replace('/editorial/', '/articles/');
   const published = await readFile(octokit, publicRepository, publishedPath, 'main');
@@ -117,7 +118,7 @@ export async function uploadArticleMedia(filePath: string, expectedSha: string, 
   // The image and its inventory entry are committed atomically against the
   // same branch head used for authorization. No orphaned live files on conflict.
   const article = Buffer.from(content);
-  await commitFiles(octokit, repository, editorialBranch, head, [
+  await commitEditorialFiles(octokit, repository, head, [
     { path: filePath, bytes: article },
     { path: privateMediaFile(slug, id), bytes },
   ], 'Register private image upload', identity);
@@ -134,7 +135,7 @@ export async function removeArticleMedia(filePath: string, expectedSha: string, 
   // public repository via this operation, even when removing their entry.
   const path = privateMediaFile(slug, id);
   if (await readGitImage(octokit, repository, path, head, id)) changes.push({ path, bytes: null });
-  await commitFiles(octokit, repository, editorialBranch, head, changes, 'Remove unused draft image', identity);
+  await commitEditorialFiles(octokit, repository, head, changes, 'Remove unused draft image', identity);
   return { content, sha: gitBlobSha(article) };
 }
 
@@ -159,9 +160,9 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   const { user, actor } = await editorialUser();
 
   const octokit = getOctokit();
-  const { repository } = await getEditorialStore(octokit);
+  const { repository, sha: head } = await getEditorialStore(octokit);
   // Reject unauthorized or stale changes before any branch mutations.
-  const initial = await readEditorialSource(octokit, repository, filePath);
+  const initial = await readEditorialSource(octokit, repository, filePath, head);
   assertExpectedRevision(initial.sha, expectedSha);
   if (initial.content && (!canAccessEditorialDocument(initial.content, actor)
     || (!initial.draftSha && !actor.roles.some(role => role === 'admin' || role === 'editor')))) {
@@ -171,32 +172,17 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   content = trustedMediaDocument(initial.content, content, filePath);
   content = await prepareEditorialDocument({ previous: initial.content, proposed: content, actor, request: reviewRequest, reviewerRoles });
 
-  // Recheck after validation and reviewer lookup. The two repositories are
-  // independent; never merge the private editorial history into public main.
-  const source = await readEditorialSource(octokit, repository, filePath);
-  assertExpectedRevision(source.sha, expectedSha);
-  if (source.draftSha !== initial.draftSha) throw new Error('The article has changed. Reload it before saving.');
+  // The private ref update cannot detect changes to the public source when
+  // this save stages an article for revision.
+  if (!initial.draftSha) {
+    const published = await readFile(octokit, publicRepository, filePath.replace('/editorial/', '/articles/'), 'main');
+    assertExpectedRevision(published?.sha ?? null, initial.sha);
+  }
 
-  // Commit only to the private editorial repository.
-  const base64Content = Buffer.from(content).toString('base64');
-
-  const { data: saved } = await octokit.rest.repos.createOrUpdateFileContents({
-    ...repository,
-    path: filePath,
-    message: message || `Update ${filePath}`,
-    content: base64Content,
-    sha: source.draftSha,
-    branch: editorialBranch,
-    committer: {
-      name: user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'ThaiOML Studio',
-      email: user.emailAddresses[0]?.emailAddress || 'studio@thaioml.org',
-    },
-    author: {
-      name: user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'ThaiOML Studio',
-      email: user.emailAddresses[0]?.emailAddress || 'studio@thaioml.org',
-    },
-  });
-  return { success: true, content, sha: saved.content?.sha };
+  const article = Buffer.from(content);
+  await commitEditorialFiles(octokit, repository, head, [{ path: filePath, bytes: article }],
+    message || `Update ${filePath}`, commitIdentity(user));
+  return { success: true, content, sha: gitBlobSha(article) };
 }
 
 export async function getMarkdownFile(filePath: string) {
@@ -305,7 +291,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
       if (inventory[id]) cleanup.push({ path: privateMediaFile(slug, id), bytes: null });
     }
   }
-  await commitFiles(octokit, repository, editorialBranch, cleanupHead, cleanup, `Remove draft after publication PR for ${newPath}`, identity);
+  await commitEditorialFiles(octokit, repository, cleanupHead, cleanup, `Remove draft after publication PR for ${newPath}`, identity);
 
   return { success: true, content, sha: undefined };
 }

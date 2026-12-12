@@ -69,6 +69,7 @@ export interface EditorialCollectionMembership {
 export interface EditorialBatch {
   articles: EditorialArticle[]
   hubs: { path: string; body: string }[]
+  collections?: EditorialCollectionMembership[]
   nextCursor: { tree: string; offset: number } | null
 }
 

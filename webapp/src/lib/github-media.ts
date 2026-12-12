@@ -4,7 +4,7 @@ import { maxImageBytes, mediaIdPattern } from './article-media';
 import { verifiedImage } from './image-bytes';
 
 type Repository = { owner: string; repo: string };
-type Change = { path: string; bytes: Buffer | null | (() => Promise<Buffer>) };
+export type GitChange = { path: string; bytes: Buffer | null | (() => Promise<Buffer>) };
 export type CommitIdentity = { name: string; email: string };
 
 export function gitBlobSha(bytes: Buffer) {
@@ -45,7 +45,9 @@ export async function listGitImages(octokit: Octokit, repository: Repository, di
 /** A single fast-forward commit changes all files or none. No force pushes.
  * If another writer advances the branch, updateRef rejects the stale parent.
  */
-export async function commitFiles(octokit: Octokit, repository: Repository, branch: string, head: string, changes: Change[], message: string, identity: CommitIdentity) {
+export async function commitFiles(octokit: Octokit, repository: Repository, branch: string, head: string, changes: GitChange[], message: string, identity: CommitIdentity,
+  augment?: (oldTree: string, newTree: string) => Promise<{ path: string; content: string | null }[]>,
+) {
   const { data: parent } = await octokit.rest.git.getCommit({ ...repository, commit_sha: head });
   const tree: { path: string; mode: '100644'; type: 'blob'; sha: string | null }[] = [];
   for (const change of changes) {
@@ -59,7 +61,18 @@ export async function commitFiles(octokit: Octokit, repository: Repository, bran
     tree.push({ path: change.path, mode: '100644', type: 'blob', sha });
   }
   const { data: nextTree } = await octokit.rest.git.createTree({ ...repository, base_tree: parent.tree.sha, tree });
-  const { data: commit } = await octokit.rest.git.createCommit({ ...repository, message, tree: nextTree.sha, parents: [head], author: identity, committer: identity });
+  let finalTree = nextTree.sha;
+  if (augment) {
+    const additions = await augment(parent.tree.sha, finalTree);
+    const { data } = await octokit.rest.git.createTree({
+      ...repository, base_tree: finalTree,
+      tree: additions.map(({ path, content }) => ({
+        path, mode: '100644', type: 'blob', ...(content === null ? { sha: null } : { content }),
+      })),
+    });
+    finalTree = data.sha;
+  }
+  const { data: commit } = await octokit.rest.git.createCommit({ ...repository, message, tree: finalTree, parents: [head], author: identity, committer: identity });
   await octokit.rest.git.updateRef({ ...repository, ref: `heads/${branch}`, sha: commit.sha, force: false });
   return commit.sha;
 }

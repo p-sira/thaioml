@@ -1,0 +1,58 @@
+# Install as .github/workflows/editorial-index.yml in the private editorial repository.
+name: Rebuild Studio editorial index
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [editorial]
+    paths:
+      - 'webapp/content/docs/editorial/**'
+      - 'webapp/content/index/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: studio-editorial-index
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout private drafts
+        uses: actions/checkout@v7
+        with:
+          ref: editorial
+          path: editorial
+
+      - name: Checkout index generator
+        uses: actions/checkout@v7
+        with:
+          repository: p-sira/thaioml
+          ref: main
+          path: thaioml
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: thaioml/webapp/package-lock.json
+
+      - name: Generate from the checked-out commit
+        working-directory: thaioml/webapp
+        run: |
+          npm ci
+          npm run rebuild:editorial-index -- "$GITHUB_WORKSPACE/editorial"
+
+      - name: Publish generated files
+        working-directory: editorial
+        run: |
+          git add -- webapp/content/index
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore(studio): regenerate editorial index'
+          git push origin HEAD:refs/heads/editorial
