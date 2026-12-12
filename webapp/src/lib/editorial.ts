@@ -55,6 +55,42 @@ export interface EditorialArticle {
   collectionPaths?: string[][]
 }
 
+export interface EditorialCollection {
+  path: string[]
+  type: string[]
+}
+
+export interface EditorialCollectionMembership {
+  collection: EditorialCollection
+  hubPath: string
+  targets: string[]
+}
+
+export interface EditorialBatch {
+  articles: EditorialArticle[]
+  collections: EditorialCollectionMembership[]
+  nextCursor: { tree: string; offset: number } | null
+}
+
+export const EDITORIAL_BATCH_SIZE = 20
+export const EDITORIAL_DISPLAY_SIZE = 10
+export const editorialSlug = (path: string) => path.split('/').pop()!.replace(/\.md$/, '')
+export const editorialConcept = (data: ArticleData) => String(data.snomed_id ?? data.id ?? '')
+
+/** Apply classifications across all loaded, authorized drafts, regardless of batch order. */
+export function applyEditorialCollections(articles: EditorialArticle[], memberships: EditorialCollectionMembership[]): EditorialArticle[] {
+  const accessible = new Set(articles.map(article => article.path))
+  const visibleCollections = memberships.filter(membership => accessible.has(membership.hubPath))
+    .map(membership => ({ ...membership, targets: new Set(membership.targets) }))
+  return articles.map(article => {
+    const keys = [editorialConcept(article.data), editorialSlug(article.path)].filter(Boolean)
+    const collectionPaths = visibleCollections.filter(({ collection, hubPath, targets }) =>
+      article.path === hubPath || (typeof article.data.type === 'string' && collection.type.includes(article.data.type.toLowerCase().trim()) && keys.some(id => targets.has(id))),
+    ).map(({ collection }) => collection.path)
+    return collectionPaths.length ? { ...article, collectionPaths } : article
+  })
+}
+
 export function isArticleAssignedTo(article: EditorialArticle, username: string, roles = { isAuthor: true, isEditor: true, isReviewer: true, isStudentReviewer: true }) {
   if (!username) return false
   username = username.toLowerCase()

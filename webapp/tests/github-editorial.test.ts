@@ -137,9 +137,20 @@ describe('Editorial server actions', () => {
         isTruncated: false,
       }]),
     ) }));
-    const articles = await listEditorialArticles();
+    const first = await listEditorialArticles();
+    expect(first.articles).toHaveLength(20);
+    expect(graphql).toHaveBeenCalledTimes(1);
+    const articles = [...first.articles];
+    let cursor = first.nextCursor;
+    while (cursor) {
+      const batch = await listEditorialArticles(cursor);
+      expect(batch.articles.length).toBeLessThanOrEqual(20);
+      articles.push(...batch.articles);
+      cursor = batch.nextCursor;
+    }
     expect(articles).toHaveLength(count);
-    expect(graphql).toHaveBeenCalledTimes(Math.ceil(count / 50));
+    expect(new Set(articles.map(article => article.path)).size).toBe(count);
+    expect(graphql).toHaveBeenCalledTimes(Math.ceil(count / 20));
     expect(getRef).toHaveBeenCalledWith({ owner: 'test-owner', repo: 'private-drafts', ref: 'heads/editorial' });
     expect(getTree.mock.calls.every(([params]) => params.repo === 'private-drafts')).toBe(true);
     expect(graphql.mock.calls.every(([, params]) => params.repo === 'private-drafts')).toBe(true);
@@ -163,7 +174,8 @@ describe('Editorial server actions', () => {
       a0: { text: draft, isTruncated: false },
       a1: { text: matter.stringify('# Private\n', { title: 'Unassigned', active_author: 'other' }), isTruncated: false },
     } });
-    expect(await listEditorialArticles()).toMatchObject([{ path: 'webapp/content/docs/editorial/a.md', data: { title: 'Bacteria' } }]);
+    expect(await listEditorialArticles()).toMatchObject({ articles: [{ path: 'webapp/content/docs/editorial/a.md', data: { title: 'Bacteria' } }], nextCursor: null });
+    await expect(listEditorialArticles({ tree: 'old-tree', offset: 20 })).rejects.toThrow('library has changed');
   });
 
   it('rejects a proxy review for an unqualified reviewer or against a stale SHA', async () => {

@@ -1,14 +1,14 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen } from 'lucide-react';
-import { ARTICLE_STATUSES, isArticleAssignedTo, usernames, type EditorialArticle } from '@/lib/editorial';
+import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, isArticleAssignedTo, usernames, type EditorialArticle } from '@/lib/editorial';
 import { fieldStyles } from '@/components/ui/FormField';
 import { classNames } from '@/lib/classNames';
 import { ALL_ARTICLES, buildEditorialFolders, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
 
-interface DashboardClientProps {
+export interface DashboardClientProps {
   articles: EditorialArticle[];
   currentUser: string;
   isAdmin: boolean;
@@ -17,6 +17,7 @@ interface DashboardClientProps {
   isReviewer: boolean;
   isStudentReviewer: boolean;
   newArticleForm?: React.ReactNode;
+  pagination?: { hasMore: boolean; loading: boolean; error: boolean; loadMore: () => void };
 }
 
 function ArticleCard({ article, currentUser }: { article: EditorialArticle; currentUser: string }) {
@@ -65,6 +66,7 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
       <div className="mt-auto pt-3 border-t border-border">
         <Link
           href={`/editorial/${article.path}`}
+          prefetch={false}
           className="flex items-center justify-center gap-2 text-sm font-medium text-accent hover:opacity-80 bg-surface py-2 rounded-md transition w-full"
         >
           <Edit2 className="w-4 h-4" />
@@ -99,11 +101,11 @@ function FolderNavigation({ folder, selected, onSelect, depth = 0 }: {
   );
 }
 
-export default function DashboardClient({ articles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm }: DashboardClientProps) {
+export default function DashboardClient({ articles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination }: DashboardClientProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
-  const [page, setPage] = useState(1);
+  const [visibleCount, setVisibleCount] = useState(EDITORIAL_DISPLAY_SIZE);
   const [folderId, setFolderId] = useState(ALL_ARTICLES);
   const roles = { isEditor, isAuthor, isReviewer, isStudentReviewer };
   const isAssigned = (article: EditorialArticle) => isArticleAssignedTo(article, currentUser, roles);
@@ -128,10 +130,28 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
   const myActiveArticles = filteredArticles.filter(isAssigned);
   const archivedArticles = filteredArticles.filter(article => !isAssigned(article));
   const displayedArticles = activeTab === 'active' ? myActiveArticles : archivedArticles;
-  const pageSize = 24;
-  const pageCount = Math.max(1, Math.ceil(displayedArticles.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const pageArticles = displayedArticles.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const pageArticles = displayedArticles.slice(0, visibleCount);
+  const canReveal = displayedArticles.length > visibleCount;
+  const shouldRefill = displayedArticles.length <= visibleCount + EDITORIAL_DISPLAY_SIZE;
+  const { hasMore = false, loading = false, error = false, loadMore } = pagination ?? {};
+  const sentinel = useRef<HTMLDivElement>(null);
+  const revealMore = useCallback(() => {
+    if (canReveal) setVisibleCount(count => count + EDITORIAL_DISPLAY_SIZE);
+    // Refill the buffer as the last loaded cards are revealed.
+    if (hasMore && !loading && !error && shouldRefill) loadMore?.();
+  }, [canReveal, hasMore, loading, error, loadMore, shouldRefill]);
+
+  useEffect(() => {
+    if (!sentinel.current || typeof IntersectionObserver === 'undefined' || (!canReveal && (!hasMore || loading || error))) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        revealMore();
+      }
+    }, { rootMargin: '300px' });
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [revealMore, canReveal, hasMore, loading, error, visibleCount, articles.length]);
 
   return (
     <>
@@ -153,7 +173,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
               type="text" 
               placeholder="Search articles..." 
               value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+              onChange={(e) => { setSearchQuery(e.target.value); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
               className={`${fieldStyles} pl-9`}
             />
           </div>
@@ -161,7 +181,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
             <Filter className="w-4 h-4 text-foreground-muted" />
             <select 
               value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+              onChange={(e) => { setStatusFilter(e.target.value); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
               className={fieldStyles}
             >
               <option value="all">All Statuses</option>
@@ -189,14 +209,14 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
       <nav aria-label="Article folders" className="w-full md:w-64 shrink-0 rounded-lg border border-border p-2 max-h-[40vh] md:max-h-[75vh] overflow-y-auto">
         <h2 className="px-2 py-1 font-semibold text-sm">Folders</h2>
         <ul>
-          <FolderNavigation folder={folders} selected={selectedFolder.id} onSelect={id => { setFolderId(id); setPage(1); }} />
+          <FolderNavigation folder={folders} selected={selectedFolder.id} onSelect={id => { setFolderId(id); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }} />
         </ul>
       </nav>
       <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
       <div className="border-b border-border">
         <nav className="-mb-px flex space-x-8">
           <button
-            onClick={() => { setActiveTab('active'); setPage(1); }}
+            onClick={() => { setActiveTab('active'); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
             className={`
               whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
               ${activeTab === 'active' 
@@ -210,7 +230,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
             </span>
           </button>
           <button
-            onClick={() => { setActiveTab('archived'); setPage(1); }}
+            onClick={() => { setActiveTab('archived'); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
             className={`
               whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
               ${activeTab === 'archived' 
@@ -227,16 +247,16 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-        {displayedArticles.length === 0 && <p className="text-sm text-foreground-muted italic col-span-full">No articles found.</p>}
+        {displayedArticles.length === 0 && !hasMore && !error && <p className="text-sm text-foreground-muted italic col-span-full">No articles found.</p>}
         {pageArticles.map(article => <ArticleCard key={article.path} article={article} currentUser={currentUser} />)}
       </div>
-      {displayedArticles.length > pageSize && (
-        <nav aria-label="Article pages" className="flex items-center justify-between gap-4 text-sm">
-          <button type="button" className="rounded-md border border-border px-3 py-2 disabled:opacity-50" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button>
-          <span className="text-foreground-muted" aria-live="polite">Page {currentPage} of {pageCount} · {displayedArticles.length} articles</span>
-          <button type="button" className="rounded-md border border-border px-3 py-2 disabled:opacity-50" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
-        </nav>
-      )}
+      <div ref={sentinel} className="flex flex-col items-center gap-2 text-sm text-foreground-muted" aria-live="polite">
+        {hasMore && <span>Folder and search counts reflect loaded articles.</span>}
+        {displayedArticles.length > 0 && <span>Showing {pageArticles.length} of {displayedArticles.length}{hasMore ? '+' : ''} articles</span>}
+        {loading && <span>Loading more articles…</span>}
+        {error && <span>Unable to load articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
+        {(canReveal || (hasMore && !loading && !error)) && <button type="button" className="rounded-md border border-border px-3 py-2" onClick={revealMore}>Load more</button>}
+      </div>
       </div>
       </div>
       </main>

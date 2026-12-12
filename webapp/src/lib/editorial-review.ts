@@ -111,7 +111,11 @@ export function draftFromPublished(content: string) {
 
 export function canAccessEditorialDocument(content: string, actor: EditorialActor) {
   if (actor.roles.some(role => role === 'admin' || role === 'editor')) return true;
-  const { data } = matter(content, {});
+  return canAccessEditorialMetadata(matter(content, {}).data, actor);
+}
+
+export function canAccessEditorialMetadata(data: Record<string, unknown>, actor: EditorialActor) {
+  if (actor.roles.some(role => role === 'admin' || role === 'editor')) return true;
   const username = actor.username.toLowerCase();
   return (actor.roles.includes('author') && name(data.active_author) === username)
     || (actor.roles.includes('student_reviewer') && names(data.assigned_student_reviewers).includes(username))

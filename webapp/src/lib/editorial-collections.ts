@@ -1,9 +1,8 @@
 import MarkdownIt from 'markdown-it';
-import type { ArticleData, EditorialArticle } from './editorial';
+import { type EditorialArticle, type EditorialCollectionMembership, type EditorialCollection, editorialConcept, editorialSlug } from './editorial';
+export { applyEditorialCollections } from './editorial';
 
-interface Collection {
-  path: string[];
-  type: string[];
+interface Collection extends EditorialCollection {
   headings: RegExp;
 }
 
@@ -34,19 +33,10 @@ const hubs: Record<string, Collection> = {
 };
 
 const markdown = new MarkdownIt();
-const slug = (path: string) => path.split('/').pop()!.replace(/\.md$/, '');
-const concept = (data: ArticleData) => String(data.snomed_id ?? data.id ?? '');
-const keys = (article: EditorialArticle) => [concept(article.data), slug(article.path)].filter(Boolean);
-
-export interface EditorialCollectionMembership {
-  collection: Collection;
-  hubPath: string;
-  targets: Set<string>;
-}
 
 /** Read explicit Markdown links in the specified classification sections only. */
 export function editorialCollectionMembership(article: EditorialArticle, body: string): EditorialCollectionMembership | undefined {
-  const hubKey = [concept(article.data), slug(article.path)].find(id => Object.hasOwn(hubs, id));
+  const hubKey = [editorialConcept(article.data), editorialSlug(article.path)].find(id => Object.hasOwn(hubs, id));
   const collection = hubKey && hubs[hubKey];
   if (!collection) return;
   const tokens = markdown.parse(body, {});
@@ -68,18 +58,5 @@ export function editorialCollectionMembership(article: EditorialArticle, body: s
       if (match) targets.add(match[1] || match[2]);
     }
   }
-  return { collection, hubPath: article.path, targets };
-}
-
-/** Inputs must have passed server access control. Return only scoped memberships. */
-export function applyEditorialCollections(articles: EditorialArticle[], memberships: EditorialCollectionMembership[]): EditorialArticle[] {
-  const accessible = new Set(articles.map(article => article.path));
-  const visibleCollections = memberships.filter(membership => accessible.has(membership.hubPath));
-  return articles.map(article => {
-    const articleKeys = keys(article);
-    const collectionPaths = visibleCollections.filter(({ collection, hubPath, targets }) =>
-      article.path === hubPath || (typeof article.data.type === 'string' && collection.type.includes(article.data.type.toLowerCase().trim()) && articleKeys.some(id => targets.has(id))),
-    ).map(({ collection }) => collection.path);
-    return collectionPaths.length ? { ...article, collectionPaths } : article;
-  });
+  return { collection: { path: collection.path, type: collection.type }, hubPath: article.path, targets: [...targets] };
 }

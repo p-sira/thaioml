@@ -7,10 +7,10 @@ import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
 import { branchHead, commitFiles, gitBlobSha, listGitImages, readGitImage } from '@/lib/github-media';
-import type { EditorialArticle, ArticleData } from '@/lib/editorial';
-import { applyEditorialCollections, editorialCollectionMembership, type EditorialCollectionMembership } from '@/lib/editorial-collections';
+import { EDITORIAL_BATCH_SIZE, type ArticleData, type EditorialBatch } from '@/lib/editorial';
+import { editorialCollectionMembership } from '@/lib/editorial-collections';
 import {
-  assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished, isEditorialRole,
+  assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, canAccessEditorialMetadata, draftFromPublished, isEditorialRole,
   prepareEditorialDocument, rolesFromMetadata, type ReviewRequest,
 } from '@/lib/editorial-review';
 
@@ -235,8 +235,12 @@ const dashboardFields = [
   'parents', 'editorial_division', 'editorial_section',
 ] as const satisfies readonly (keyof ArticleData)[];
 
-export async function listEditorialArticles(): Promise<EditorialArticle[]> {
+export async function listEditorialArticles(cursor: EditorialBatch['nextCursor'] = null, limit = EDITORIAL_BATCH_SIZE): Promise<EditorialBatch> {
   const { actor } = await editorialUser();
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > EDITORIAL_BATCH_SIZE) throw new Error('Invalid editorial batch size.');
+  if (cursor !== null && (!Number.isSafeInteger(cursor.offset) || cursor.offset < 0 || typeof cursor.tree !== 'string')) {
+    throw new Error('Invalid editorial cursor.');
+  }
   const octokit = getOctokit();
   const { repository, sha } = await getEditorialStore(octokit);
   let treeSha = sha;
@@ -250,42 +254,41 @@ export async function listEditorialArticles(): Promise<EditorialArticle[]> {
   };
   for (const part of editorialDirectory.split('/')) {
     const entry = (await getTree(treeSha)).find(entry => entry.path === part && entry.type === 'tree');
-    if (!entry?.sha) return [];
+    if (!entry?.sha) {
+      if (cursor) throw new Error('The editorial library has changed. Reload the dashboard.');
+      return { articles: [], collections: [], nextCursor: null };
+    }
     treeSha = entry.sha;
   }
+  if (cursor && cursor.tree !== treeSha) throw new Error('The editorial library has changed. Reload the dashboard.');
   const files = (await getTree(treeSha)).flatMap(entry =>
     entry.type === 'blob' && entry.mode === '100644' && entry.path && /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/.test(entry.path)
       && entry.sha && /^[0-9a-f]{40}$/.test(entry.sha)
       ? [{ path: `${editorialDirectory}/${entry.path}`, sha: entry.sha }] : []);
-  const batches = Array.from({ length: Math.ceil(files.length / 50) }, (_, i) => files.slice(i * 50, (i + 1) * 50));
-  const articles: EditorialArticle[] = [];
-  const collections: EditorialCollectionMembership[] = [];
+  // Git tree order is stable for a pinned tree. Keep the same order across
+  // requests so scrolling never reorders previously displayed cards.
+  const offset = cursor?.offset ?? 0;
+  const batch = files.slice(offset, offset + limit);
+  const articles: EditorialBatch['articles'] = [];
+  const collections: EditorialBatch['collections'] = [];
+  if (!batch.length) return { articles, collections, nextCursor: null };
   type BlobResult = { text: string | null; isTruncated: boolean };
-  for (let i = 0; i < batches.length; i += 4) {
-    const results = await Promise.all(batches.slice(i, i + 4).map(async batch => {
-      // Blob IDs are validated Git object hashes, not user input. Read immutable
-      // objects in bounded batches to avoid thousands of Contents API requests.
-      const fields = batch.map((file, j) => `a${j}:object(oid:"${file.sha}"){... on Blob{text isTruncated}}`).join('\n');
-      const { repository: blobs } = await octokit.graphql<{ repository: Record<string, BlobResult | null> }>(
-        `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
-        repository,
-      );
-      return batch.flatMap((file, j) => {
-        const blob = blobs?.[`a${j}`];
-        if (!blob || blob.isTruncated || typeof blob.text !== 'string') {
-          throw new Error(`GitHub returned incomplete article content: ${file.path}`);
-        }
-        if (!canAccessEditorialDocument(blob.text, actor)) return [];
-        const { data, content } = matter(blob.text);
-        const article = { path: file.path, data: Object.fromEntries(dashboardFields.map(key => [key, data[key]])) as ArticleData };
-        const collection = editorialCollectionMembership(article, content);
-        if (collection) collections.push(collection);
-        return [article];
-      });
-    }));
-    articles.push(...results.flat());
+  const fields = batch.map((file, j) => `a${j}:object(oid:"${file.sha}"){... on Blob{text isTruncated}}`).join('\n');
+  const { repository: blobs } = await octokit.graphql<{ repository: Record<string, BlobResult | null> }>(
+    `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
+    repository,
+  );
+  for (const [j, file] of batch.entries()) {
+    const blob = blobs?.[`a${j}`];
+    if (!blob || blob.isTruncated || typeof blob.text !== 'string') throw new Error(`GitHub returned incomplete article content: ${file.path}`);
+    const { data, content } = matter(blob.text, {});
+    if (!canAccessEditorialMetadata(data, actor)) continue;
+    const article = { path: file.path, data: Object.fromEntries(dashboardFields.map(key => [key, data[key]])) as ArticleData };
+    const collection = editorialCollectionMembership(article, content);
+    if (collection) collections.push(collection);
+    articles.push(article);
   }
-  return applyEditorialCollections(articles, collections).sort((a, b) => (a.data.title || a.path).localeCompare(b.data.title || b.path));
+  return { articles, collections, nextCursor: offset + batch.length < files.length ? { tree: treeSha, offset: offset + batch.length } : null };
 }
 
 export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null) {
