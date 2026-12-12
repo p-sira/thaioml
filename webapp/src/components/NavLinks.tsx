@@ -13,7 +13,7 @@ export default function NavLinks() {
       return pathname === '/' || pathname?.startsWith('/search');
     }
     if (path === '/contribute') {
-      return pathname?.startsWith('/contribute') || pathname?.startsWith('/editorial') || pathname?.startsWith('/cms');
+      return pathname?.startsWith('/contribute') || pathname === '/studio' || pathname?.startsWith('/studio/');
     }
     return pathname?.startsWith(path);
   };

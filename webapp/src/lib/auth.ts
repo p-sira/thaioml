@@ -28,14 +28,18 @@ export function getUserRoles(user: User) {
   return rolesFromMetadata(user.publicMetadata)
 }
 
-export async function requireEditorialUser(returnTo = '/editorial') {
-  const user = await requireUser(returnTo)
+export function getEditorialPermissions(user: User) {
   const roles = getUserRoles(user)
+  if (!roles.some(isEditorialRole)) return null
   const isAdmin = roles.includes('admin')
   const isEditor = isAdmin || roles.includes('editor')
 
-  if (!roles.some(isEditorialRole)) redirect('/cms')
-
   return { user, isAdmin, isEditor, isAuthor: roles.includes('author'),
     isReviewer: roles.includes('reviewer'), isStudentReviewer: roles.includes('student_reviewer') }
+}
+
+export async function requireEditorialUser(returnTo = '/studio') {
+  const permissions = getEditorialPermissions(await requireUser(returnTo))
+  if (!permissions) redirect('/studio')
+  return permissions
 }

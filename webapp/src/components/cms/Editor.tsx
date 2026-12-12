@@ -609,7 +609,7 @@ export default function Editor({
         alert(
           'Publication PR created. An editor must merge it before the article is published.'
         );
-        router.push('/editorial');
+        router.push('/studio');
       } else {
         const result = await saveMarkdownFile(
           filePath,

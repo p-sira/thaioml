@@ -10,7 +10,7 @@ ThaiOML is a community-maintained, expert-reviewed medical education database. W
 
 We use ThaiOML Studio to manage our articles, abbreviations, and categories. 
 
-[Go to ThaiOML Studio (Login Required)](/cms)
+[Go to ThaiOML Studio (Login Required)](/studio)
 
 *Note: You must have an authorized author or editor account to access the workspace.*
 

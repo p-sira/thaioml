@@ -102,7 +102,7 @@ export default async function EditorRoute({
     <div className="min-h-screen flex flex-col bg-background">
       <header className="bg-background border-b border-border px-6 py-4 flex items-center justify-between sticky top-0 z-10 shadow-sm">
         <div className="flex items-center gap-4">
-          <Link href="/editorial" className="p-2 -ml-2 text-foreground-muted hover:text-foreground hover:bg-surface rounded-full transition">
+          <Link href="/studio" className="p-2 -ml-2 text-foreground-muted hover:text-foreground hover:bg-surface rounded-full transition">
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div>

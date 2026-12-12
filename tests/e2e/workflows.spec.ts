@@ -35,7 +35,7 @@ test.describe("Key Workflows", () => {
   test("ThaiOML Studio route redirects unauthenticated users", async ({
     page,
   }) => {
-    await page.goto("http://localhost:3000/cms");
+    await page.goto("http://localhost:3000/studio");
     // Without authentication, users are redirected to sign-in
     await page.waitForURL((url) => url.pathname.includes("/sign-in"), {
       timeout: 10000,

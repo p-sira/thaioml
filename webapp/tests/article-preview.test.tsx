@@ -20,7 +20,7 @@ describe('Article abstract previews', () => {
   it('excludes external links, citations, self-links, drafts, missing destinations and missing abstracts', () => {
     for (const href of ['https://example.com/articles/target', '//example.com/articles/target',
       'https://thaioml.org.example.com/articles/target', '#reference-a', '?mode=read',
-      '/articles/current#overview', '/stub/123', '/editorial/target', 'snomed:123',
+      '/articles/current#overview', '/stub/123', '/studio/target', 'snomed:123',
       'javascript:alert(1)', '/articles/target/child']) {
       expect(articlePreviewPath(href, current)).toBeUndefined();
     }

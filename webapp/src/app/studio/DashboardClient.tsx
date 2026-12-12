@@ -65,7 +65,7 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
 
       <div className="mt-auto pt-3 border-t border-border">
         <Link
-          href={`/editorial/${article.path}`}
+          href={`/studio/${article.path}`}
           prefetch={false}
           className="flex items-center justify-center gap-2 text-sm font-medium text-accent hover:opacity-80 bg-surface py-2 rounded-md transition w-full"
         >
@@ -202,7 +202,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
           <label htmlFor="revision-slug" className="block text-xs font-medium mb-1">Revise a published article</label>
           <input id="revision-slug" className={fieldStyles} value={revisionSlug} onChange={event => setRevisionSlug(event.target.value)} placeholder="Article filename or slug" />
         </div>
-        {validRevisionSlug && <Link className="text-sm text-accent py-2" href={`/editorial/webapp/content/docs/editorial/${revisionSlug.trim().replace(/\.md$/, '')}.md?revise=1`}>Open revision</Link>}
+        {validRevisionSlug && <Link className="text-sm text-accent py-2" href={`/studio/webapp/content/docs/editorial/${revisionSlug.trim().replace(/\.md$/, '')}.md?revise=1`}>Open revision</Link>}
       </div>}
 
       <div className="flex flex-col md:flex-row gap-6 items-start">

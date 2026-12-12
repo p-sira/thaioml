@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import DashboardClient from '@/app/editorial/DashboardClient';
-import DashboardLoader from '@/app/editorial/DashboardLoader';
+import DashboardClient from '@/app/studio/DashboardClient';
+import DashboardLoader from '@/app/studio/DashboardLoader';
 import { listEditorialArticles } from '@/app/actions/github';
 
 jest.mock('@/app/actions/github', () => ({ listEditorialArticles: jest.fn() }));

@@ -1,8 +1,11 @@
 import DashboardLoader from './DashboardLoader';
 import NewArticleForm from './NewArticleForm';
-import { requireEditorialUser } from '@/lib/auth';
+import { getEditorialPermissions, requireUser } from '@/lib/auth';
+import AccessRestricted from './AccessRestricted';
 export default async function EditorialDashboardPage() {
-  const { user, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer } = await requireEditorialUser();
+  const permissions = getEditorialPermissions(await requireUser('/studio'));
+  if (!permissions) return <AccessRestricted />;
+  const { user, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer } = permissions;
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
