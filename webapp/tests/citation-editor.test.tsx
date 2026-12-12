@@ -10,7 +10,7 @@ import { saveMarkdownFile } from '@/app/actions/github';
 import { autoLinkContent } from '@/app/actions/medical';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
-jest.mock('@/app/actions/github', () => ({ saveMarkdownFile: jest.fn().mockResolvedValue({ success: true }), moveMarkdownFile: jest.fn() }));
+jest.mock('@/app/actions/github', () => ({ saveMarkdownFile: jest.fn(async (_path: string, content: string) => ({ success: true, content, sha: 'saved-sha' })), moveMarkdownFile: jest.fn() }));
 jest.mock('@/app/actions/medical', () => ({ autoLinkContent: jest.fn(), getSnomedSuggestion: jest.fn() }));
 
 const source = '---\ntitle: Test\nreview_status: drafting\nreferences:\n  - id: a\n    text: First source\n  - id: b\n    text: Second source\ncomments: []\n---\n- Claim [@b; @a]. Repeat [@b].';
@@ -45,7 +45,7 @@ describe('Citation editor integration', () => {
   });
 
   it('manages references, protects cited sources, inserts citations and preserves frontmatter on save', async () => {
-    render(<Editor initialContent={source} filePath="webapp/content/docs/editorial/test.md" />);
+    render(<Editor isEditor initialContent={source} filePath="webapp/content/docs/editorial/test.md" />);
     await waitFor(() => expect(document.querySelector('[data-citation-ids]')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'References' }));
     expect(screen.getByRole('button', { name: 'Delete a' })).toBeDisabled();
@@ -66,7 +66,7 @@ describe('Citation editor integration', () => {
   it('saves auto-link mappings while preserving existing terminology and citation content', async () => {
     const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
     jest.mocked(autoLinkContent).mockResolvedValue({ body: 'Unexpected replacement', links: { Claim: '123 | Claim', Existing: '456 | Changed' } });
-    render(<Editor initialContent={source.replace('comments: []', 'snomed_links:\n  Existing: "789 | Existing"\ncomments: []')} filePath="webapp/content/docs/editorial/test.md" />);
+    render(<Editor isEditor initialContent={source.replace('comments: []', 'snomed_links:\n  Existing: "789 | Existing"\ncomments: []')} filePath="webapp/content/docs/editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: /auto link/i }));
     await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('Identified 2 medical terms')));
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
@@ -79,19 +79,19 @@ describe('Citation editor integration', () => {
   });
 
   it('blocks saving a missing citation and locks reference controls during pitch', async () => {
-    const view = render(<Editor initialContent={source.replace('[@b; @a]', '[@missing]')} filePath="webapp/content/docs/editorial/test.md" />);
+    const view = render(<Editor isEditor initialContent={source.replace('[@b; @a]', '[@missing]')} filePath="webapp/content/docs/editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Missing reference: missing'));
     expect(saveMarkdownFile).not.toHaveBeenCalled();
     view.unmount();
-    render(<Editor initialContent={source.replace('drafting', 'pitch')} filePath="webapp/content/docs/editorial/test.md" />);
+    render(<Editor isEditor initialContent={source.replace('drafting', 'pitch')} filePath="webapp/content/docs/editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: 'References' }));
     expect(screen.getByRole('button', { name: 'Add reference' })).toBeDisabled();
     expect(screen.getByLabelText('Reference ID')).toBeDisabled();
   });
 
   it('edits an existing citation through keyboard activation', async () => {
-    render(<Editor initialContent={source} filePath="webapp/content/docs/editorial/test.md" />);
+    render(<Editor isEditor initialContent={source} filePath="webapp/content/docs/editorial/test.md" />);
     const citation = await screen.findByRole('button', { name: 'Edit citation 1, 2' });
     fireEvent.keyDown(citation, { key: 'Enter' });
     const update = await screen.findByRole('button', { name: 'Update citation' });

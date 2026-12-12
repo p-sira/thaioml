@@ -11,7 +11,13 @@ review_status: drafting
 abstract: "Internal format example: diagnosis, insulin physiology and complication prevention. Editorial identities are fictional; clinical review is pending."
 active_author: example-author
 assigned_editor: example-editor
+authors: [example-author]
+editors: [example-editor]
+assigned_student_reviewers: [example-student-reviewer]
 assigned_reviewers: [example-reviewer]
+student_reviewers: []
+reviewers: []
+review_history: []
 snomed_links:
   Diabetes mellitus: "73211009 | Diabetes mellitus"
   Metformin: "372567009 | Metformin"

@@ -2,6 +2,7 @@ import 'server-only'
 
 import { currentUser, type User } from '@clerk/nextjs/server'
 import { redirect } from 'next/navigation'
+import { isEditorialRole, rolesFromMetadata } from '@/lib/editorial-review'
 
 export const CLERK_ENABLED = process.env.NEXT_PUBLIC_CLERK_ENABLED !== 'false'
 
@@ -24,8 +25,7 @@ export async function requireUser(returnTo?: string): Promise<User> {
 }
 
 export function getUserRoles(user: User) {
-  const roles = user.publicMetadata?.roles
-  return Array.isArray(roles) ? roles.filter((role): role is string => typeof role === 'string') : []
+  return rolesFromMetadata(user.publicMetadata)
 }
 
 export async function requireEditorialUser(returnTo = '/editorial') {
@@ -34,7 +34,8 @@ export async function requireEditorialUser(returnTo = '/editorial') {
   const isAdmin = roles.includes('admin')
   const isEditor = isAdmin || roles.includes('editor')
 
-  if (!isEditor && !roles.includes('author')) redirect('/cms')
+  if (!roles.some(isEditorialRole)) redirect('/cms')
 
-  return { user, isAdmin, isEditor }
+  return { user, isAdmin, isEditor, isAuthor: roles.includes('author'),
+    isReviewer: roles.includes('reviewer'), isStudentReviewer: roles.includes('student_reviewer') }
 }

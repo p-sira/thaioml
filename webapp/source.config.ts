@@ -21,8 +21,14 @@ export const { docs, meta } = defineDocs({
     schema: pageSchema.extend({
       id: z.union([z.string(), z.number()]).optional(),
       snomed_id: z.string().optional(),
+      type: z.string().optional(),
       references: z.unknown().optional(),
       snomed_links: z.unknown().optional(),
+      authors: z.array(z.string()).optional(),
+      student_reviewers: z.array(z.string()).optional(),
+      reviewers: z.array(z.string()).optional(),
+      editors: z.array(z.string()).optional(),
+      last_medical_review: z.string().optional(),
     }),
   },
 });

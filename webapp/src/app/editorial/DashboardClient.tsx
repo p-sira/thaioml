@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Edit2, LayoutDashboard, Search, Filter } from 'lucide-react';
-import { ARTICLE_STATUSES, isArticleAssignedTo, type EditorialArticle } from '@/lib/editorial';
+import { ARTICLE_STATUSES, isArticleAssignedTo, usernames, type EditorialArticle } from '@/lib/editorial';
 import { fieldStyles } from '@/components/ui/FormField';
 import { classNames } from '@/lib/classNames';
 
@@ -12,6 +12,9 @@ interface DashboardClientProps {
   currentUser: string;
   isAdmin: boolean;
   isEditor: boolean;
+  isAuthor: boolean;
+  isReviewer: boolean;
+  isStudentReviewer: boolean;
   newArticleForm?: React.ReactNode;
 }
 
@@ -30,7 +33,7 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
         <div className="flex items-center gap-2 mb-2">
           <span className={classNames(
             'text-xs px-2 py-1 rounded font-medium',
-            data.active_author === currentUser ? 'bg-green-100 text-green-700' : 'bg-surface text-foreground-muted',
+            usernames(data.active_author).includes(currentUser.toLowerCase()) ? 'bg-green-100 text-green-700' : 'bg-surface text-foreground-muted',
           )}>
             Author: @{data.active_author || 'none'}
           </span>
@@ -45,12 +48,17 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
       )}
 
       <div className="text-xs text-foreground-muted flex flex-col gap-1">
-        {data.assigned_editor && <div><span className="font-medium text-foreground">Editor:</span> {data.assigned_editor}</div>}
-        {data.assigned_reviewers && data.assigned_reviewers.length > 0 && (
-          <div><span className="font-medium text-foreground">Reviewers:</span> {
-            Array.isArray(data.assigned_reviewers) ? data.assigned_reviewers.join(', ') : data.assigned_reviewers
-          }</div>
-        )}
+        {data.assigned_editor && <div><span className="font-medium text-foreground">Assigned editor:</span> {data.assigned_editor}</div>}
+        {([
+          ['Assigned student reviewers', data.assigned_student_reviewers],
+          ['Assigned reviewers', data.assigned_reviewers],
+          ['Authors', data.authors],
+          ['Editors', data.editors],
+          ['Student reviews completed', data.student_reviewers],
+          ['Formal reviews completed', data.reviewers],
+        ] as const).map(([label, names]) => usernames(names).length > 0 && (
+          <div key={label}><span className="font-medium text-foreground">{label}:</span> {usernames(names).join(', ')}</div>
+        ))}
       </div>
 
       <div className="mt-auto pt-3 border-t border-border">
@@ -66,17 +74,21 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
   );
 }
 
-export default function DashboardClient({ articles, currentUser, isAdmin, isEditor, newArticleForm }: DashboardClientProps) {
+export default function DashboardClient({ articles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm }: DashboardClientProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
+  const roles = { isEditor, isAuthor, isReviewer, isStudentReviewer };
+  const isAssigned = (article: EditorialArticle) => isArticleAssignedTo(article, currentUser, roles);
+  const [revisionSlug, setRevisionSlug] = useState('');
+  const validRevisionSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.md)?$/.test(revisionSlug.trim());
 
   // 1. Filter by permissions / related to you
   const visibleArticles = articles.filter(article => {
     if (isAdmin) return true;
-    const isRelated = isArticleAssignedTo(article, currentUser);
+    const isRelated = isAssigned(article);
 
-    if (isEditor && article.data.review_status === 'pitch') return true;
+    if (isEditor) return true;
 
     return isRelated;
   });
@@ -89,8 +101,8 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
   });
 
   // 3. Group into My Active vs Archived/Others
-  const myActiveArticles = filteredArticles.filter(article => isArticleAssignedTo(article, currentUser));
-  const archivedArticles = filteredArticles.filter(article => !isArticleAssignedTo(article, currentUser));
+  const myActiveArticles = filteredArticles.filter(isAssigned);
+  const archivedArticles = filteredArticles.filter(article => !isAssigned(article));
 
   return (
     <>
@@ -135,6 +147,14 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
       </header>
 
       <main className="flex-1 p-8 w-full max-w-7xl mx-auto flex flex-col gap-6">
+
+      {isEditor && <div className="flex flex-wrap items-end gap-2">
+        <div>
+          <label htmlFor="revision-slug" className="block text-xs font-medium mb-1">Revise a published article</label>
+          <input id="revision-slug" className={fieldStyles} value={revisionSlug} onChange={event => setRevisionSlug(event.target.value)} placeholder="Article filename or slug" />
+        </div>
+        {validRevisionSlug && <Link className="text-sm text-accent py-2" href={`/editorial/webapp/content/docs/editorial/${revisionSlug.trim().replace(/\.md$/, '')}.md?revise=1`}>Open revision</Link>}
+      </div>}
 
       <div className="border-b border-border">
         <nav className="-mb-px flex space-x-8">

@@ -5,35 +5,31 @@ import NewArticleForm from './NewArticleForm';
 import { requireEditorialUser } from '@/lib/auth';
 import type { EditorialArticle } from '@/lib/editorial';
 
-// Helper to fetch file content and parse frontmatter
+// Fetch each authorized draft and its frontmatter.
 async function getFileWithFrontmatter(filePath: string) {
   const { content } = await getMarkdownFile(filePath);
   if (!content) return null;
-  const { data } = matter(content);
-  return { path: filePath, data };
+  return { path: filePath, data: matter(content).data };
 }
 
 export default async function EditorialDashboardPage() {
-  const { user, isAdmin, isEditor } = await requireEditorialUser();
+  const { user, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer } = await requireEditorialUser();
 
   const { files } = await listMarkdownFiles('webapp/content/docs/editorial');
-  
-  // Fetch all contents in parallel to read frontmatter
-  const articlesData = await Promise.all(
-    files.map((file) => getFileWithFrontmatter(file.path))
-  );
+  const articlesData = await Promise.all(files.map(file => getFileWithFrontmatter(file.path)));
+  const articles = articlesData.filter((article): article is EditorialArticle => article !== null);
 
-  // Filter out nulls
-  const validArticles = articlesData.filter((article): article is EditorialArticle => article !== null);
-  
   return (
     <div className="min-h-screen flex flex-col bg-background">
       <DashboardClient 
-        articles={validArticles} 
+        articles={articles}
         currentUser={user.username || ''} 
         isAdmin={isAdmin}
         isEditor={isEditor}
-        newArticleForm={<NewArticleForm />}
+        isAuthor={isAuthor}
+        isReviewer={isReviewer}
+        isStudentReviewer={isStudentReviewer}
+        newArticleForm={isEditor || isAuthor ? <NewArticleForm /> : undefined}
       />
     </div>
   );

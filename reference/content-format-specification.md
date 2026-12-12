@@ -13,7 +13,7 @@ Articles use Markdown with YAML frontmatter; Git is the source of truth. Public 
 | Public policies | `webapp/content/docs/guidelines/{slug}.md` | `main` |
 | Developer specification and examples | `reference/` | `main`, through a development PR |
 
-Workflow: `pitch → accepted → drafting → in_review → approved → published`. Clinical approval remains a human decision. Studio locks the body and reference controls during `pitch`; reviewers annotate through comments. Saving a `published` editorial file writes its article counterpart on `publish/{slug}`, removes the editorial copy, and creates a PR targeting `main`. It does not merge the PR automatically.
+Workflow: `pitch → accepted → drafting → in_review → approved → published`. Studio locks the body and reference controls during `pitch`; reviewers annotate through comments. An editor must credit the active author before the active author can submit the draft for review. A completed independent student review is optional; recording a valid independent qualified review of the current revision advances the article to `approved`. Publication requires the already saved, approved revision. Saving a `published` editorial file writes its article counterpart on `publish/{slug}`, removes the editorial copy, and creates a PR targeting `main`. It does not merge the PR automatically. Revisions of published articles are prepared in editorial staging and require renewed approval before publication.
 
 ## Frontmatter
 
@@ -24,13 +24,39 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `snomed_fsn`, `type` | Optional strings: SNOMED fully specified name and category (`disorder`, `drug`, `substance`, `procedure`, `anatomy`). |
 | `parents`, `synonyms`, `specialty`, `tags` | Optional string arrays. Terminology IDs remain strings. |
 | `abstract` | String: concise pitch or summary. |
-| `active_author`, `assigned_editor`, `assigned_reviewers` | Usernames; reviewers are a string array. Clerk controls actual identity and permissions. |
-| `last_medical_review` | Optional ISO date of an actual medical review; never invent a review date. |
+| `active_author`, `assigned_editor` | Username strings identifying current workflow assignments. |
+| `authors`, `editors` | Cumulative arrays of credited human usernames, independent of current assignments. |
+| `assigned_student_reviewers`, `assigned_reviewers` | Username arrays for current student and qualified reviewer assignments, respectively. |
+| `student_reviewers`, `reviewers` | Server-derived username arrays for valid completed student and qualified reviews of the current revision, respectively. |
+| `review_history` | Array of server-recorded confirmations: `{ reviewer, kind, revision, reviewed_at, recorded_by }`; see below. |
+| `last_medical_review` | Optional server-derived ISO date of the latest valid qualified review of the current revision. No current qualified review means no current review date. |
 | `snomed_links` | Phrase-to-string map, e.g. `Metformin: "372567009 | Metformin"`. |
 | `references` | Optional array of `{ id, text, url? }`; see citations below. |
 | `comments` | Optional array of [CommentThread](../webapp/src/types/editorial.ts) records; see comment anchors below. |
 
-Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id`, `snomed_id`, `references` and `snomed_links` for build plugins; other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
+Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id`, `snomed_id`, `references` and `snomed_links` for build plugins, and `type`, the four completed credit arrays and `last_medical_review` for public display. Article and contributor profile credits use the compiled library metadata. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
+
+### Credit and review history
+
+Authors receive cumulative credit for original content or substantial revisions; editors receive cumulative credit for editorial contributions. The same person can be an author and editor. The current assignments identify who is responsible for a workflow step. They do not establish completed contribution or review credit.
+
+A student reviewer must hold the Clerk role `student_reviewer` and be assigned to the article in `assigned_student_reviewers`. A qualified reviewer must hold the role `reviewer` and be assigned in `assigned_reviewers`. Both must be independent of the credited authors. A qualified reviewer may also be an editor if independent of the authors. Studio filters reviewer selection by role; the server validates new assignments and removes reviewer assignments when a reviewer becomes an author. The server authenticates the acting user and validates the assignment, role, independence, and current revision again when recording a review. An editor or administrator may explicitly record confirmation received from an assigned, role-qualified reviewer for that revision; the actual reviewer receives the review credit.
+
+Each completed review record contains:
+
+| Field | Meaning |
+| --- | --- |
+| `reviewer` | Username of the human who completed the review. |
+| `kind` | `student` or `professional`. |
+| `revision` | Opaque fingerprint computed by the server for the substantive content reviewed. |
+| `reviewed_at` | Server-recorded ISO timestamp of the confirmation. |
+| `recorded_by` | Authenticated username of the reviewer or the editor/administrator recording a proxy confirmation. |
+
+The server computes the revision fingerprint conservatively from the body, author list, and content metadata, including references and terminology links. Assignment changes, editor credit, and comments alone do not invalidate reviews; safe normalization of comment wrappers avoids treating annotation-only edits as substantive changes. Changes to the fingerprint invalidate current review credit and require renewed review before approval or publication. Earlier records remain in `review_history`. The server derives current review arrays and the medical review date from the valid confirmations; these fields cannot be supplied as proof of review by a client. Legacy assignments, status labels, or dates cannot establish review history or independently authorize a new publication.
+
+For example, if one student writes an article and another independently reviews it, the first is an author and the second can receive student review credit for that revision. If the second student later substantially expands the article, both are credited as authors; the original student review remains historical. The revised article needs an independent qualified review. Once a professor completes that review, the current credit lists both authors and the professor as reviewer, with no current student review unless another eligible student reviews the revised article.
+
+AI-generated drafts remain in `drafting` with human authorship unassigned until a human contributor verifies and accepts responsibility for the content. Disclose AI assistance; credit the responsible contributor before submission. The same independent review rules apply. Never fabricate review records in Markdown or convert legacy assignments into historical confirmations.
 
 ## Body and inline formatting
 
@@ -82,6 +108,6 @@ references:
 
 ## Example and maintenance checks
 
-[Diabetes mellitus](examples/diabetes-mellitus.md) demonstrates metadata, all six clinical sections, highlights, text colors, open/resolved comments with a reply, manual/generated/internal/external links, an original image, Mermaid, an NL alert, single/grouped/repeated citations and an uncited source. Editorial identities are fictional and the status remains `drafting`; this internal example is excluded from public article indexing. Its SVG is original and follows the repository's public-content license.
+[Diabetes mellitus](examples/diabetes-mellitus.md) demonstrates metadata, all six clinical sections, highlights, text colors, open/resolved comments with a reply, manual/generated/internal/external links, an original image, Mermaid, an NL alert, single/grouped/repeated citations and an uncited source. Editorial identities are fictional and the status remains `drafting`; assignments are populated solely to demonstrate the format, with empty completed review arrays and history and no medical review date. This internal example is excluded from public article indexing. Its SVG is original and follows the repository's public-content license.
 
 When changing the format, update this specification and the example together; validate YAML, reference IDs and comment anchors, then check Studio serialization and public compilation separately. Content-loader changes also require a production build. Preserve unsupported blocks and report rendering limitations instead of claiming full support.

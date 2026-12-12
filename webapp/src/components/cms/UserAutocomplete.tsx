@@ -17,9 +17,10 @@ interface UserAutocompleteProps {
   disabled?: boolean;
   multiple?: boolean;
   placeholder?: string;
+  requiredRole?: 'student_reviewer' | 'reviewer';
 }
 
-export default function UserAutocomplete({ label, value, onChange, disabled, multiple, placeholder }: UserAutocompleteProps) {
+export default function UserAutocomplete({ label, value, onChange, disabled, multiple, placeholder, requiredRole }: UserAutocompleteProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<UserData[]>([]);
   const [loading, setLoading] = useState(false);
@@ -50,7 +51,9 @@ export default function UserAutocomplete({ label, value, onChange, disabled, mul
     const fetchUsers = async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/users?query=${encodeURIComponent(query)}`, { signal: controller.signal });
+        const params = new URLSearchParams({ query });
+        if (requiredRole) params.set('role', requiredRole);
+        const res = await fetch(`/api/users?${params}`, { signal: controller.signal });
         if (res.ok) {
           const data = await res.json();
           setResults(data);
@@ -67,7 +70,7 @@ export default function UserAutocomplete({ label, value, onChange, disabled, mul
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, isOpen]);
+  }, [query, isOpen, requiredRole]);
 
   const handleSelect = (username: string) => {
     if (multiple) {

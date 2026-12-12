@@ -12,8 +12,8 @@ jest.mock('next/navigation', () => ({
 
 // Mock GitHub server actions
 jest.mock('@/app/actions/github', () => ({
-  saveMarkdownFile: jest.fn().mockResolvedValue({ success: true }),
-  moveMarkdownFile: jest.fn().mockResolvedValue({ success: true }),
+  saveMarkdownFile: jest.fn(async (_path: string, content: string) => ({ success: true, content, sha: 'saved-sha' })),
+  moveMarkdownFile: jest.fn(),
 }));
 
 // Mock medical actions
@@ -233,5 +233,52 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(screen.queryByRole('dialog', { name: /link/i })).not.toBeInTheDocument();
 
     promptSpy.mockRestore();
+  });
+
+  it('records a confirmed proxy review against the exact saved revision and displays server credits', async () => {
+    const source = '---\ntitle: Review draft\nreview_status: in_review\nactive_author: sira\nauthors: [sira]\nassigned_reviewers: [professor]\nassigned_student_reviewers: [kk]\n---\n\nClinical content.\n';
+    const canonical = source.replace('in_review', 'approved').replace('---\n\nClinical', 'reviewers: [professor]\nlast_medical_review: "2026-12-12"\nreview_history:\n  - reviewer: professor\n    kind: professional\n    revision: abc\n    reviewed_at: "2026-12-12T00:00:00Z"\n    recorded_by: p-sira\n---\n\nClinical');
+    jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({ success: true, content: canonical, sha: 'approved-sha' });
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    const record = screen.getByRole('button', { name: 'Record review' });
+    expect(record).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /received verbal or written confirmation from @professor/i }));
+    expect(record).toBeEnabled();
+    fireEvent.click(record);
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
+      'webapp/content/docs/editorial/test.md', source, expect.any(String), 'draft-sha',
+      { kind: 'professional', reviewer: 'professor', confirmed: true },
+    ));
+    await waitFor(() => expect(screen.getByText('Review history (1)')).toBeInTheDocument());
+    expect(screen.getByDisplayValue('Approved')).toBeInTheDocument();
+    expect(screen.getByText('2026-12-12')).toBeInTheDocument();
+    expect(record).toBeDisabled();
+  });
+
+  it('lets an assigned student reviewer confirm their own review without enabling article editing', async () => {
+    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: sira\nauthors: [sira]\nassigned_reviewers: [professor]\nassigned_student_reviewers: [kk]\n---\n\nClinical content.\n';
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isStudentReviewer currentUser="kk" />);
+    expect(screen.getByTitle('Bold (Ctrl+B)')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    expect(screen.getByDisplayValue('Draft')).toBeDisabled();
+    expect(screen.getByLabelText('Review type')).toHaveValue('student');
+    expect(screen.queryByRole('option', { name: '@professor' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I confirm that I have reviewed/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Record review' }));
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
+      'webapp/content/docs/editorial/test.md', source, expect.any(String), 'draft-sha',
+      { kind: 'student', reviewer: 'kk', confirmed: true },
+    ));
+  });
+
+  it('requires a saved revision before recording reviews', () => {
+    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: sira\nauthors: [sira]\nassigned_reviewers: [professor]\n---\n\nClinical content.\n';
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Changed title' } });
+    expect(screen.getByRole('button', { name: 'Record review' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /received verbal or written confirmation/i })).toBeDisabled();
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import { source } from '@/lib/source';
 import { notFound } from 'next/navigation';
+import ArticleCredits from '@/components/ArticleCredits';
 
 export default async function Page(props: {
   params: Promise<{ slug: string[] }>;
@@ -23,6 +24,7 @@ export default async function Page(props: {
         prose-strong:text-foreground prose-li:text-foreground">
         <MDX />
       </article>
+      {params.slug[0] === 'articles' && <ArticleCredits metadata={page.data} />}
     </div>
   );
 }

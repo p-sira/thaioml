@@ -1,22 +1,27 @@
 import { clerkClient, currentUser, User } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { getUserRoles } from '@/lib/auth';
+import { isEditorialRole } from '@/lib/editorial-review';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = (searchParams.get("query") || "").trim();
+  const role = searchParams.get('role');
 
   try {
     const requestingUser = await currentUser();
     if (!requestingUser) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const roles = getUserRoles(requestingUser);
-    if (!roles.some((role) => ['author', 'editor', 'admin'].includes(role))) {
+    if (!roles.some(isEditorialRole)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
     if (!query || query.length > 100) {
       return NextResponse.json({ error: 'Query must contain 1 to 100 characters' }, { status: 400 });
+    }
+    if (role !== null && role !== 'student_reviewer' && role !== 'reviewer') {
+      return NextResponse.json({ error: 'Invalid reviewer role' }, { status: 400 });
     }
 
     const client = await clerkClient();
@@ -26,7 +31,7 @@ export async function GET(request: Request) {
       limit: 20,
     });
     
-    const usersData = response.data;
+    const usersData = response.data.filter(user => user.username && (!role || getUserRoles(user).includes(role)));
     
     const users = usersData.map((u: User) => {
       const name = `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.username || "Unknown";

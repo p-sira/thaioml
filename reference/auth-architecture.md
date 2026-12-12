@@ -9,6 +9,14 @@ Clerk is ThaiOML's authority for identity, sessions, and roles. The Next.js appl
 - Client-provided role or identity values are display or input data and cannot authorize an operation.
 - Secrets and Clerk server clients remain outside client components.
 
+### Studio editorial roles
+
+- The Clerk role `student_reviewer` authorizes independent student review of assigned articles; the role `reviewer` authorizes independent medical review by qualified professionals.
+- Review confirmation requires the corresponding Clerk role, the matching article assignment, independence from the credited authors, and the current saved content revision. A user can hold more than one role, but authors cannot independently review their article.
+- An editor or administrator may record an explicit proxy confirmation received from a role-qualified assigned reviewer. Resolve that reviewer's identity and roles through Clerk on the server; the authenticated recorder and actual reviewer are distinct fields in the resulting record.
+- The server computes the review revision fingerprint and records confirmations; current review credits and the medical review date are derived from valid records. Neither client-supplied roles, reviewer names, review history, review dates, nor status labels constitute authorization.
+- A current qualified review is required for publication. Student review is optional. See the [content format specification](content-format-specification.md) for metadata and revision rules.
+
 ## JWT forwarding
 
 Calls from the webapp to protected FastAPI routes request the Clerk JWT template named `jwt-ask-library`:
@@ -36,7 +44,7 @@ Use `require_role(...)` on protected routes. Do not decode tokens without signat
 
 - Clerk user IDs are stable; usernames can change.
 - Public profile routing accepts a username and currently supports Clerk IDs beginning with `user_`.
-- Existing editorial assignment fields primarily store usernames. Preserve that representation during focused changes.
+- Editorial assignments, cumulative author/editor credit, and review records store usernames. Preserve that representation during focused changes.
 - A migration to stable structured user references must update Studio editing, article frontmatter, profile lookup, rendering, and existing content together.
 
 ## Verification

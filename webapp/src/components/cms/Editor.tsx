@@ -21,6 +21,7 @@ import { Citation, editorCitationGroups } from './extensions/Citation';
 import ReferencesPanel from './ReferencesPanel';
 import { terminologyLinks } from '@/lib/terminology';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
+import { usernames, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
 import {
   HighlightPickerDropdown,
   TextColorPickerDropdown,
@@ -61,16 +62,26 @@ import {
 
 interface EditorProps {
   initialContent: string;
+  initialSha?: string | null;
+  initialIsStaged?: boolean;
   filePath: string;
   isEditor?: boolean;
+  isAuthor?: boolean;
+  isReviewer?: boolean;
+  isStudentReviewer?: boolean;
   currentUser?: string | CurrentUserInfo;
   showActiveAuthorWarning?: boolean;
 }
 
 export default function Editor({
   initialContent,
+  initialSha = null,
+  initialIsStaged = false,
   filePath,
   isEditor = false,
+  isAuthor = false,
+  isReviewer = false,
+  isStudentReviewer = false,
   currentUser = '',
   showActiveAuthorWarning = false,
 }: EditorProps) {
@@ -79,6 +90,13 @@ export default function Editor({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isLinking, setIsLinking] = useState(false);
   const [isSuggesting, setIsSuggesting] = useState(false);
+  const [savedContent, setSavedContent] = useState(initialContent);
+  const [savedSha, setSavedSha] = useState(initialSha);
+  const [isStaged, setIsStaged] = useState(initialIsStaged);
+  const [savedEditorMarkdown, setSavedEditorMarkdown] = useState<string | null>(null);
+  const [reviewKind, setReviewKind] = useState<ReviewKind>('professional');
+  const [reviewer, setReviewer] = useState('');
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
 
   // Normalize currentUser into CurrentUserInfo object
   const normalizedUser: CurrentUserInfo = useMemo(() => {
@@ -86,12 +104,12 @@ export default function Editor({
       return {
         id: currentUser.id || 'usr_anon',
         name: currentUser.name || currentUser.username || 'Anonymous',
-        username: currentUser.username || 'anonymous',
+        username: currentUser.username?.toLowerCase() || 'anonymous',
         avatar: currentUser.avatar || '',
         role: currentUser.role || (isEditor ? 'editor' : 'author'),
       };
     }
-    const username = (currentUser as string) || 'anonymous';
+    const username = (currentUser as string)?.toLowerCase() || 'anonymous';
     return {
       id: username,
       name: username,
@@ -121,6 +139,9 @@ export default function Editor({
       return {};
     }
   });
+
+  const canEditContent = isEditor || (isAuthor && usernames(frontmatter.active_author).includes(normalizedUser.username));
+  const canEditBody = canEditContent && frontmatter.review_status !== 'pitch' && !isSaving;
 
   // Comments state initialized from frontmatter
   const [comments, setComments] = useState<CommentThread[]>(() => {
@@ -190,9 +211,13 @@ export default function Editor({
             'prose max-w-none focus:outline-none min-h-[580px] p-6 text-foreground text-base leading-relaxed',
         },
       },
-      editable: frontmatter.review_status !== 'pitch',
+      editable: canEditBody,
       immediatelyRender: false,
-      onCreate: ({ editor }) => setCitationGroups(editorCitationGroups(editor.state.doc)),
+      onCreate: ({ editor }) => {
+        // @ts-expect-error tiptap-markdown extends storage dynamically
+        setSavedEditorMarkdown(editor.storage.markdown.getMarkdown());
+        setCitationGroups(editorCitationGroups(editor.state.doc));
+      },
       onUpdate: ({ editor }) => setCitationGroups(editorCitationGroups(editor.state.doc)),
       onSelectionUpdate: ({ editor }) => {
         if (editor.isFocused) {
@@ -211,6 +236,10 @@ export default function Editor({
     },
     [initialBody]
   );
+
+  useEffect(() => {
+    editor?.setEditable(canEditBody, false);
+  }, [editor, canEditBody]);
 
   // Count open comments
   const openCommentsCount = useMemo(
@@ -266,7 +295,7 @@ export default function Editor({
 
   // Trigger creating a comment from current selection
   const handleTriggerAddComment = useCallback(() => {
-    if (!editor) return;
+    if (!editor || isSaving) return;
     const { from, to } = editor.state.selection;
     if (from === to) {
       alert('Please select text in the article first to add a comment.');
@@ -277,7 +306,7 @@ export default function Editor({
     setPendingComment({ highlightedText: selectedText });
     setSidebarTab('comments');
     setIsSidebarOpen(true);
-  }, [editor]);
+  }, [editor, isSaving]);
 
   // Keyboard shortcut Ctrl/Cmd+Alt+M to add comment on selection
   useEffect(() => {
@@ -295,6 +324,28 @@ export default function Editor({
   if (!editor) {
     return null;
   }
+
+  // Preserve the exact saved body when the editor has not changed it. The
+  // Markdown serializer cannot round-trip every supported article construct.
+  // @ts-expect-error tiptap-markdown extends storage dynamically
+  const editorMarkdown: string = editor.storage.markdown.getMarkdown();
+  const savedDocument = matter(savedContent);
+  const bodyChanged = savedEditorMarkdown !== null && editorMarkdown !== savedEditorMarkdown;
+  const hasUnsavedChanges = bodyChanged
+    || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
+    || JSON.stringify(comments) !== JSON.stringify(savedDocument.data.comments ?? []);
+  const studentAssignments = usernames(frontmatter.assigned_student_reviewers);
+  const professionalAssignments = usernames(frontmatter.assigned_reviewers);
+  const independentReviewer = (name: string) => !usernames(frontmatter.active_author).includes(name) && !usernames(frontmatter.authors).includes(name);
+  const studentCandidates = studentAssignments.filter(name => independentReviewer(name) && (isEditor || (isStudentReviewer && name === normalizedUser.username)));
+  const professionalCandidates = professionalAssignments.filter(name => independentReviewer(name) && (isEditor || (isReviewer && name === normalizedUser.username)));
+  const effectiveReviewKind = reviewKind === 'professional' && professionalCandidates.length === 0 ? 'student'
+    : reviewKind === 'student' && studentCandidates.length === 0 ? 'professional' : reviewKind;
+  const reviewCandidates = effectiveReviewKind === 'student' ? studentCandidates : professionalCandidates;
+  const selectedReviewer = reviewCandidates.includes(reviewer) ? reviewer : reviewCandidates.length === 1 ? reviewCandidates[0] : '';
+  const canRecordReview = isStaged && Boolean(savedSha) && !hasUnsavedChanges && !isSaving && !isLinking && !isSuggesting
+    && Boolean(selectedReviewer) && reviewConfirmed
+    && ['in_review', 'approved'].includes(frontmatter.review_status);
 
   // Submit new pending comment
   const handleSubmitPendingComment = (content: string) => {
@@ -488,55 +539,68 @@ export default function Editor({
   };
 
   // Save to GitHub
-  const handleSave = async () => {
+  const handleSave = async (reviewRequest?: { kind: ReviewKind; reviewer: string; confirmed: true }) => {
+    if (isSaving || (reviewRequest && !canRecordReview)) return;
     setIsSaving(true);
     setSaveSuccess(false);
     setSaveError('');
     try {
       // @ts-expect-error tiptap-markdown extends storage dynamically
-      const markdown = editor.storage.markdown.getMarkdown();
+      const markdown: string = editor.storage.markdown.getMarkdown();
 
-      // Parse comma-separated reviewers into array if it's a string
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const dataToSave: Record<string, any> = {
         ...frontmatter,
         comments,
       };
 
-      if (typeof dataToSave.assigned_reviewers === 'string') {
-        dataToSave.assigned_reviewers = dataToSave.assigned_reviewers
-          .split(',')
-          .map((s: string) => s.trim())
-          .filter(Boolean);
-      }
-
-      const fileContent = matter.stringify(markdown, dataToSave);
+      // The server records reviews against the already persisted document, not
+      // a reserialization of it or a new version bundled with a review.
+      const fileContent = reviewRequest ? savedContent : matter.stringify(
+        markdown === savedEditorMarkdown ? savedDocument.content : markdown,
+        dataToSave,
+      );
       const issues = citationErrors(dataToSave.references, editorCitationGroups(editor.state.doc));
       if (issues.length) throw new Error(issues.join('\n'));
       validateCitationDocument(fileContent);
       terminologyLinks(dataToSave.snomed_links);
 
       if (
+        !reviewRequest &&
         dataToSave.review_status === 'published' &&
         filePath.includes('/editorial/')
       ) {
         const newPath = filePath.replace('/editorial/', '/articles/');
-        await moveMarkdownFile(
+        const result = await moveMarkdownFile(
           filePath,
           newPath,
           fileContent,
-          `Publish ${filePath} to articles`
+          `Publish ${filePath} to articles`,
+          savedSha,
         );
+        setSavedContent(result.content);
+        setSavedSha(result.sha ?? null);
+        setFrontmatter(matter(result.content).data);
         alert(
-          'Published successfully! The article has been moved to the articles directory.'
+          'Publication PR created. An editor must merge it before the article is published.'
         );
-        router.push(`/editorial/${newPath}`);
+        router.push('/editorial');
       } else {
-        await saveMarkdownFile(
+        const result = await saveMarkdownFile(
           filePath,
           fileContent,
-          `Update ${filePath} via ThaiOML Studio`
+          reviewRequest ? `Record ${reviewRequest.kind} review of ${filePath}` : `Update ${filePath} via ThaiOML Studio`,
+          savedSha,
+          reviewRequest,
         );
+        const canonical = matter(result.content);
+        setSavedContent(result.content);
+        setSavedSha(result.sha ?? null);
+        setIsStaged(true);
+        setSavedEditorMarkdown(markdown);
+        setFrontmatter(canonical.data);
+        setComments(Array.isArray(canonical.data.comments) ? canonical.data.comments : []);
+        setReviewConfirmed(false);
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 3000);
       }
@@ -674,6 +738,7 @@ export default function Editor({
         <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-1.5 sticky top-0 z-20 shadow-xs">
           {/* Formatting tools */}
           <div className="flex items-center flex-wrap gap-1">
+            <fieldset disabled={!canEditBody} className="flex items-center flex-wrap gap-1 disabled:opacity-50">
             {/* History */}
             <div className="flex items-center border-r border-border pr-1 mr-1">
               <button
@@ -890,10 +955,12 @@ export default function Editor({
 
             <div className="w-px h-5 bg-border mx-1" />
 
+            </fieldset>
             {/* Google Docs Comment Button */}
             <button
               type="button"
               onClick={handleTriggerAddComment}
+              disabled={isSaving || frontmatter.review_status === 'pitch'}
               className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border border-amber-500/30 transition flex items-center gap-1.5 shadow-2xs"
               title="Add Comment on Selection (Ctrl+Alt+M)"
             >
@@ -911,7 +978,7 @@ export default function Editor({
               <button
                 type="button"
                 onClick={handleAutoLink}
-                disabled={isLinking}
+                disabled={!canEditBody || isLinking}
                 className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800 disabled:opacity-50 transition flex items-center gap-1"
                 title="Auto-link medical terms to SNOMED CT via RAG"
               >
@@ -951,8 +1018,8 @@ export default function Editor({
             {/* Save Button */}
             <button
               type="button"
-              onClick={handleSave}
-              disabled={isSaving}
+              onClick={() => handleSave()}
+              disabled={isSaving || isLinking || isSuggesting}
               className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
                 saveSuccess
                   ? 'bg-emerald-600 text-white'
@@ -995,6 +1062,7 @@ export default function Editor({
             editor={editor}
             className="flex items-center gap-1 bg-surface border border-border rounded-lg p-1 shadow-xl text-foreground text-xs z-30 animate-in fade-in zoom-in-95 duration-150"
           >
+            <fieldset disabled={!canEditBody} className="flex items-center gap-1 disabled:opacity-50">
             <button
               type="button"
               onClick={() => editor.chain().focus().toggleBold().run()}
@@ -1073,10 +1141,12 @@ export default function Editor({
 
             <div className="w-px h-4 bg-border mx-0.5" />
 
+            </fieldset>
             {/* Floating "+ Comment" action */}
             <button
               type="button"
               onClick={handleTriggerAddComment}
+              disabled={isSaving}
               className="px-2 py-1 rounded bg-amber-500 text-white font-medium hover:bg-amber-600 transition flex items-center gap-1 shadow-2xs"
               title="Add Comment (Ctrl+Alt+M)"
             >
@@ -1112,7 +1182,7 @@ export default function Editor({
           editor={editor}
           containerRef={editorContainerRef}
           onEditLink={handleEditLinkFromHover}
-          editable={frontmatter.review_status !== 'pitch'}
+          editable={canEditBody}
         />
 
         {/* Custom Link Dialog replacing window.prompt */}
@@ -1196,7 +1266,7 @@ export default function Editor({
 
           {/* Tab 1: Comments Stream (Google Docs style) */}
           {sidebarTab === 'comments' ? (
-            <div className="flex-1 overflow-hidden">
+            <fieldset disabled={isSaving} className="flex-1 overflow-hidden min-w-0">
               <CommentsSidebar
                 threads={comments}
                 currentUser={normalizedUser}
@@ -1214,18 +1284,18 @@ export default function Editor({
                 onDeleteReply={handleDeleteReply}
                 onEditReply={handleEditReply}
               />
-            </div>
+            </fieldset>
           ) : sidebarTab === 'references' ? (
             <ReferencesPanel
               key={editingCitationIds?.join(';') ?? 'insert'}
               value={frontmatter.references}
               groups={citationGroups}
-              editable={frontmatter.review_status !== 'pitch'}
+              editable={canEditBody}
               onChange={value => handleFrontmatterChange('references', value)}
               editingIds={editingCitationIds}
               onCancelEdit={() => setEditingCitationIds(null)}
               onInsert={ids => {
-                if (frontmatter.review_status === 'pitch') return;
+                if (!canEditBody) return;
                 const range = citationRange.current ?? { from: editor.state.selection.from, to: editor.state.selection.to };
                 editor.chain().focus().insertContentAt(range, { type: 'citation', attrs: { ids } }).run();
                 citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
@@ -1234,7 +1304,7 @@ export default function Editor({
             />
           ) : (
             /* Tab 2: Article Frontmatter Metadata */
-            <div className="p-4 space-y-4 overflow-y-auto flex-1">
+            <fieldset disabled={isSaving} className="p-4 space-y-4 overflow-y-auto flex-1 min-w-0">
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1">
                   Title
@@ -1242,6 +1312,7 @@ export default function Editor({
                 <input
                   type="text"
                   value={frontmatter.title || ''}
+                  disabled={!canEditContent}
                   onChange={e => handleFrontmatterChange('title', e.target.value)}
                   className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent sm:text-xs"
                   placeholder="Article title"
@@ -1256,6 +1327,7 @@ export default function Editor({
                   <input
                     type="text"
                     value={frontmatter.snomed_id || ''}
+                    disabled={!canEditContent}
                     onChange={e =>
                       handleFrontmatterChange('snomed_id', e.target.value)
                     }
@@ -1265,7 +1337,7 @@ export default function Editor({
                   <button
                     type="button"
                     onClick={handleAutoSuggestSnomed}
-                    disabled={isSuggesting}
+                    disabled={!canEditContent || isSuggesting}
                     title="Auto-suggest SNOMED ID based on Title"
                     className="p-1.5 bg-surface text-foreground-muted rounded-md hover:bg-border transition disabled:opacity-50"
                   >
@@ -1287,6 +1359,7 @@ export default function Editor({
                 </label>
                 <textarea
                   value={frontmatter.abstract || ''}
+                  disabled={!canEditContent}
                   onChange={e =>
                     handleFrontmatterChange('abstract', e.target.value)
                   }
@@ -1301,10 +1374,7 @@ export default function Editor({
                   label="Active Author"
                   value={frontmatter.active_author || ''}
                   onChange={val => handleFrontmatterChange('active_author', val)}
-                  disabled={
-                    !isEditor &&
-                    frontmatter.active_author !== normalizedUser.username
-                  }
+                  disabled={!isEditor || isSaving}
                   placeholder="ThaiOML username"
                 />
               </div>
@@ -1316,22 +1386,92 @@ export default function Editor({
                   onChange={val =>
                     handleFrontmatterChange('assigned_editor', val)
                   }
-                  disabled={!isEditor}
+                  disabled={!isEditor || isSaving}
                   placeholder="ThaiOML username"
                 />
               </div>
 
               <div className="mb-3">
                 <UserAutocomplete
+                  label="Assigned Student Reviewers"
+                  requiredRole="student_reviewer"
+                  value={studentAssignments}
+                  onChange={val => handleFrontmatterChange('assigned_student_reviewers', val)}
+                  disabled={!isEditor || isSaving}
+                  multiple
+                  placeholder="ThaiOML usernames"
+                />
+              </div>
+
+              <div className="mb-3">
+                <UserAutocomplete
                   label="Assigned Reviewers"
-                  value={frontmatter.assigned_reviewers || []}
+                  requiredRole="reviewer"
+                  value={professionalAssignments}
                   onChange={val =>
                     handleFrontmatterChange('assigned_reviewers', val)
                   }
-                  disabled={!isEditor}
+                  disabled={!isEditor || isSaving}
                   multiple={true}
                   placeholder="ThaiOML usernames"
                 />
+              </div>
+
+              <div className="space-y-3">
+                <h3 className="text-xs font-semibold text-foreground">Article credits</h3>
+                <p className="text-xs text-foreground-muted">Authors and editors retain credit for their contributions across revisions.</p>
+                <p className="text-xs">Authors: {usernames(frontmatter.authors).join(', ') || 'None'}</p>
+                {isEditor && <UserAutocomplete label="Add authors" value={[]}
+                  onChange={val => handleFrontmatterChange('authors', [...new Set([...usernames(frontmatter.authors), ...usernames(val)])])}
+                  disabled={isSaving} multiple placeholder="ThaiOML username" />}
+                <p className="text-xs">Editors: {usernames(frontmatter.editors).join(', ') || 'None'}</p>
+                {isEditor && <UserAutocomplete label="Add editors" value={[]}
+                  onChange={val => handleFrontmatterChange('editors', [...new Set([...usernames(frontmatter.editors), ...usernames(val)])])}
+                  disabled={isSaving} multiple placeholder="ThaiOML username" />}
+                <dl className="text-xs space-y-2">
+                  <div><dt className="font-semibold">Student reviewers (current saved revision)</dt><dd>{usernames(frontmatter.student_reviewers).join(', ') || 'None'}</dd></div>
+                  <div><dt className="font-semibold">Reviewers (current saved revision)</dt><dd>{usernames(frontmatter.reviewers).join(', ') || 'None'}</dd></div>
+                  <div><dt className="font-semibold">Last medical review</dt><dd>{frontmatter.last_medical_review ? String(frontmatter.last_medical_review) : 'None'}</dd></div>
+                </dl>
+                {hasUnsavedChanges && <p className="text-xs text-foreground-muted">Credits are for the saved revision. Save changes to update them.</p>}
+                {(studentCandidates.length > 0 || professionalCandidates.length > 0) && (
+                  <div className="space-y-2 rounded-md border border-border p-3">
+                    <h4 className="text-xs font-semibold">Record completed review</h4>
+                    <label className="block text-xs">Review type
+                      <select className="w-full rounded border border-border bg-background p-1.5" value={effectiveReviewKind} onChange={event => { setReviewKind(event.target.value as ReviewKind); setReviewer(''); setReviewConfirmed(false); }}>
+                        {studentCandidates.length > 0 && <option value="student">Student review</option>}
+                        {professionalCandidates.length > 0 && <option value="professional">Formal review</option>}
+                      </select>
+                    </label>
+                    <label className="block text-xs">Reviewer
+                      <select className="w-full rounded border border-border bg-background p-1.5" value={selectedReviewer} onChange={event => { setReviewer(event.target.value); setReviewConfirmed(false); }}>
+                        <option value="">Select assigned reviewer</option>
+                        {reviewCandidates.map(name => <option key={name} value={name}>@{name}</option>)}
+                      </select>
+                    </label>
+                    <label className="flex items-start gap-2 text-xs">
+                      <input type="checkbox" checked={reviewConfirmed} onChange={event => setReviewConfirmed(event.target.checked)} disabled={!selectedReviewer || hasUnsavedChanges || !savedSha || !isStaged} />
+                      {selectedReviewer && selectedReviewer !== normalizedUser.username
+                        ? `I received verbal or written confirmation from @${selectedReviewer} that they reviewed this exact saved revision.`
+                        : 'I confirm that I have reviewed this exact saved revision.'}
+                    </label>
+                    {(!isStaged || !savedSha || hasUnsavedChanges) && <p className="text-xs text-foreground-muted">Save the article before recording a review.</p>}
+                    {!['in_review', 'approved'].includes(frontmatter.review_status) && <p className="text-xs text-foreground-muted">The article must be in review or approved.</p>}
+                    <button type="button" disabled={!canRecordReview} onClick={() => handleSave({ kind: effectiveReviewKind, reviewer: selectedReviewer, confirmed: true })} className="w-full rounded-md bg-foreground text-background px-3 py-2 text-xs font-semibold disabled:opacity-50">Record review</button>
+                  </div>
+                )}
+                <details className="text-xs">
+                  <summary className="font-semibold cursor-pointer">Review history ({Array.isArray(frontmatter.review_history) ? frontmatter.review_history.length : 0})</summary>
+                  <ul className="mt-2 space-y-2">
+                    {(Array.isArray(frontmatter.review_history) ? frontmatter.review_history as ReviewRecord[] : []).map((record, index) => (
+                      <li key={`${record.revision}-${record.kind}-${record.reviewer}-${index}`} className="border-b border-border pb-2">
+                        <div className="font-medium">@{record.reviewer} · {record.kind === 'student' ? 'Student review' : 'Formal review'}</div>
+                        <div>{record.reviewed_at} · Recorded by @{record.recorded_by}</div>
+                        <div className="text-foreground-muted break-all">Revision: {record.revision}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               </div>
 
               <div>
@@ -1343,15 +1483,15 @@ export default function Editor({
                   onChange={e =>
                     handleFrontmatterChange('review_status', e.target.value)
                   }
-                  disabled={!isEditor}
+                  disabled={!canEditContent}
                   className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent sm:text-xs disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
                 >
-                  <option value="pitch">Pitch</option>
-                  <option value="accepted">Accepted</option>
-                  <option value="drafting">Drafting</option>
-                  <option value="in_review">In Review</option>
-                  <option value="approved">Approved</option>
-                  <option value="published">Published</option>
+                  <option value="pitch" disabled={!isEditor}>Pitch</option>
+                  <option value="accepted" disabled={!isEditor}>Accepted</option>
+                  <option value="drafting" disabled={!isEditor && !['accepted', 'drafting', 'in_review'].includes(savedDocument.data.review_status)}>Drafting</option>
+                  <option value="in_review" disabled={!usernames(frontmatter.authors).includes(usernames(frontmatter.active_author)[0]) || (!isEditor && !['drafting', 'in_review'].includes(savedDocument.data.review_status))}>In Review</option>
+                  <option value="approved" disabled={savedDocument.data.review_status !== 'approved'}>Approved</option>
+                  <option value="published" disabled={!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || !usernames(savedDocument.data.reviewers).length || hasUnsavedChanges && frontmatter.review_status !== 'published'}>Published</option>
                 </select>
               </div>
 
@@ -1375,7 +1515,7 @@ export default function Editor({
                   </li>
                 </ul>
               </div>
-            </div>
+            </fieldset>
           )}
         </div>
       )}

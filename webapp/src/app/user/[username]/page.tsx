@@ -1,25 +1,9 @@
 import { clerkClient, User } from '@clerk/nextjs/server';
 import { notFound } from 'next/navigation';
-import fs from 'fs';
-import path from 'path';
-import matter from 'gray-matter';
 import Link from 'next/link';
 import { Archive } from 'lucide-react';
-
-// Helper to check if a user is in a field list
-function hasUser(field: unknown, clerkUser: User): boolean {
-  if (!field || !clerkUser) return false;
-  if (Array.isArray(field)) {
-    return field.some((u: { user?: { id?: string, username?: string }, id?: string, username?: string }) => {
-      const userData = u?.user || u;
-      if (!userData) return false;
-      
-      if (userData.id && userData.id === clerkUser.id) return true;
-      return userData.username === clerkUser.username;
-    });
-  }
-  return false;
-}
+import { getArticleCredits } from '@/lib/article-credits';
+import { source } from '@/lib/source';
 
 export default async function UserProfilePage({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
@@ -38,7 +22,8 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
     } catch {
       // User not found by ID
     }
-  } else {
+  }
+  if (!users.length) {
     const response = await client.users.getUserList({ username: [username] });
     users = response.data || response;
   }
@@ -50,39 +35,21 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
   const user = users[0];
   const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username || 'Unknown';
   
-  // Read all markdown articles
-  const articlesDir = path.join(process.cwd(), 'content/docs/articles');
-  const contributedArticles: { id: string, title: string, roles: string[], slug: string, type: string }[] = [];
-  
-  try {
-    if (fs.existsSync(articlesDir)) {
-      const files = fs.readdirSync(articlesDir);
-      for (const file of files) {
-        if (file.endsWith('.md')) {
-          const filePath = path.join(articlesDir, file);
-          const fileContents = fs.readFileSync(filePath, 'utf8');
-          const { data } = matter(fileContents);
-          
-          const roles: string[] = [];
-          if (hasUser(data.authors, user)) roles.push('Author');
-          if (hasUser(data.reviewers, user)) roles.push('Reviewer');
-          if (hasUser(data.editors, user)) roles.push('Editor');
-          
-          if (roles.length > 0) {
-            contributedArticles.push({
-              id: data.id || file,
-              title: data.title || file.replace('.md', ''),
-              roles: roles,
-              slug: file.replace('.md', ''),
-              type: data.type
-            });
-          }
-        }
-      }
-    }
-  } catch (err) {
-    console.error("Error reading articles:", err);
-  }
+  // Use the compiled library metadata, which is also available on Workers.
+  const hasCredit = (names: string[]) => names.some(name => name.toLowerCase() === user.username?.toLowerCase());
+  const contributedArticles = source.getPages()
+    .filter(page => page.url.startsWith('/articles/'))
+    .flatMap(page => {
+      const credits = getArticleCredits(page.data);
+      const roles = [
+        ['Author', credits.authors],
+        ['Student reviewer', credits.student_reviewers],
+        ['Reviewer', credits.reviewers],
+        ['Editor', credits.editors],
+      ] as const;
+      const completed = roles.filter(([, names]) => hasCredit(names)).map(([role]) => role);
+      return completed.length ? [{ url: page.url, title: page.data.title, roles: completed, type: page.data.type }] : [];
+    });
   
   return (
     <div className="min-h-screen p-8 max-w-4xl mx-auto pt-12">
@@ -119,8 +86,8 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
           <div className="grid gap-5 md:grid-cols-2">
             {contributedArticles.map((article) => (
               <Link
-                key={article.id}
-                href={`/articles/${article.slug}`}
+                key={article.url}
+                href={article.url}
                 className="group block p-6 border rounded-xl shadow-sm hover:shadow-md transition-all hover:-translate-y-1 bg-card hover:border-primary/50 text-card-foreground"
               >
                 <div className="flex flex-wrap gap-2 mb-4">

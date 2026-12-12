@@ -10,8 +10,8 @@
 
 ## 2. Governance Context
 * ThaiOML is an independent organization.
-* Editorial Roles: Contributors draft, expert reviewers approve in ThaiOML Studio, and student editors merge changes.
-* Review Metadata Always keep article YAML frontmatter `review_status` synchronized with this workflow.
+* Editorial Roles: Authors draft, student reviewers may provide independent peer review, qualified reviewers provide independent medical review, and editors manage publication.
+* Review Metadata: Keep article YAML frontmatter `review_status` synchronized with the workflow. Preserve cumulative author/editor credit and review history; only valid reviews of the current revision count toward approval.
 
 ## 3. Engineering Constraints
 * Python Tooling: Use uv exclusively for Python dependency management, never pip.

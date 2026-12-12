@@ -4,9 +4,16 @@ title: Reviewer Guideline
 
 # Reviewer Guideline
 
-Reviewers are staff members or medical experts tasked with ensuring the medical accuracy of the content.
+ThaiOML distinguishes two independent review roles:
+
+- **Student reviewers:** Medical students who provide optional peer review for accuracy, clarity, and educational value.
+- **Reviewers:** Qualified professionals who hold the relevant professional degree or board qualification and review within their competence. Their medical review is required before publication.
+
+Reviewers in either category must be independent of the authors of the article. An editor may also serve as a reviewer if appropriately qualified and independent of the authors.
 
 * **Priority:** Thai medical knowledge and national clinical guidelines must take precedence over US/international data.
 * **Clinical & Exam Accuracy:** In addition to general correctness, explicitly verify the accuracy of the highlighted "High-Yield" facts for the Thai National Licensing Exam (NL).
-* **Approval & Workflow:** Reviewers are assigned to specific articles by an Editor during the pitch phase. Once the author finishes the draft and marks it as `in_review`, you evaluate the full article for clinical correctness. You may log into the CMS to approve articles directly (changing the status to `approved`).
+* **Review & Workflow:** Editors assign student reviewers and reviewers separately. When the draft reaches `in_review`, evaluate the full article, including references and clinically significant links. Resolve any material concerns before confirming the review in Studio. Recording an independent qualified review of the current revision advances the article to `approved`. Assignment, comments, and student review alone do not establish medical approval.
+* **Review Credit:** A completed review is recorded with the reviewer, role, revision, date, and person recording it. If the reviewer cannot use Studio, an editor may explicitly record their verbal or written confirmation of the specific revision. The credit belongs to the person who actually reviewed it.
+* **Subsequent Revisions:** A substantive content change requires renewed review. Earlier confirmations remain in the review history but do not count as reviews of the current revision. If a reviewer subsequently makes substantial authorial contributions, add them to the cumulative author credit; their earlier review remains historical and another independent reviewer must review the new revision.
 * **Copyright & Licensing:** Reviewers act in an advisory capacity. By reviewing or approving an article, you acknowledge that you do not gain any copyright ownership over the content. The original authors retain copyright, subject to the [ThaiOML CLA](./license-and-cla.md) (which grants rights to the ThaiOML Project and its legal successors), and the content is published under the **CC-BY-NC 4.0** license.

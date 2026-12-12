@@ -5,6 +5,8 @@ import { ArrowLeft } from 'lucide-react';
 import { clerkClient } from '@clerk/nextjs/server';
 import { getUserRoles, requireEditorialUser } from '@/lib/auth';
 import matter from 'gray-matter';
+import { notFound } from 'next/navigation';
+import { isArticleAssignedTo } from '@/lib/editorial';
 
 const EDITORIAL_ROLES = new Set(['admin', 'author', 'editor']);
 
@@ -41,16 +43,20 @@ export default async function EditorRoute({
   params: Promise<{ slug: string[] }>,
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const { user, isEditor } = await requireEditorialUser();
+  const { user, isEditor, isAuthor, isReviewer, isStudentReviewer } = await requireEditorialUser();
 
   const resolvedParams = await params;
   const resolvedSearchParams = await searchParams;
   
   const filePath = resolvedParams.slug.join('/');
   
-  let { content } = await getMarkdownFile(filePath);
+  const source = await getMarkdownFile(filePath);
+  if (source.forbidden) notFound();
+  const { sha, isStaged } = source;
+  let content = source.content;
   
   if (content === null) {
+    if (resolvedSearchParams.revise === '1' || (!isAuthor && !isEditor)) notFound();
     // Generate boilerplate for new files
     const requestedTitle = resolvedSearchParams.title;
     const requestedSnomedId = resolvedSearchParams.snomed_id;
@@ -66,18 +72,26 @@ export default async function EditorRoute({
       review_status: 'pitch',
       assigned_editor: '',
       assigned_reviewers: [],
+      assigned_student_reviewers: [],
       active_author: user.username || '',
+      authors: [],
+      editors: [],
+      student_reviewers: [],
+      reviewers: [],
+      review_history: [],
     });
   }
 
+  if (!isEditor && (sha && !isStaged || !isArticleAssignedTo({ path: filePath, data: matter(content).data }, user.username || '', { isAuthor, isEditor, isReviewer, isStudentReviewer }))) notFound();
+
   const currentAuthor = {
     id: user.id,
-    username: user.username || user.firstName?.toLowerCase() || 'anonymous',
+    username: user.username?.toLowerCase() || user.firstName?.toLowerCase() || 'anonymous',
     name: user.firstName
       ? `${user.firstName} ${user.lastName || ''}`.trim()
       : user.username || 'Anonymous User',
     avatar: user.imageUrl || '',
-    role: isEditor ? 'editor' : 'author',
+    role: isEditor ? 'editor' : isAuthor ? 'author' : isReviewer ? 'reviewer' : 'student_reviewer',
   };
   const showActiveAuthorWarning = await activeAuthorCanEdit(
     content,
@@ -101,8 +115,13 @@ export default async function EditorRoute({
       <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
         <Editor
           initialContent={content}
+          initialSha={sha}
+          initialIsStaged={isStaged}
           filePath={filePath}
           isEditor={isEditor}
+          isAuthor={isAuthor}
+          isReviewer={isReviewer}
+          isStudentReviewer={isStudentReviewer}
           currentUser={currentAuthor}
           showActiveAuthorWarning={showActiveAuthorWarning}
         />
