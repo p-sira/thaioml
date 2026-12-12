@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Editor } from '@tiptap/react';
+import { snomedLinkId } from '@/lib/terminology';
 import {
   Link as LinkIcon,
   ExternalLink,
@@ -213,14 +214,14 @@ export default function LinkHoverPopup({
   if (!activeLink) return null;
 
   const isSnomed = activeLink.href.toLowerCase().startsWith('snomed:');
-  const snomedId = isSnomed ? activeLink.href.replace(/^snomed:/i, '') : '';
+  const snomedId = snomedLinkId(activeLink.href);
   const isWebUrl =
     activeLink.href.startsWith('http://') ||
     activeLink.href.startsWith('https://') ||
     activeLink.href.startsWith('/');
 
   const externalUrl = isSnomed
-    ? `https://browser.ihtsdotools.org/?perspective=full&conceptId1=${snomedId}`
+    ? snomedId ? `/studio/concept/${snomedId}` : undefined
     : activeLink.href;
 
   const handleCopy = async () => {
@@ -284,12 +285,12 @@ export default function LinkHoverPopup({
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 text-[11px] font-mono text-accent hover:underline truncate transition-colors"
-            title={`View SNOMED CT Concept ${snomedId} in browser`}
+            title={snomedId ? `Open ThaiOML article for SNOMED CT ${snomedId}` : 'Invalid SNOMED CT link'}
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0 text-accent" />
             <span className="font-semibold shrink-0">SNOMED:</span>
-            <span className="truncate">{snomedId}</span>
-            <ExternalLink className="w-3 h-3 shrink-0 opacity-70 hover:opacity-100 ml-0.5" />
+            <span className="truncate">{snomedId ?? activeLink.href}</span>
+            {snomedId && <ExternalLink className="w-3 h-3 shrink-0 opacity-70 hover:opacity-100 ml-0.5" />}
           </a>
         ) : (
           <a

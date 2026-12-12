@@ -58,10 +58,14 @@ describe('Custom Link Popup and Dialog Components', () => {
     expect(handleRemove).toHaveBeenCalledTimes(1);
   });
 
-  it('detects link hover inside container and allows editing or removing', () => {
+  it.each([
+    ['https://thaioml.org/test', 'https://thaioml.org/test', 'https://thaioml.org/test'],
+    ['snomed:38341003', '38341003', '/studio/concept/38341003'],
+    ['snomed://38341003', '38341003', '/studio/concept/38341003'],
+  ])('detects link hover for %s and allows editing or removing', (href, label, destination) => {
     const container = document.createElement('div');
     const anchor = document.createElement('a');
-    anchor.href = 'https://thaioml.org/test';
+    anchor.href = href;
     anchor.textContent = 'ThaiOML Link';
     container.appendChild(anchor);
     document.body.appendChild(container);
@@ -129,7 +133,7 @@ describe('Custom Link Popup and Dialog Components', () => {
     fireEvent.mouseMove(anchor);
 
     // Verify popup shows link and action buttons
-    expect(screen.getByText('https://thaioml.org/test')).toBeInTheDocument();
+    expect(screen.getByText(label).closest('a')).toHaveAttribute('href', destination);
     const editBtn = screen.getByTitle('Edit link URL');
     const removeBtn = screen.getByTitle('Remove link');
     expect(editBtn).toBeInTheDocument();
@@ -137,7 +141,7 @@ describe('Custom Link Popup and Dialog Components', () => {
 
     // Click Edit
     fireEvent.click(editBtn);
-    expect(handleEdit).toHaveBeenCalledWith('https://thaioml.org/test', 11);
+    expect(handleEdit).toHaveBeenCalledWith(href, 11);
 
     // Re-trigger hover and click Remove
     fireEvent.mouseMove(anchor);

@@ -33,6 +33,7 @@ export interface IndexManifest {
   tree: string | null;
   count: number;
   shards: string[];
+  concepts?: string[][];
 }
 
 export function parseManifest(text: string | null): IndexManifest | null {
@@ -42,7 +43,9 @@ export function parseManifest(text: string | null): IndexManifest | null {
     if (manifest?.version !== indexVersion || (manifest.tree !== null && (typeof manifest.tree !== 'string' || !gitOid.test(manifest.tree))) ||
       !Number.isSafeInteger(manifest.count) || manifest.count < 0 || !Array.isArray(manifest.shards) ||
       manifest.shards.length !== Math.ceil(manifest.count / EDITORIAL_BATCH_SIZE) ||
-      !manifest.shards.every(oid => typeof oid === 'string' && gitOid.test(oid))) return null;
+      !manifest.shards.every(oid => typeof oid === 'string' && gitOid.test(oid)) ||
+      (manifest.concepts !== undefined && (!Array.isArray(manifest.concepts) || manifest.concepts.length !== manifest.shards.length ||
+        !manifest.concepts.every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string' && /^\d+$/.test(id)))))) return null;
     return manifest;
   } catch {
     return null;

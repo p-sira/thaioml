@@ -28,7 +28,7 @@ async function main() {
   }));
   const manifestOid = indexFiles.get(manifestPath);
   const manifest = manifestOid ? parseManifest(git('cat-file', 'blob', manifestOid)) : null;
-  if (manifest && manifest.tree === tree.oid && manifest.count === tree.files.length &&
+  if (manifest?.concepts && manifest.tree === tree.oid && manifest.count === tree.files.length &&
     manifest.shards.every((oid, page) => indexFiles.get(shardPath(page)) === oid) &&
     [...indexFiles.keys()].filter(path => /^\d{3,}\.json$/.test(path.slice(indexDirectory.length + 1))).length === manifest.shards.length) return;
 

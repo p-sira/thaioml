@@ -1,4 +1,5 @@
-import { EDITORIAL_BATCH_SIZE } from './editorial';
+import { EDITORIAL_BATCH_SIZE, editorialConcept } from './editorial';
+import { conceptId } from './terminology';
 import {
   editorialDirectory, indexJson, indexVersion, manifestPath, parseShard, shardPath,
   type IndexEntry, type IndexManifest,
@@ -26,6 +27,7 @@ export async function buildEditorialIndex(
   previous?: PriorIndex,
 ): Promise<IndexChange[]> {
   const shards: string[] = [];
+  const concepts: string[][] = [];
   const changes: IndexChange[] = [];
   const changedPages: { page: number; files: DraftTree['files'] }[] = [];
   const priorPages = new Set<number>();
@@ -37,11 +39,12 @@ export async function buildEditorialIndex(
     const page = offset / EDITORIAL_BATCH_SIZE;
     const files = tree.files.slice(offset, offset + EDITORIAL_BATCH_SIZE);
     const oldLength = Math.min(EDITORIAL_BATCH_SIZE, (reusable?.tree.files.length ?? 0) - offset);
-    if (reusable && oldLength === files.length && files.every(({ name, oid }, index) => {
+    if (reusable?.manifest.concepts && oldLength === files.length && files.every(({ name, oid }, index) => {
       const old = oldPositions.get(name);
       return old?.oid === oid && old.offset === offset + index;
     })) {
       shards[page] = reusable.manifest.shards[page];
+      concepts[page] = reusable.manifest.concepts[page];
       continue;
     }
     changedPages.push({ page, files });
@@ -85,6 +88,10 @@ export async function buildEditorialIndex(
       return entry;
     });
     const content = indexJson(entries);
+    concepts[page] = [...new Set(entries.flatMap(entry => {
+      const id = conceptId(editorialConcept(entry.data));
+      return id ? [id] : [];
+    }))];
     const oid = gitBlobSha(Buffer.from(content));
     shards[page] = oid;
     changes.push({ path: shardPath(page), content });
@@ -92,6 +99,6 @@ export async function buildEditorialIndex(
   for (let page = shards.length; page < (previous?.manifest.shards.length ?? 0); page++) {
     changes.push({ path: shardPath(page), content: null });
   }
-  changes.push({ path: manifestPath, content: indexJson({ version: indexVersion, tree: tree.oid, count: tree.files.length, shards }) });
+  changes.push({ path: manifestPath, content: indexJson({ version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts }) });
   return changes;
 }
