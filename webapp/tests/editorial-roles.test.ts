@@ -21,6 +21,7 @@ beforeEach(() => {
 it.each([null, [], ['author'], ['student_reviewer'], ['reviewer'], ['section_editor'], ['editor', 'section_editor']].map(roles => ({ roles })))('denies callers without a management role ($roles)', async ({ roles }) => {
   jest.mocked(currentUser).mockResolvedValue(roles === null ? null : account('user_actor', roles));
   expect((await assignEditorialRoles('user_target', ['reviewer'])).error).toBeTruthy();
+  expect((await assignEditorialRoles('user_actor', ['student_reviewer', 'reviewer'])).error).toBeTruthy();
   expect((await assignEditorialSections('user_target', 'Bacteria')).error).toBeTruthy();
   expect(clerkClient).not.toHaveBeenCalled();
 });
@@ -36,7 +37,6 @@ it.each(['editor', 'editor_in_chief', 'admin'])('allows %s to grant roles while 
 it('allows division editors to grant medical reviewer status', async () => {
   jest.mocked(currentUser).mockResolvedValue(account('user_actor', ['division_editor']));
   expect((await assignEditorialRoles('user_target', ['reviewer', 'student_reviewer'])).error).toBeTruthy();
-  expect((await assignEditorialRoles('user_actor', ['reviewer'])).error).toBeTruthy();
   expect(updateUserMetadata).not.toHaveBeenCalled();
   expect(await assignEditorialRoles('user_target', ['reviewer'])).toEqual({ error: null, roles: ['researcher', 'author', 'reviewer'] });
 });
@@ -78,14 +78,13 @@ it.each([[], ['admin'], ['editor'], ['reviewer', 'admin'], 'author'].map(roles =
   expect(clerkClient).not.toHaveBeenCalled();
 });
 
-it('blocks self-granted review roles but allows an editor to become an author', async () => {
-  const actor = account('user_actor', ['editor']);
+it('allows division editors to grant both reviewer roles to their own account', async () => {
+  const actor = account('user_actor', ['division_editor']);
   jest.mocked(currentUser).mockResolvedValue(actor);
   getUser.mockResolvedValue(actor);
-  expect((await assignEditorialRoles(actor.id, ['reviewer'])).error).toBeTruthy();
-  expect((await assignEditorialRoles(actor.id, ['student_reviewer'])).error).toBeTruthy();
-  expect(updateUserMetadata).not.toHaveBeenCalled();
-  expect(await assignEditorialRoles(actor.id, ['author'])).toEqual({ error: null, roles: ['editor', 'author'] });
+  const roles = ['division_editor', 'student_reviewer', 'reviewer'];
+  expect(await assignEditorialRoles(actor.id, ['student_reviewer', 'reviewer'])).toEqual({ error: null, roles });
+  expect(updateUserMetadata).toHaveBeenCalledWith(actor.id, { publicMetadata: { roles } });
 });
 
 it('does not write metadata for a repeated grant or an account without a username', async () => {

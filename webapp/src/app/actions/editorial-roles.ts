@@ -20,11 +20,9 @@ export async function assignEditorialRoles(targetUserId: string, requestedRoles:
     if (!Array.isArray(requestedRoles) || requestedRoles.length === 0 || requestedRoles.length > 3 || !requestedRoles.every(isAssignableEditorialRole)) {
       return { error: 'Select one or more valid editorial roles.' };
     }
-    if (!requestedRoles.every(role => canAssignEditorialRole(actorRoles, role))) {
+    const isSelf = actor.id === targetUserId;
+    if (!requestedRoles.every(role => canAssignEditorialRole(actorRoles, role, isSelf))) {
       return { error: 'You do not have permission to assign all selected roles.' };
-    }
-    if (actor.id === targetUserId && requestedRoles.some(role => role !== 'author')) {
-      return { error: 'Another editor or administrator must assign your review roles.' };
     }
 
     const client = await clerkClient();

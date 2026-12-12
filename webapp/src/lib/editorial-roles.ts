@@ -16,8 +16,11 @@ export function canManageEditorialUsers(roles: string[]) {
   return roles.includes('division_editor') || isUnrestrictedEditor(roles);
 }
 
-export function canAssignEditorialRole(roles: string[], role: AssignableEditorialRole) {
-  return role === 'reviewer' ? canManageEditorialUsers(roles) : isUnrestrictedEditor(roles);
+export function canAssignEditorialRole(roles: string[], role: AssignableEditorialRole, isSelf: boolean) {
+  if (role === 'reviewer' || (role === 'student_reviewer' && isSelf)) {
+    return canManageEditorialUsers(roles);
+  }
+  return isUnrestrictedEditor(roles);
 }
 
 export const editorialSectionsInputLimit = 2000;

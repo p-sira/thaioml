@@ -16,7 +16,6 @@ export default async function StudioUsersPage({ searchParams }: { searchParams: 
   const { user: actor } = await requireEditorialUser('/studio/users');
   const actorRoles = getUserRoles(actor);
   if (!canManageEditorialUsers(actorRoles)) redirect('/studio');
-  const roleOptions = assignableEditorialRoles.filter(([role]) => canAssignEditorialRole(actorRoles, role));
 
   const { q } = await searchParams;
   const query = typeof q === 'string' ? q.trim() : '';
@@ -54,9 +53,10 @@ export default async function StudioUsersPage({ searchParams }: { searchParams: 
         {users.map(user => {
           const roles = getUserRoles(user);
           const isSelf = actor.id === user.id;
+          const roleOptions = assignableEditorialRoles.filter(([role]) => canAssignEditorialRole(actorRoles, role, isSelf));
           return <article key={`${query}:${user.id}`} className="rounded-lg border border-border bg-background p-4 space-y-3">
             <h2 className="font-semibold text-foreground-strong">{[user.firstName, user.lastName].filter(Boolean).join(' ') || user.username} <span className="text-sm font-normal text-foreground-muted">@{user.username}</span></h2>
-            <RoleAssignment userId={user.id} initialRoles={roles} isSelf={isSelf} roleOptions={roleOptions} />
+            <RoleAssignment userId={user.id} initialRoles={roles} roleOptions={roleOptions} />
             {roles.includes('section_editor') && <SectionAssignment userId={user.id} isSelf={isSelf}
               initialSections={editorialFolderValues(user.publicMetadata.editorialSections)} />}
           </article>;

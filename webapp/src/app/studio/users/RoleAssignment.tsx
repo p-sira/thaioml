@@ -5,10 +5,9 @@ import { Button } from '@/components/ui/Button';
 import { assignEditorialRoles } from '@/app/actions/editorial-roles';
 import type { AssignableEditorialRole, assignableEditorialRoles } from '@/lib/editorial-roles';
 
-export default function RoleAssignment({ userId, initialRoles, isSelf, roleOptions }: {
+export default function RoleAssignment({ userId, initialRoles, roleOptions }: {
   userId: string;
   initialRoles: string[];
-  isSelf: boolean;
   roleOptions: ReadonlyArray<typeof assignableEditorialRoles[number]>;
 }) {
   const [roles, setRoles] = useState(initialRoles);
@@ -43,13 +42,12 @@ export default function RoleAssignment({ userId, initialRoles, isSelf, roleOptio
         {roleOptions.map(([role, label]) => {
           const assigned = roles.includes(role);
           return <label key={role} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={assigned || selected.includes(role)} disabled={assigned || (isSelf && role !== 'author')}
+            <input type="checkbox" checked={assigned || selected.includes(role)} disabled={assigned}
               onChange={event => setSelected(previous => event.target.checked ? [...previous, role] : previous.filter(value => value !== role))} />
             {label}{assigned && <span className="text-xs text-foreground-muted">(assigned)</span>}
           </label>;
         })}
       </fieldset>
-      {isSelf && <p className="text-xs text-foreground-muted">Another editor or administrator must assign your review roles.</p>}
       <Button type="submit" size="sm" disabled={saving || !selected.length}>{saving ? 'Assigning…' : 'Assign Roles'}</Button>
       {message && <p role={message.error ? 'alert' : 'status'} className="text-sm">{message.error || 'Roles assigned.'}</p>}
     </form>
