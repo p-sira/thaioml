@@ -3,6 +3,8 @@ import { createClerkClient } from '@clerk/backend';
 import { studioArticles } from './src/lib/studio-articles';
 import studioHtml from './.next/server/app/studio.html';
 import studioFlight from './.next/server/app/studio.rsc';
+import searchHtml from './.next/server/app/search.html';
+import searchFlight from './.next/server/app/search.rsc';
 import openNext from './.open-next/worker.js';
 
 // Next embeds the build's deployment ID in its prerendered HTML.
@@ -43,9 +45,11 @@ const worker = {
         }
         return openNext.fetch(request, env, ctx);
       }
-      if (pathname === '/studio' || pathname === '/studio/') {
+      const isSearch = pathname === '/search' || pathname === '/search/';
+      if (isSearch || pathname === '/studio' || pathname === '/studio/') {
         const flight = request.headers.get('RSC') === '1';
-        return new Response(request.method === 'HEAD' ? null : flight ? studioFlight : studioHtml, {
+        const [html, rsc] = isSearch ? [searchHtml, searchFlight] : [studioHtml, studioFlight];
+        return new Response(request.method === 'HEAD' ? null : flight ? rsc : html, {
           headers: {
             'Content-Type': flight ? 'text/x-component' : 'text/html; charset=utf-8',
             'Cache-Control': 'no-cache',

@@ -8,6 +8,8 @@ jest.mock('cloudflare:workers', () => ({ env: {} }), { virtual: true });
 jest.mock('../.open-next/worker.js', () => ({ fetch: jest.fn() }), { virtual: true });
 jest.mock('../.next/server/app/studio.html', () => '<html data-dpl-id="current-build">Studio</html>', { virtual: true });
 jest.mock('../.next/server/app/studio.rsc', () => 'Studio Flight', { virtual: true });
+jest.mock('../.next/server/app/search.html', () => 'Search HTML', { virtual: true });
+jest.mock('../.next/server/app/search.rsc', () => 'Search Flight', { virtual: true });
 jest.mock('@clerk/backend', () => {
   const clerk = { authenticateRequest: jest.fn(), users: { getUser: jest.fn() } };
   return { createClerkClient: () => clerk };

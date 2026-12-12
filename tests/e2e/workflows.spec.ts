@@ -59,12 +59,29 @@ test.describe("Key Workflows", () => {
   });
 
   test("Navigation search supports empty and unmatched queries", async ({ page }) => {
+    const searchRequests: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/(?:search\/?|search-index\.json|api\/search\/?)$/.test(path)) {
+        searchRequests.push(path);
+      }
+    });
     await page.goto("http://localhost:3000");
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Search", exact: true }).click();
     await expect(page.getByText("Search articles and other library content.")).toBeVisible();
+    expect(searchRequests).not.toContain("/search-index.json");
+    searchRequests.length = 0;
     const searchInput = page.getByRole("textbox", { name: "Search the medical library" });
     await searchInput.fill("zzqjxvqwzjxzvqx");
     await searchInput.press("Enter");
     await expect(page.getByText(/No results found for/)).toBeVisible();
+
+    await searchInput.fill("privacy policy");
+    await searchInput.press("Enter");
+    await expect(page.getByRole("heading", { level: 3, name: "Privacy Policy" })).toBeVisible();
+    await page.goBack();
+    await expect(searchInput).toHaveValue("zzqjxvqwzjxzvqx");
+    await expect(page.getByText(/No results found for/)).toBeVisible();
+    expect(searchRequests).toEqual(["/search-index.json"]);
   });
 });

@@ -28,7 +28,7 @@ export default function NavLinks() {
 
   return (
     <div className="flex items-center justify-center gap-4 lg:gap-6 w-1/3">
-      <Link href="/search/" className={getLinkClass('/')}>
+      <Link href="/search/" prefetch={false} className={getLinkClass('/')}>
         Search
       </Link>
       <Link href="/contribute/" className={getLinkClass('/contribute')}>

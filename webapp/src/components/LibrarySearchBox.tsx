@@ -1,8 +1,12 @@
 import { Search } from 'lucide-react';
+import type { FormEventHandler } from 'react';
 
-export function LibrarySearchBox({ query = '' }: { query?: string }) {
+export function LibrarySearchBox({ query = '', onSubmit }: {
+  query?: string;
+  onSubmit?: FormEventHandler<HTMLFormElement>;
+}) {
   return (
-    <form action="/search/" method="GET" role="search" className="min-w-0 flex-1 relative shadow-sm hover:shadow-md transition-shadow duration-200 rounded-full border border-foreground/20 bg-background focus-within:ring-2 focus-within:ring-foreground/20 focus-within:border-foreground/40">
+    <form action="/search/" method="GET" role="search" onSubmit={onSubmit} className="min-w-0 flex-1 relative shadow-sm hover:shadow-md transition-shadow duration-200 rounded-full border border-foreground/20 bg-background focus-within:ring-2 focus-within:ring-foreground/20 focus-within:border-foreground/40">
       <div className="flex items-center py-4 pl-6 pr-16">
         <input
           type="text"
