@@ -58,13 +58,17 @@ const githubResult = (repository: unknown) => Response.json({ data: { repository
 const treeResult = (entries: ReturnType<typeof treeEntry>[]) => githubResult({
   visibility: 'PRIVATE', ref: { name: 'editorial' }, object: { oid: treeOid, entries },
 });
-function dashboard(cursor: EditorialBatch['nextCursor'] = null) {
+async function dashboard(cursor: EditorialBatch['nextCursor'] = null) {
   const url = new URL('https://example.com/api/studio/articles');
   if (cursor) {
     url.searchParams.set('tree', cursor.tree);
     url.searchParams.set('offset', String(cursor.offset));
   }
-  return GET(new Request(url));
+  const response = await GET(new Request(url));
+  if (response.status !== 307) return response;
+  expect(response.headers.get('cache-control')).toBe('private, no-store');
+  expect(response.headers.get('location')).toBe(`/api/studio/articles?tree=${treeOid}&offset=0`);
+  return GET(new Request(new URL(response.headers.get('location')!, url)));
 }
 
 const request = { kind: 'professional' as const, reviewer: 'prof', confirmed: true as const };
@@ -147,7 +151,7 @@ describe('Editorial server actions', () => {
     expect(createRef).not.toHaveBeenCalled();
   });
 
-  it('lists more than 1,000 drafts in batches of 20 from a pinned tree', async () => {
+  it('lists more than 1,000 drafts in live batches of 10 from a pinned tree', async () => {
     signIn('sira', ['admin']);
     const count = 1304;
     const sha = (i: number) => i.toString(16).padStart(40, '0');
@@ -162,13 +166,13 @@ describe('Editorial server actions', () => {
         text: matter.stringify('# Draft\n', { title: `Article ${parseInt(oid, 16)}`, active_author: 'sira', review_status: 'drafting', references: [] }),
         isTruncated: false,
       }]);
-      expect(blobs).toHaveLength(Math.min(20, count - (blobRequests - 1) * 20));
+      expect(blobs).toHaveLength(Math.min(10, count - (blobRequests - 1) * 10));
       return githubResult(Object.fromEntries(blobs));
     });
     const response = await dashboard();
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     const first: EditorialBatch = await response.json();
-    expect(first.articles).toHaveLength(20);
+    expect(first.articles).toHaveLength(10);
     const articles = [...first.articles];
     let cursor = first.nextCursor;
     while (cursor) {
@@ -178,12 +182,37 @@ describe('Editorial server actions', () => {
     }
     expect(articles).toHaveLength(count);
     expect(new Set(articles.map(article => article.path)).size).toBe(count);
-    expect(blobRequests).toBe(Math.ceil(count / 20));
-    expect(fetchGitHub).toHaveBeenCalledTimes(blobRequests * 3);
+    expect(blobRequests).toBe(Math.ceil(count / 10));
+    expect(fetchGitHub).toHaveBeenCalledTimes(blobRequests * 2 + Math.ceil(count / 20));
     expect(articles[0].data).not.toHaveProperty('references');
     expect(articles.every(article => isArticleAssignedTo(article, 'sira', {
       isEditor: true, isAuthor: false, isReviewer: false, isStudentReviewer: false,
     }))).toBe(true);
+  });
+
+  it('rejects a tree change between an index miss and the redirected live read', async () => {
+    signIn('sira', ['admin']);
+    fetchGitHub.mockResolvedValueOnce(treeResult([])).mockResolvedValueOnce(githubResult({
+      visibility: 'PRIVATE', ref: { name: 'editorial' }, object: { oid: 'b'.repeat(40), entries: [] },
+    }));
+    expect((await dashboard()).status).toBe(409);
+    expect(fetchGitHub).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns a full indexed shard and a pinned cursor without a live read', async () => {
+    signIn('sira', ['editor']);
+    const articles = Array.from({ length: 20 }, (_, index) => ({
+      path: `webapp/content/docs/editorial/topic-${index}.md`, data: { title: `Topic ${index}` },
+    }));
+    const text = indexJson(articles);
+    const oid = gitBlobSha(Buffer.from(text));
+    fetchGitHub.mockResolvedValueOnce(githubResult({
+      visibility: 'PRIVATE', ref: { name: 'editorial' }, object: { oid: treeOid },
+      manifest: { text: indexJson({ version: indexVersion, tree: treeOid, count: 21, shards: [oid, 'b'.repeat(40)] }), isTruncated: false },
+      shard: { oid, text, isTruncated: false },
+    }));
+    expect(await (await dashboard()).json()).toMatchObject({ articles, nextCursor: { tree: treeOid, offset: 20 } });
+    expect(fetchGitHub).toHaveBeenCalledTimes(1);
   });
 
   it('filters unassigned drafts and rejects stale cursors before requesting blobs', async () => {

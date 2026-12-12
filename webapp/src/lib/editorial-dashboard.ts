@@ -1,7 +1,8 @@
-import { EDITORIAL_BATCH_SIZE, type EditorialBatch } from './editorial';
+import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
 import { canAccessEditorialMetadata, type EditorialActor } from './editorial-access';
 import { dashboardMetadata, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, shardPath } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken } from './github-config';
+import { draftSummary } from './editorial-summary';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
 
 const indexedBatchQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$shard:String!){
@@ -37,7 +38,7 @@ interface TreeResult {
   shard?: GitHubTextBlob | null;
 }
 
-export async function loadEditorialBatch(actor: EditorialActor, cursor: EditorialBatch['nextCursor']): Promise<EditorialBatch | null> {
+export async function loadEditorialBatch(actor: EditorialActor, cursor: EditorialBatch['nextCursor']): Promise<EditorialBatch | { liveTree: string } | null> {
   const repository = getEditorialRepository();
   const token = githubToken();
   const ref = `refs/heads/${editorialBranch}`;
@@ -45,7 +46,8 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
   const page = offset / EDITORIAL_BATCH_SIZE;
   const variables = { ref, directory: `${ref}:${editorialDirectory}` };
 
-  if (Number.isInteger(page)) {
+  // A pinned offset of zero resumes a first-page index miss.
+  if (!cursor || (offset > 0 && Number.isInteger(page))) {
     const indexed = await githubQuery<TreeResult>(indexedBatchQuery, repository, token, {
       ...variables, manifest: `${ref}:${manifestPath}`, shard: `${ref}:${shardPath(page)}`,
     });
@@ -70,6 +72,8 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
         return { articles, collections, hubs: [], nextCursor: next < manifest.count ? { tree: treeOid, offset: next } : null };
       }
     }
+    // Keep cold session verification and live Markdown parsing in separate requests.
+    if (!cursor && treeOid) return { liveTree: treeOid };
   }
 
   const live = await githubQuery<TreeResult>(dashboardTreeQuery, repository, token, variables);
@@ -88,7 +92,7 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
   for (const entry of entries) {
     if (entry.type !== 'blob' || entry.mode !== 0o100644 || !draftFilename.test(entry.name) || !gitOid.test(entry.oid)) continue;
     if (available++ < offset) continue;
-    if (batch.length === EDITORIAL_BATCH_SIZE) break;
+    if (batch.length === EDITORIAL_DISPLAY_SIZE) break;
     batch.push(entry);
   }
   if (!batch.length) return { articles, hubs, nextCursor: null };
@@ -98,7 +102,6 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
     `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
     repository, token,
   );
-  const { draftSummary } = await import('./editorial-summary');
   for (const [index, file] of batch.entries()) {
     const text = blobText(blobs[`a${index}`]);
     if (text === null) throw new Error('GitHub returned incomplete article content.');

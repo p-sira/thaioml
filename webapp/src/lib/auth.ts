@@ -2,7 +2,7 @@ import 'server-only'
 
 import { currentUser, type User } from '@clerk/nextjs/server'
 import { redirect } from 'next/navigation'
-import { isEditorialRole, rolesFromMetadata } from '@/lib/editorial-access'
+import { editorialRoleFlags, rolesFromMetadata } from '@/lib/editorial-access'
 
 export const CLERK_ENABLED = process.env.NEXT_PUBLIC_CLERK_ENABLED !== 'false'
 
@@ -29,13 +29,8 @@ export function getUserRoles(user: User) {
 }
 
 export function getEditorialPermissions(user: User) {
-  const roles = getUserRoles(user)
-  if (!roles.some(isEditorialRole)) return null
-  const isAdmin = roles.includes('admin')
-  const isEditor = isAdmin || roles.includes('editor')
-
-  return { user, isAdmin, isEditor, isAuthor: roles.includes('author'),
-    isReviewer: roles.includes('reviewer'), isStudentReviewer: roles.includes('student_reviewer') }
+  const flags = editorialRoleFlags(getUserRoles(user))
+  return flags && { user, ...flags }
 }
 
 export async function requireEditorialUser(returnTo = '/studio') {

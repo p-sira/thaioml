@@ -31,3 +31,15 @@ export function canAccessEditorialMetadata(data: Record<string, unknown>, actor:
     || (actor.roles.includes('student_reviewer') && names(data.assigned_student_reviewers).includes(username))
     || (actor.roles.includes('reviewer') && names(data.assigned_reviewers).includes(username));
 }
+
+export function editorialRoleFlags(roles: string[]) {
+  if (!roles.some(isEditorialRole)) return null;
+  const isAdmin = roles.includes('admin');
+  return {
+    isAdmin,
+    isEditor: isAdmin || roles.includes('editor'),
+    isAuthor: roles.includes('author'),
+    isReviewer: roles.includes('reviewer'),
+    isStudentReviewer: roles.includes('student_reviewer'),
+  };
+}
