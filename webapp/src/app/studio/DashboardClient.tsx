@@ -259,13 +259,23 @@ export default function DashboardClient({ articles, publishedArticles, published
       <main className="flex-1 p-8 w-full max-w-7xl mx-auto flex flex-col gap-6">
 
       <div className="flex flex-col md:flex-row gap-6 items-start">
-      <nav aria-label="Article folders" className="w-full md:w-64 shrink-0 rounded-lg border border-border p-2 max-h-[40vh] md:max-h-[75vh] overflow-y-auto">
+      <div className="w-full md:w-64 shrink-0 flex flex-col gap-4">
+      <nav aria-label="Article folders" className="rounded-lg border border-border p-2 max-h-[40vh] md:max-h-[75vh] overflow-y-auto">
         <h2 className="px-2 py-1 font-semibold text-sm">Folders</h2>
         <ul>
         <FolderNavigation folder={folders} selected={selectedFolder.id} showCounts={catalogComplete}
           onSelect={id => { setFolderId(id); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }} />
         </ul>
       </nav>
+      <nav aria-label="Editorial guidelines" className="rounded-lg border border-border p-2">
+        <h2 className="px-2 py-1 font-semibold text-sm">Editorial Guidelines</h2>
+        <ul className="text-sm">
+          <li><Link href="/guidelines/author-guideline" className="block rounded-md px-2 py-2 hover:bg-surface">Author Guideline</Link></li>
+          <li><Link href="/guidelines/reviewer-guideline" className="block rounded-md px-2 py-2 hover:bg-surface">Reviewer Guideline</Link></li>
+          <li><Link href="/guidelines/editor-guideline" className="block rounded-md px-2 py-2 hover:bg-surface">Editor Guideline</Link></li>
+        </ul>
+      </nav>
+      </div>
       <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
       {recentArticles.length > 0 && <section aria-labelledby="recent-studio-articles">
         <h2 id="recent-studio-articles" className="text-sm font-semibold text-foreground-strong">Recently opened</h2>

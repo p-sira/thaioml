@@ -5,6 +5,7 @@ import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import ArticleListItem from '@/components/ArticleListItem';
+import ContributorRedirect from '@/components/ContributorRedirect';
 import { articlePreviewAttributes } from '@/lib/article-preview';
 import { parseMediaPath, publicMediaPath } from '@/lib/article-media';
 import type { ComponentPropsWithoutRef } from 'react';
@@ -42,6 +43,7 @@ export default async function Page(props: {
 
   return (
     <div className="flex-1 w-full max-w-3xl mx-auto px-6 py-12">
+      {params.slug.length === 1 && params.slug[0] === 'contribute' && <ContributorRedirect />}
       <ArticleAbstractPreviews key={page.url} className="prose prose-slate dark:prose-invert max-w-none
         prose-headings:text-foreground prose-headings:font-semibold
         prose-p:text-foreground prose-p:leading-relaxed
