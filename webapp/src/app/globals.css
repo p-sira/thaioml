@@ -326,3 +326,52 @@ body {
   outline: 2px solid var(--md-accent-fg-color);
   outline-offset: 3px;
 }
+
+/* Native list disclosures replace the bullet marker while leaving parent links intact. */
+.prose li.article-disclosure {
+  position: relative;
+}
+.prose ul > li.article-disclosure::marker {
+  content: '';
+}
+.prose li.article-disclosure > details > summary {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -1.25em;
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.75em;
+  border-radius: 0.25rem;
+  cursor: pointer;
+  color: var(--md-default-fg-color--light);
+  list-style: none;
+}
+.prose li.article-disclosure > details > summary::-webkit-details-marker {
+  display: none;
+}
+.prose li.article-disclosure > details > summary::before {
+  content: '';
+  width: 0.45em;
+  height: 0.45em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.prose li.article-disclosure > details[open] > summary::before {
+  transform: rotate(45deg);
+}
+.prose li.article-disclosure > details > summary:hover,
+.prose li.article-disclosure > details > summary:focus-visible {
+  color: var(--md-accent-fg-color);
+}
+.prose li.article-disclosure > details > summary:focus-visible {
+  outline: 2px solid var(--md-accent-fg-color);
+}
+/* Keep the original numbering when an ordered item also has children. */
+.prose ol > li.article-disclosure {
+  padding-inline-start: 1.65em;
+}
+.prose ol > li.article-disclosure > details > summary {
+  inset-inline-start: 0;
+}

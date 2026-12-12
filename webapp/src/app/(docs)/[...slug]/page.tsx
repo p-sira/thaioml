@@ -4,6 +4,7 @@ import ArticleCredits from '@/components/ArticleCredits';
 import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
+import ArticleListItem from '@/components/ArticleListItem';
 import { articlePreviewAttributes } from '@/lib/article-preview';
 import { parseMediaPath, publicMediaPath } from '@/lib/article-media';
 import type { ComponentPropsWithoutRef } from 'react';
@@ -16,6 +17,7 @@ export default async function Page(props: {
   if (!page) notFound();
 
   const MDX = page.data.body;
+  const isArticle = params.slug[0] === 'articles';
   function ArticleLink(props: ComponentPropsWithoutRef<'a'>) {
     const attributes = articlePreviewAttributes(props.href, page!.url, path => {
       const target = source.getPageByUrl(path);
@@ -49,9 +51,9 @@ export default async function Page(props: {
         prose-pre:bg-foreground/5 prose-pre:border prose-pre:border-foreground/10
         prose-blockquote:border-foreground/30 prose-blockquote:text-foreground/70
         prose-strong:text-foreground prose-li:text-foreground">
-        <MDX components={{ a: ArticleLink, img: ArticleImage }} />
+        <MDX components={{ a: ArticleLink, img: ArticleImage, ...(isArticle ? { li: ArticleListItem } : {}) }} />
       </ArticleAbstractPreviews>
-      {params.slug[0] === 'articles' && <ArticleCredits metadata={page.data} publication={(publications as Record<string, ArticlePublication>)[page.path.replace(/^articles\//, '')]} />}
+      {isArticle && <ArticleCredits metadata={page.data} publication={(publications as Record<string, ArticlePublication>)[page.path.replace(/^articles\//, '')]} />}
     </div>
   );
 }

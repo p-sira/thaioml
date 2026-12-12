@@ -85,6 +85,7 @@ comments:
 
 - Diabetes mellitus (**DM**) causes **persistent hyperglycemia** through inadequate insulin secretion, impaired insulin action, or both. [@niddk-overview]
   - Review the existing [library article](/articles/diabetes-mellitus) alongside this draft example.
+    - In the published view, each parent bullet with children can be expanded or collapsed independently.
 
 ## Pathophysiology
 
