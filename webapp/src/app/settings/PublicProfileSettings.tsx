@@ -1,10 +1,69 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { FormField, fieldStyles } from '@/components/ui/FormField'
-import type { PublicProfile } from '@/lib/user-profile'
+import { PROFILE_AFFILIATION_MAX_LENGTH, PROFILE_LIST_LIMITS, type PublicProfile } from '@/lib/user-profile'
 import { savePublicProfile } from '../actions/profile'
+
+function ProfileListFields({ name, label, entryLabel, values, hint, type = 'text', maxLength, placeholder }: {
+  name: keyof typeof PROFILE_LIST_LIMITS
+  label: string
+  entryLabel: string
+  values: string[]
+  hint: string
+  type?: 'text' | 'url' | 'email'
+  maxLength: number
+  placeholder?: string
+}) {
+  const id = useId()
+  const [rows, setRows] = useState(() => (values.length ? values : ['']).map((value, key) => ({ key, value })))
+  const nextRow = useRef(rows.length)
+  const pendingFocus = useRef<number | null>(null)
+  const limit = PROFILE_LIST_LIMITS[name]
+
+  function addRow() {
+    const row = nextRow.current++
+    pendingFocus.current = row
+    setRows(previous => [...previous, { key: row, value: '' }])
+  }
+
+  return (
+    <fieldset aria-describedby={`${id}-hint`} className="space-y-2">
+      <legend className="text-sm font-medium text-foreground">{label}</legend>
+      <p id={`${id}-hint`} className="text-xs text-foreground-muted">{hint}</p>
+      {rows.map(({ key: row, value }, index) => (
+        <div key={row} className="flex items-center gap-2">
+          <label htmlFor={`${id}-${row}`} className="sr-only">{entryLabel} {index + 1}</label>
+          <input
+            id={`${id}-${row}`}
+            name={name}
+            type={type}
+            maxLength={maxLength}
+            defaultValue={value}
+            placeholder={placeholder}
+            className={`${fieldStyles} min-w-0`}
+            ref={input => {
+              if (input && pendingFocus.current === row) {
+                input.focus()
+                pendingFocus.current = null
+              }
+            }}
+          />
+          {rows.length > 1 && (
+            <Button variant="ghost" size="sm" aria-label={`Remove ${entryLabel.toLowerCase()} ${index + 1}`} onClick={() => setRows(previous => previous.filter(entry => entry.key !== row))}>
+              <X aria-hidden="true" size={16} />
+            </Button>
+          )}
+        </div>
+      ))}
+      <Button variant="secondary" size="sm" onClick={addRow} disabled={rows.length >= limit}>
+        <Plus aria-hidden="true" size={16} /> Add {entryLabel.toLowerCase()}
+      </Button>
+    </fieldset>
+  )
+}
 
 export default function PublicProfileSettings({ profile }: { profile: PublicProfile }) {
   const [saving, setSaving] = useState(false)
@@ -13,15 +72,15 @@ export default function PublicProfileSettings({ profile }: { profile: PublicProf
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const lines = (key: string) => String(form.get(key) ?? '').split('\n').map(line => line.trim()).filter(Boolean)
+    const entries = (key: string) => form.getAll(key).map(value => String(value).trim()).filter(Boolean)
     setSaving(true)
     setMessage(null)
     try {
       setMessage(await savePublicProfile({
         bio: String(form.get('bio') ?? ''),
-        affiliations: lines('affiliations'),
-        links: lines('links'),
-        contactEmail: String(form.get('contactEmail') ?? '').trim(),
+        affiliations: entries('affiliations'),
+        links: entries('links'),
+        contactEmails: entries('contactEmails'),
       }))
     } catch {
       setMessage({ error: 'Could not save your profile. Please try again.' })
@@ -40,15 +99,18 @@ export default function PublicProfileSettings({ profile }: { profile: PublicProf
         <FormField label="Bio" htmlFor="profile-bio" hint="Up to 600 characters.">
           <textarea id="profile-bio" name="bio" rows={5} maxLength={600} defaultValue={profile.bio} className={fieldStyles} />
         </FormField>
-        <FormField label="Affiliations" htmlFor="profile-affiliations" hint="One per line, up to four (100 characters each).">
-          <textarea id="profile-affiliations" name="affiliations" rows={4} defaultValue={profile.affiliations.join('\n')} className={fieldStyles} />
-        </FormField>
-        <FormField label="Links" htmlFor="profile-links" hint="One HTTP or HTTPS URL per line, up to four (240 characters each).">
-          <textarea id="profile-links" name="links" rows={4} defaultValue={profile.links.join('\n')} placeholder="https://" className={fieldStyles} />
-        </FormField>
-        <FormField label="Public contact email" htmlFor="profile-contact" hint="Only enter an address you want to publish.">
-          <input id="profile-contact" name="contactEmail" type="email" maxLength={254} defaultValue={profile.contactEmail} className={fieldStyles} />
-        </FormField>
+        <ProfileListFields
+          name="affiliations" label="Affiliations" entryLabel="Affiliation" values={profile.affiliations}
+          hint={`Up to ${PROFILE_LIST_LIMITS.affiliations} affiliations, ${PROFILE_AFFILIATION_MAX_LENGTH} characters each.`} maxLength={PROFILE_AFFILIATION_MAX_LENGTH}
+        />
+        <ProfileListFields
+          name="links" label="Links" entryLabel="Link" values={profile.links}
+          hint={`Up to ${PROFILE_LIST_LIMITS.links} HTTP or HTTPS links.`} type="url" maxLength={240} placeholder="https://"
+        />
+        <ProfileListFields
+          name="contactEmails" label="Public contact emails" entryLabel="Email" values={profile.contactEmails}
+          hint={`Up to ${PROFILE_LIST_LIMITS.contactEmails} email addresses you want to publish.`} type="email" maxLength={254}
+        />
         <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save public details'}</Button>
       </fieldset>
       {message && <p role={message.error ? 'alert' : 'status'} className="text-sm text-foreground">{message.error || 'Profile saved.'}</p>}

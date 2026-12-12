@@ -12,11 +12,14 @@ const website = text(240).refine(value => {
   }
 }, 'Links must be valid HTTP or HTTPS URLs without embedded credentials.')
 
+export const PROFILE_LIST_LIMITS = { affiliations: 4, links: 4, contactEmails: 2 } as const
+export const PROFILE_AFFILIATION_MAX_LENGTH = 250
+
 export const publicProfileSchema = z.strictObject({
   bio: text(600),
-  affiliations: entries(4, text(100).min(1)),
-  links: entries(4, website),
-  contactEmail: z.union([z.literal(''), z.email().max(254)]),
+  affiliations: entries(PROFILE_LIST_LIMITS.affiliations, text(PROFILE_AFFILIATION_MAX_LENGTH).min(1)),
+  links: entries(PROFILE_LIST_LIMITS.links, website),
+  contactEmails: entries(PROFILE_LIST_LIMITS.contactEmails, z.string().trim().pipe(z.email().max(254))),
 })
 
 export const credentialsSchema = z.strictObject({
@@ -30,8 +33,16 @@ export type PublicProfile = z.infer<typeof publicProfileSchema>
 export type ProfileCredentials = z.infer<typeof credentialsSchema>
 
 export function readPublicProfile(metadata: Record<string, unknown>): PublicProfile {
-  const parsed = publicProfileSchema.safeParse(metadata.thaiomlProfile)
-  return parsed.success ? parsed.data : { bio: '', affiliations: [], links: [], contactEmail: '' }
+  let profile = metadata.thaiomlProfile
+  if (profile && typeof profile === 'object' && 'contactEmail' in profile) {
+    const { contactEmail, ...fields } = profile
+    profile = {
+      contactEmails: contactEmail ? [contactEmail] : [],
+      ...fields,
+    }
+  }
+  const parsed = publicProfileSchema.safeParse(profile)
+  return parsed.success ? parsed.data : { bio: '', affiliations: [], links: [], contactEmails: [] }
 }
 
 export function readProfileCredentials(metadata: Record<string, unknown>): ProfileCredentials {

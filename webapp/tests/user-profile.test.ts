@@ -6,7 +6,7 @@ jest.mock('@clerk/nextjs/server', () => ({ auth: jest.fn(), clerkClient: jest.fn
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 jest.mock('@/lib/auth', () => ({ getUserRoles: (user: { publicMetadata: { roles: string[] } }) => user.publicMetadata.roles }))
 
-const profile = { bio: 'Researcher', affiliations: ['University'], links: ['https://example.org'], contactEmail: '' }
+const profile = { bio: 'Researcher', affiliations: ['University'], links: ['https://example.org'], contactEmails: [] }
 const credentials = { verifiedMD: true, specialties: ['Cardiology', 'Internal medicine'] }
 const updateUserMetadata = jest.fn().mockResolvedValue({ id: 'user_target', username: 'target' })
 
@@ -19,7 +19,7 @@ beforeEach(() => {
 
 test('public profile update is restricted to the session owner and profile metadata', async () => {
   expect(await savePublicProfile(profile)).toEqual({ error: null })
-  expect(updateUserMetadata).toHaveBeenCalledWith('user_owner', { privateMetadata: { thaiomlProfile: profile } })
+  expect(updateUserMetadata).toHaveBeenCalledWith('user_owner', { privateMetadata: { thaiomlProfile: { ...profile, contactEmail: null } } })
   updateUserMetadata.mockClear()
   for (const invalid of [{ ...profile, verifiedMD: true }, { ...profile, roles: ['admin'] }, { ...profile, userId: 'user_target' }, { ...profile, links: ['javascript:alert(1)'] }, { ...profile, links: ['https://user:password@example.org'] }]) {
     expect((await savePublicProfile(invalid)).error).toBeTruthy()
@@ -52,10 +52,34 @@ test('medical credential assignment requires division editor or higher, a differ
 })
 
 test('only validated metadata is rendered and optional fields default to empty', () => {
-  expect(readPublicProfile({ email: 'private@example.org' }).contactEmail).toBe('')
+  expect(readPublicProfile({ email: 'private@example.org' }).contactEmails).toEqual([])
   expect(readPublicProfile({ thaiomlProfile: profile })).toEqual(profile)
   expect(readPublicProfile({ thaiomlProfile: { ...profile, links: ['data:text/html,x'] } }).links).toEqual([])
   expect(readProfileCredentials({ thaiomlProfile: { verifiedMD: true } }).verifiedMD).toBe(false)
   expect(readProfileCredentials({ thaiomlCredentials: credentials })).toEqual(credentials)
   expect(readProfileCredentials({ thaiomlCredentials: { verifiedMD: false, specialties: ['Cardiology'] } }).specialties).toEqual([])
+})
+
+test('reads an existing contact email and gives the saved email list precedence', () => {
+  const legacy = { bio: profile.bio, affiliations: profile.affiliations, links: profile.links, contactEmail: 'public@example.org' }
+  expect(readPublicProfile({ thaiomlProfile: legacy })).toEqual({ ...profile, contactEmails: ['public@example.org'] })
+  expect(readPublicProfile({ thaiomlProfile: { ...legacy, contactEmails: [] } })).toEqual(profile)
+})
+
+test('enforces profile list limits and validates each public email on the server', async () => {
+  const contactEmails = ['first@example.org', 'second@example.org']
+  expect(await savePublicProfile({ ...profile, contactEmails })).toEqual({ error: null })
+  expect(updateUserMetadata).toHaveBeenLastCalledWith('user_owner', {
+    privateMetadata: { thaiomlProfile: { ...profile, contactEmails, contactEmail: null } },
+  })
+  updateUserMetadata.mockClear()
+  for (const changes of [
+    { contactEmails: [...contactEmails, 'third@example.org'] },
+    { contactEmails: ['invalid email'] },
+    { affiliations: ['A', 'B', 'C', 'D', 'E'] },
+    { links: Array.from({ length: 5 }, (_, index) => `https://example.org/${index}`) },
+  ]) {
+    expect((await savePublicProfile({ ...profile, ...changes })).error).toBeTruthy()
+  }
+  expect(updateUserMetadata).not.toHaveBeenCalled()
 })

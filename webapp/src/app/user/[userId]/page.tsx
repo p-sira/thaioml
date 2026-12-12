@@ -28,7 +28,7 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
   const viewer = await currentUser();
   const isOwner = viewer?.id === user.id;
   const canManageCredentials = viewer && !isOwner && canManageEditorialUsers(getUserRoles(viewer));
-  const hasDetails = profile.bio || profile.affiliations.length > 0 || profile.links.length > 0 || profile.contactEmail;
+  const hasDetails = profile.bio || profile.affiliations.length > 0 || profile.links.length > 0 || profile.contactEmails.length > 0;
   
   const total = (contributionCounts as Record<string, number>)[user.id] ?? 0;
   
@@ -100,13 +100,19 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
                     </ul>
                   </div>
                 )}
-                {profile.contactEmail && (
+                {profile.contactEmails.length > 0 && (
                   <div>
                     <h2 className="font-semibold text-foreground-strong mb-1.5">Contact</h2>
-                    <a href={`mailto:${encodeURIComponent(profile.contactEmail).replace('%40', '@')}`} className="flex items-start gap-2 text-accent hover:underline underline-offset-4">
-                      <Mail size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
-                      <span className="min-w-0 wrap-anywhere">{profile.contactEmail}</span>
-                    </a>
+                    <ul className="space-y-2">
+                      {profile.contactEmails.map(email => (
+                        <li key={email}>
+                          <a href={`mailto:${encodeURIComponent(email).replace('%40', '@')}`} className="flex items-start gap-2 text-accent hover:underline underline-offset-4">
+                            <Mail size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+                            <span className="min-w-0 wrap-anywhere">{email}</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </div>

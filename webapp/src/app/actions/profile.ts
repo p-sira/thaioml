@@ -19,7 +19,7 @@ export async function savePublicProfile(input: unknown) {
 
   const client = await clerkClient()
   const user = await client.users.updateUserMetadata(userId, {
-    privateMetadata: { thaiomlProfile: parsed.data },
+    privateMetadata: { thaiomlProfile: { ...parsed.data, contactEmail: null } },
   })
   refreshProfile(user)
   revalidatePath('/settings')

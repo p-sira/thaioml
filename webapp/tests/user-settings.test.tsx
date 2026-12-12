@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom'
 import type { ReactNode } from 'react'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { savePublicProfile } from '@/app/actions/profile'
 import UserSettingsClient from '@/app/settings/UserSettingsClient'
 
 jest.mock('@clerk/nextjs', () => ({
@@ -40,7 +41,7 @@ jest.mock('@/app/actions/profile', () => ({ savePublicProfile: jest.fn() }))
 jest.mock('@/app/settings/ThemeSettings', () => function DisplaySettings() { return <h2>Display settings</h2> })
 jest.mock('@/app/settings/PrivacySettings', () => function PrivacySettings() { return <h2>Privacy settings</h2> })
 
-const profile = { bio: 'Medical educator', contactEmail: '', links: [], affiliations: [] }
+const profile = { bio: 'Medical educator', contactEmails: [], links: [], affiliations: [] }
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/settings')
@@ -78,4 +79,36 @@ it('opens existing settings deep links and still accepts the previous public pro
 
   navigate('#/public-profile')
   expect(screen.getByLabelText('Bio')).toHaveValue('Medical educator')
+})
+
+it('adds and removes individual entries, enforces the limits, and omits empty fields on save', async () => {
+  jest.mocked(savePublicProfile).mockResolvedValueOnce({ error: null })
+  render(<UserSettingsClient currentTheme="leuko" profile={profile} />)
+
+  for (const [label, limit] of [['Affiliation', 4], ['Link', 4], ['Email', 2]] as const) {
+    const add = screen.getByRole('button', { name: `Add ${label.toLowerCase()}` })
+    expect(screen.queryByRole('textbox', { name: `${label} 2` })).not.toBeInTheDocument()
+    for (let index = 2; index <= limit; index++) {
+      fireEvent.click(add)
+      expect(screen.getByRole('textbox', { name: `${label} ${index}` })).toHaveFocus()
+    }
+    expect(add).toBeDisabled()
+  }
+
+  fireEvent.change(screen.getByRole('textbox', { name: 'Affiliation 2' }), { target: { value: ' University ' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Remove affiliation 1' }))
+  expect(screen.getByRole('textbox', { name: 'Affiliation 1' })).toHaveValue(' University ')
+  expect(screen.getByRole('button', { name: 'Add affiliation' })).toBeEnabled()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Link 1' }), { target: { value: 'https://example.org' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Email 1' }), { target: { value: 'first@example.org' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Email 2' }), { target: { value: 'second@example.org' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save public details' }))
+
+  await waitFor(() => expect(savePublicProfile).toHaveBeenCalledWith({
+    bio: profile.bio,
+    affiliations: ['University'],
+    links: ['https://example.org'],
+    contactEmails: ['first@example.org', 'second@example.org'],
+  }))
+  expect(await screen.findByText('Profile saved.')).toBeVisible()
 })
