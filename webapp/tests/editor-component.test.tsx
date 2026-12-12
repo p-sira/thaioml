@@ -245,6 +245,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     expect(screen.getByDisplayValue('Draft')).toBeDisabled();
     expect(screen.getByLabelText('Review type')).toHaveValue('student');
+    expect(screen.getByRole('option', { name: 'Approved' })).toBeDisabled();
     expect(screen.queryByRole('option', { name: '@professor' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: /I confirm that I have reviewed/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Record review' }));
@@ -252,6 +253,17 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
       'webapp/content/docs/editorial/test.md', source, expect.any(String), 'draft-sha',
       { kind: 'student', reviewer: 'kk', confirmed: true },
     ));
+  });
+
+  it('lets an editor approve a saved article and then select Published without a reviewer', async () => {
+    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: sira\nauthors: [sira]\n---\n\nClinical content.\n';
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    expect(screen.getByRole('option', { name: 'Approved' })).toBeEnabled();
+    expect(screen.getByRole('option', { name: 'Published' })).toBeDisabled();
+    fireEvent.change(screen.getByDisplayValue('In Review'), { target: { value: 'approved' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Published' })).toBeEnabled());
   });
 
   it('requires a saved revision before recording reviews', () => {

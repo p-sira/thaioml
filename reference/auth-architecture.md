@@ -16,7 +16,7 @@ Clerk is ThaiOML's authority for identity, sessions, and roles. The Next.js appl
 - Review confirmation requires the corresponding Clerk role, the matching article assignment, independence from the credited authors, and the current saved content revision. A user can hold more than one role, but authors cannot independently review their article.
 - An editor or administrator may record an explicit proxy confirmation received from a role-qualified assigned reviewer. Resolve that reviewer's identity and roles through Clerk on the server; the authenticated recorder and actual reviewer are distinct fields in the resulting record.
 - The server computes the review revision fingerprint and records confirmations; current review credits and the medical review date are derived from valid records. Neither client-supplied roles, reviewer names, review history, review dates, nor status labels constitute authorization.
-- A current qualified review is required for publication. Student review is optional. See the [content format specification](content-format-specification.md) for metadata and revision rules.
+- Either a valid student or qualified review advances the current revision to approved. Editors and administrators may approve an unchanged saved revision in review without a reviewer and publish an unchanged saved approved revision. These editorial decisions do not create review credit or a medical review date. See the [content format specification](content-format-specification.md) for metadata and revision rules.
 
 ## JWT forwarding
 

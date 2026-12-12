@@ -203,7 +203,7 @@ export async function prepareEditorialDocument({
     if (!records.some(record => record.kind === request.kind && record.reviewer === reviewer && record.revision === current)) {
       records.push({ reviewer, kind: request.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.username });
     }
-    if (request.kind === 'professional') status = 'approved';
+    status = 'approved';
   }
 
   // A changed approved article returns to drafting; an old approval is never
@@ -212,14 +212,15 @@ export async function prepareEditorialDocument({
     && !authors.includes(record.reviewer) && data.active_author !== record.reviewer);
   const formal = currentReviews.filter(record => record.kind === 'professional');
   if (publishing) {
-    if (!editor || oldStatus !== 'approved' || changed || status !== 'published' || !formal.length) {
-      throw new Error('Publish only a saved, independently reviewed and approved revision.');
+    if (!editor || oldStatus !== 'approved' || changed || status !== 'published') {
+      throw new Error('Publish only a saved approved revision.');
     }
   } else {
     if (status === 'published') throw new Error('Use the publication workflow to publish.');
-    if (status === 'approved' && !formal.length) {
-      if (oldStatus === 'approved') status = 'drafting';
-      else throw new Error('A current independent professional review is required for approval.');
+    if (status === 'approved' && oldStatus !== 'approved' && !request) {
+      if (!editor || !old || oldStatus !== 'in_review' || changed) {
+        throw new Error('An editor must approve the saved revision in review.');
+      }
     }
     if (changed && oldStatus === 'approved' && !request) status = 'drafting';
   }

@@ -339,12 +339,28 @@ describe('Editorial server actions', () => {
     expect(updateRef.mock.calls.filter(([params]) => params.repo === 'private-drafts')).toHaveLength(1);
   });
 
-  it('rejects publishing without a saved qualified review before writing to a branch', async () => {
+  it('rejects publishing without a saved approval before writing to a branch', async () => {
     signIn('sira', ['editor', 'author']);
     await expect(moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha')).rejects.toThrow('approved revision');
     expect(createRef).not.toHaveBeenCalled();
     expect(updateRef).not.toHaveBeenCalled();
     expect(updateRef.mock.calls.some(([params]) => params.repo === 'private-drafts')).toBe(false);
+  });
+
+  it('creates a publication PR for an editorially approved article without reviewer credit', async () => {
+    signIn('sira', ['editor', 'author']);
+    const approved = await saveMarkdownFile(draftPath, proposedStatus(draft, 'approved'), 'Approve', 'saved-sha');
+    expect(matter(approved.content).data).toMatchObject({ review_status: 'approved', reviewers: [], student_reviewers: [], review_history: [] });
+    getContent.mockImplementation(async ({ path }) => {
+      if (path.endsWith('.md')) return stored(approved.content, 'next-sha');
+      throw { status: 404 };
+    });
+    list.mockResolvedValue({ data: [] });
+    create.mockResolvedValue({ data: { number: 12 } });
+    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha');
+    expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: [], student_reviewers: [], review_history: [] });
+    expect(matter(published.content).data.last_medical_review).toBeUndefined();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ repo: 'thaioml', base: 'main' }));
   });
 
   it('loads a published article into a new editorial revision without permitting a review before staging', async () => {

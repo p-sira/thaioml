@@ -1650,8 +1650,8 @@ export default function Editor({
                   <option value="accepted" disabled={!isEditor}>Accepted</option>
                   <option value="drafting" disabled={!isEditor && !['accepted', 'drafting', 'in_review'].includes(savedDocument.data.review_status)}>Drafting</option>
                   <option value="in_review" disabled={!usernames(frontmatter.authors).includes(usernames(frontmatter.active_author)[0]) || (!isEditor && !['drafting', 'in_review'].includes(savedDocument.data.review_status))}>In Review</option>
-                  <option value="approved" disabled={savedDocument.data.review_status !== 'approved'}>Approved</option>
-                  <option value="published" disabled={!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || !usernames(savedDocument.data.reviewers).length || hasUnsavedChanges && frontmatter.review_status !== 'published'}>Published</option>
+                  <option value="approved" disabled={savedDocument.data.review_status !== 'approved' && (!isEditor || !isStaged || !savedSha || savedDocument.data.review_status !== 'in_review' || hasUnsavedChanges && frontmatter.review_status !== 'approved')}>Approved</option>
+                  <option value="published" disabled={!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || hasUnsavedChanges && frontmatter.review_status !== 'published'}>Published</option>
                 </select>
               </div>
 
