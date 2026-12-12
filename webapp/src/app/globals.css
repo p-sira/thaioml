@@ -268,3 +268,31 @@ body {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
   pointer-events: none;
 }
+
+/* Contextual abstracts for published article links. */
+.tippy-box[data-theme~="article-abstract"] {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  border: 1px solid var(--color-border);
+  border-radius: 0.625rem;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.14);
+  overflow-wrap: anywhere;
+}
+.tippy-box[data-theme~="article-abstract"] > .tippy-arrow {
+  color: var(--color-background);
+}
+.tippy-box[data-theme~="article-abstract"] > .tippy-content {
+  padding: 0.75rem 0.875rem;
+}
+.article-preview-title {
+  display: block;
+  color: var(--color-foreground-strong);
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+.article-preview-abstract {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}

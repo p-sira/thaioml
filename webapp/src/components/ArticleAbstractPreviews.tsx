@@ -1,0 +1,62 @@
+'use client';
+
+import { useEffect, useRef, type ReactNode } from 'react';
+import { delegate, type Instance } from 'tippy.js';
+import 'tippy.js/dist/tippy.css';
+
+/**
+ * One delegated listener for the entire article. Only anchors annotated by
+ * the server can display a preview. The abstract is text, never injected HTML.
+ */
+export default function ArticleAbstractPreviews({ children, className }: {
+  children: ReactNode;
+  className?: string;
+}) {
+  const container = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!container.current) return;
+    let active: Instance | undefined;
+    const previews = delegate(container.current, {
+      target: 'a[data-article-abstract]',
+      theme: 'article-abstract',
+      trigger: 'mouseenter focus',
+      touch: false,
+      delay: [300, 100],
+      duration: [0, 0],
+      interactive: true,
+      interactiveBorder: 8,
+      appendTo: () => document.body,
+      placement: 'top',
+      maxWidth: 360,
+      aria: { content: 'describedby', expanded: false },
+      ignoreAttributes: true,
+      content(reference) {
+        const content = document.createElement('div');
+        const title = document.createElement('strong');
+        title.className = 'article-preview-title';
+        title.textContent = reference.getAttribute('data-article-title') ?? '';
+        const abstract = document.createElement('p');
+        abstract.className = 'article-preview-abstract';
+        abstract.textContent = reference.getAttribute('data-article-abstract') ?? '';
+        content.append(title, abstract);
+        return content;
+      },
+      onShow(instance) {
+        if (active !== instance) active?.hide();
+        active = instance;
+      },
+      onHidden(instance) {
+        if (active === instance) active = undefined;
+      },
+    });
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') active?.hide();
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => {
+      document.removeEventListener('keydown', dismiss);
+      previews.destroy();
+    };
+  }, []);
+  return <article ref={container} className={className}>{children}</article>;
+}

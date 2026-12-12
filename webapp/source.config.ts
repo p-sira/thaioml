@@ -22,6 +22,7 @@ export const { docs, meta } = defineDocs({
       id: z.union([z.string(), z.number()]).optional(),
       snomed_id: z.string().optional(),
       type: z.string().optional(),
+      abstract: z.string().optional(),
       references: z.unknown().optional(),
       snomed_links: z.unknown().optional(),
       authors: z.array(z.string()).optional(),

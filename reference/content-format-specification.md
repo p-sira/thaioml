@@ -24,7 +24,7 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `snomed_fsn`, `type` | Optional strings: SNOMED fully specified name and category (`disorder`, `drug`, `substance`, `procedure`, `anatomy`). |
 | `parents`, `synonyms`, `specialty`, `tags` | Optional string arrays. Terminology IDs remain strings. |
 | `editorial_division`, `editorial_section` | Optional string arrays for overlapping Studio virtual folders. Legacy scalar labels are accepted. |
-| `abstract` | String: concise pitch or summary. |
+| `abstract` | String: concise, reader-facing article summary (also used for editorial pitches and published article-link previews). |
 | `active_author`, `assigned_editor` | Username strings identifying current workflow assignments. |
 | `authors`, `editors` | Cumulative arrays of credited human usernames, independent of current assignments. |
 | `assigned_student_reviewers`, `assigned_reviewers` | Username arrays for current student and qualified reviewer assignments, respectively. |
@@ -96,6 +96,8 @@ Studio's `/term` command and link dialog insert `snomed:` links and support link
 At build time, both `snomed_id` and legacy `id` identify article destinations. Explicit `snomed:ID` links (including legacy `snomed://ID` and reference-style links) and mapped phrases become relative article links, or `/stub/{id}` when no article exists. Automatic phrase matching is case-sensitive and excludes existing links, headings, code, and generated citations/references; self-concept mappings are omitted. Duplicate article concept IDs and invalid mappings fail the build.
 
 A build-generated terminology index supplies stub content from Git metadata with the saved concept label, an article-pending notice, and referring library pages. Editorial drafts are excluded. Stubs are excluded from search-engine indexing; unknown IDs return 404. Publishing an article updates destinations on the next build, and previously shared stub URLs redirect to the article. No model, backend or database call is needed during publishing or reading.
+
+Published article links in rendered library documents display the target article's saved abstract and title on hover or keyboard focus. Only existing destinations under `/articles/` with a nonempty abstract are eligible; self-links, citation anchors, external links and terminology stubs keep their normal behavior. Abstracts are displayed as plain text, with no network request or generated summary at hover time.
 
 ### Current rendering boundaries
 
