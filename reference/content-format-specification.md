@@ -23,6 +23,7 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `snomed_id`, legacy `id` | Verified concept ID stored as a string. New Studio drafts use `snomed_id`; do not normalize unrelated legacy files. |
 | `snomed_fsn`, `type` | Optional strings: SNOMED fully specified name and category (`disorder`, `drug`, `substance`, `procedure`, `anatomy`). |
 | `parents`, `synonyms`, `specialty`, `tags` | Optional string arrays. Terminology IDs remain strings. |
+| `editorial_division`, `editorial_section` | Optional string arrays for overlapping Studio virtual folders. Legacy scalar labels are accepted. |
 | `abstract` | String: concise pitch or summary. |
 | `active_author`, `assigned_editor` | Username strings identifying current workflow assignments. |
 | `authors`, `editors` | Cumulative arrays of credited human usernames, independent of current assignments. |
@@ -35,6 +36,12 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `comments` | Optional array of [CommentThread](../webapp/src/types/editorial.ts) records; see comment anchors below. |
 
 Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id`, `snomed_id`, `references` and `snomed_links` for build plugins, and `type`, the four completed credit arrays and `last_medical_review` for public display. Article and contributor profile credits use the compiled library metadata. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
+
+### Studio virtual folders
+
+Article storage and slugs remain flat. Studio builds overlapping folders from specialties, explicit editorial divisions and sections, selected concept parents and tags, and classification links in recognized educational hubs. For example, an article may appear in both Microbiology / Bacteria and Infectious Diseases / Microbiology / Bacteria. Folder counts deduplicate articles within each folder; All articles includes every accessible draft. Search, workflow status and assignment tabs filter the selected folder. Uncategorized contains drafts without a folder.
+
+Active authors and editors can edit the explicit fields in Studio's metadata panel. Known sections use canonical paths; a custom section may specify a slash-separated path such as `Endocrinology / Diabetes`, or a single section under the sole explicit division. Folder membership does not grant access, change assignments, duplicate articles, or move files. Hub-derived membership is restricted to accessible hubs, so explicit metadata can supply stable membership for assigned-only users. Editorial division and section changes alone do not invalidate medical review.
 
 ### Credit and review history
 
@@ -52,7 +59,7 @@ Each completed review record contains:
 | `reviewed_at` | Server-recorded ISO timestamp of the confirmation. |
 | `recorded_by` | Authenticated username of the reviewer or the editor/administrator recording a proxy confirmation. |
 
-The server computes the revision fingerprint conservatively from the body, author list, and content metadata, including references and terminology links. Assignment changes, editor credit, and comments alone do not invalidate reviews; safe normalization of comment wrappers avoids treating annotation-only edits as substantive changes. Changes to the fingerprint invalidate current review credit and require renewed review before approval or publication. Earlier records remain in `review_history`. The server derives current review arrays and the medical review date from the valid confirmations; these fields cannot be supplied as proof of review by a client. Legacy assignments, status labels, or dates cannot establish review history or independently authorize a new publication.
+The server computes the revision fingerprint conservatively from the body, author list, and content metadata, including references and terminology links. Assignment changes, editor credit, virtual folder division/section changes, and comments alone do not invalidate reviews; safe normalization of comment wrappers avoids treating annotation-only edits as substantive changes. Changes to the fingerprint invalidate current review credit and require renewed review before approval or publication. Earlier records remain in `review_history`. The server derives current review arrays and the medical review date from the valid confirmations; these fields cannot be supplied as proof of review by a client. Legacy assignments, status labels, or dates cannot establish review history or independently authorize a new publication.
 
 For example, if one student writes an article and another independently reviews it, the first is an author and the second can receive student review credit for that revision. If the second student later substantially expands the article, both are credited as authors; the original student review remains historical. The revised article needs an independent qualified review. Once a professor completes that review, the current credit lists both authors and the professor as reviewer, with no current student review unless another eligible student reviews the revised article.
 

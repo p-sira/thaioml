@@ -82,6 +82,18 @@ describe('Editorial credits and review custody', () => {
     expect(matter(reassigned).data).toMatchObject({ reviewers: ['prof'], editors: ['kk', 'sira'], review_status: 'approved' });
   });
 
+  it('allows editorial folder placement without invalidating independent medical review', async () => {
+    const reviewed = await save(initial, initial, professor, professorRequest);
+    const reorganized = edit(reviewed, { editorial_division: 'Medical Microbiology, Microbiology', editorial_section: ['Bacteria'] });
+    await expect(save(reviewed, reorganized, professor)).rejects.toThrow('active author or an editor');
+    const saved = await save(reviewed, reorganized);
+    expect(matter(saved).data).toMatchObject({
+      editorial_division: ['Microbiology'], editorial_section: ['Bacteria'], review_status: 'approved', reviewers: ['prof'],
+    });
+    expect(matter(saved).data.review_history).toEqual(matter(reviewed).data.review_history);
+    await expect(save(reviewed, edit(reviewed, { editorial_section: { invalid: true } }))).rejects.toThrow('text labels');
+  });
+
   it('rejects new review assignments for authors or users lacking the relevant role', async () => {
     await expect(save(initial, edit(initial, { assigned_reviewers: ['kk'] }))).rejects.toThrow('required review role');
     await expect(save(initial, edit(initial, { assigned_student_reviewers: ['sira'] }))).rejects.toThrow('Authors cannot be assigned');

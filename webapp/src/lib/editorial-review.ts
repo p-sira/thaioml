@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import matter from 'gray-matter';
 import MarkdownIt from 'markdown-it';
+import { editorialFolderValues } from './editorial-folders';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
@@ -24,7 +25,8 @@ const statuses = ['pitch', 'accepted', 'drafting', 'in_review', 'approved', 'pub
 const assignmentKeys = ['active_author', 'assigned_editor', 'assigned_student_reviewers', 'assigned_reviewers'];
 const creditKeys = ['authors', 'editors'];
 const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review'];
-const nonContentKeys = new Set([...assignmentKeys, ...creditKeys, ...derivedKeys, 'review_status', 'comments']);
+const folderKeys = ['editorial_division', 'editorial_section'];
+const nonContentKeys = new Set([...assignmentKeys, ...creditKeys, ...derivedKeys, ...folderKeys, 'review_status', 'comments']);
 
 export const isEditorialRole = (role: string) =>
   ['admin', 'editor', 'author', 'student_reviewer', 'reviewer'].includes(role);
@@ -152,6 +154,20 @@ export async function prepareEditorialDocument({
       throw new Error('Only editors may change article assignments.');
     }
     data[key] = next;
+  }
+  // Folder placement is editorial organization, not a medical review of the
+  // article. Only responsible authors and editors can change it.
+  for (const key of folderKeys) {
+    if (same(data[key], before[key])) continue;
+    if (!editor && !(author && data.active_author === actor.username)) {
+      throw new Error('Only the active author or an editor may change virtual folders.');
+    }
+    const value = data[key];
+    if (value != null && typeof value !== 'string'
+      && (!Array.isArray(value) || value.some(item => typeof item !== 'string'))) {
+      throw new Error('Virtual folders must contain text labels.');
+    }
+    data[key] = editorialFolderValues(value);
   }
   for (const key of creditKeys) {
     const prior = names(before[key]);

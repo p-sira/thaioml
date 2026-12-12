@@ -5,6 +5,7 @@ import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import matter from 'gray-matter';
 import { validateCitationDocument } from '@/lib/citations';
 import type { EditorialArticle, ArticleData } from '@/lib/editorial';
+import { applyEditorialCollections, editorialCollectionMembership, type EditorialCollectionMembership } from '@/lib/editorial-collections';
 import {
   assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished, isEditorialRole,
   prepareEditorialDocument, rolesFromMetadata, type ReviewRequest,
@@ -167,7 +168,8 @@ const editorialDirectory = 'webapp/content/docs/editorial';
 const dashboardFields = [
   'title', 'review_status', 'abstract', 'active_author', 'assigned_editor',
   'assigned_student_reviewers', 'assigned_reviewers', 'authors', 'editors',
-  'student_reviewers', 'reviewers',
+  'student_reviewers', 'reviewers', 'snomed_id', 'id', 'type', 'specialty', 'tags',
+  'parents', 'editorial_division', 'editorial_section',
 ] as const satisfies readonly (keyof ArticleData)[];
 
 export async function listEditorialArticles(): Promise<EditorialArticle[]> {
@@ -202,6 +204,7 @@ export async function listEditorialArticles(): Promise<EditorialArticle[]> {
       ? [{ path: `${editorialDirectory}/${entry.path}`, sha: entry.sha }] : []);
   const batches = Array.from({ length: Math.ceil(files.length / 50) }, (_, i) => files.slice(i * 50, (i + 1) * 50));
   const articles: EditorialArticle[] = [];
+  const collections: EditorialCollectionMembership[] = [];
   type BlobResult = { text: string | null; isTruncated: boolean };
   for (let i = 0; i < batches.length; i += 4) {
     const results = await Promise.all(batches.slice(i, i + 4).map(async batch => {
@@ -218,13 +221,16 @@ export async function listEditorialArticles(): Promise<EditorialArticle[]> {
           throw new Error(`GitHub returned incomplete article content: ${file.path}`);
         }
         if (!canAccessEditorialDocument(blob.text, actor)) return [];
-        const { data } = matter(blob.text);
-        return [{ path: file.path, data: Object.fromEntries(dashboardFields.map(key => [key, data[key]])) as ArticleData }];
+        const { data, content } = matter(blob.text);
+        const article = { path: file.path, data: Object.fromEntries(dashboardFields.map(key => [key, data[key]])) as ArticleData };
+        const collection = editorialCollectionMembership(article, content);
+        if (collection) collections.push(collection);
+        return [article];
       });
     }));
     articles.push(...results.flat());
   }
-  return articles.sort((a, b) => (a.data.title || a.path).localeCompare(b.data.title || b.path));
+  return applyEditorialCollections(articles, collections).sort((a, b) => (a.data.title || a.path).localeCompare(b.data.title || b.path));
 }
 
 export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null) {

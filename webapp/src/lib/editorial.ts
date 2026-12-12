@@ -9,6 +9,14 @@ export const ARTICLE_STATUSES = [
 
 export interface ArticleData {
   title?: string
+  snomed_id?: string
+  id?: string | number
+  type?: string
+  specialty?: string[]
+  tags?: string[]
+  parents?: string[]
+  editorial_division?: string | string[]
+  editorial_section?: string | string[]
   review_status?: string
   abstract?: string
   assigned_editor?: string
@@ -43,6 +51,8 @@ export function usernames(value: unknown): string[] {
 export interface EditorialArticle {
   path: string
   data: ArticleData
+  /** Derived from explicitly linked topics in recognized educational hubs. */
+  collectionPaths?: string[][]
 }
 
 export function isArticleAssignedTo(article: EditorialArticle, username: string, roles = { isAuthor: true, isEditor: true, isReviewer: true, isStudentReviewer: true }) {

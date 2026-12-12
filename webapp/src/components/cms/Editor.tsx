@@ -6,6 +6,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
 import { markdownTableExtensions, validateMarkdownTableRoundTrip } from './extensions/MarkdownTable';
 import TableToolbar from './TableToolbar';
+import { EDITORIAL_DIVISIONS, EDITORIAL_SECTIONS, editorialFolderValues } from '@/lib/editorial-folders';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import matter from 'gray-matter';
@@ -561,6 +562,11 @@ export default function Editor({
         ...frontmatter,
         comments,
       };
+      for (const field of ['specialty', 'editorial_division', 'editorial_section']) {
+        if (typeof dataToSave[field] === 'string' && dataToSave[field] !== savedDocument.data[field]) {
+          dataToSave[field] = editorialFolderValues(dataToSave[field]);
+        }
+      }
 
       // The server records reviews against the already persisted document, not
       // a reserialization of it or a new version bundled with a review.
@@ -1379,6 +1385,40 @@ export default function Editor({
                   placeholder="Short list of key clinical points..."
                   rows={3}
                 />
+              </div>
+
+              <div className="space-y-3 border-t border-border pt-3">
+                <h3 className="text-xs font-semibold text-foreground">Virtual folders</h3>
+                {([
+                  ['specialty', 'Specialties', []],
+                  ['editorial_division', 'Editorial divisions', EDITORIAL_DIVISIONS],
+                  ['editorial_section', 'Editorial sections', EDITORIAL_SECTIONS],
+                ] as const).map(([field, label, suggestions]) => (
+                  <div key={field}>
+                    <label htmlFor={`folder-${field}`} className="block text-xs font-semibold text-foreground mb-1">{label}</label>
+                    <input
+                      id={`folder-${field}`}
+                      type="text"
+                      value={typeof frontmatter[field] === 'string' ? frontmatter[field] : editorialFolderValues(frontmatter[field]).join(', ')}
+                      onChange={e => handleFrontmatterChange(field, e.target.value)}
+                      disabled={!canEditContent}
+                      className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent sm:text-xs"
+                      placeholder={field === 'editorial_section' ? 'Bacteria, Teaching / Revision' : field === 'editorial_division' ? 'Microbiology, Infectious Diseases' : 'Pediatrics, Endocrinology'}
+                    />
+                    {suggestions.length > 0 && <div className="flex flex-wrap gap-1 mt-1">
+                      {suggestions.map(suggestion => {
+                        const values = editorialFolderValues(frontmatter[field]);
+                        const selected = values.some(value => value.toLowerCase() === suggestion.toLowerCase());
+                        return <button type="button" key={suggestion} aria-pressed={selected} disabled={!canEditContent}
+                          className={`rounded border border-border px-2 py-0.5 text-[11px] ${selected ? 'bg-surface text-accent font-medium' : 'text-foreground-muted'}`}
+                          onClick={() => handleFrontmatterChange(field, (selected ? values.filter(value => value.toLowerCase() !== suggestion.toLowerCase()) : [...values, suggestion]).join(', '))}>
+                          {suggestion}
+                        </button>;
+                      })}
+                    </div>}
+                  </div>
+                ))}
+                <p className="text-[11px] text-foreground-muted">Separate multiple values with commas. Custom sections can use Division / Section paths. Folder membership does not move files or change assignments.</p>
               </div>
 
               <div className="mb-3">

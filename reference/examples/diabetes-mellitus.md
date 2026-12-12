@@ -7,6 +7,8 @@ parents: []
 synonyms: [DM, โรคเบาหวาน]
 specialty: [Endocrinology]
 tags: [example, diagnosis, glycemic-control]
+editorial_division: [Endocrinology]
+editorial_section: [Endocrinology / Diabetes]
 review_status: drafting
 abstract: "Internal format example: diagnosis, insulin physiology and complication prevention. Editorial identities are fictional; clinical review is pending."
 active_author: example-author

@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Edit2, LayoutDashboard, Search, Filter } from 'lucide-react';
+import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen } from 'lucide-react';
 import { ARTICLE_STATUSES, isArticleAssignedTo, usernames, type EditorialArticle } from '@/lib/editorial';
 import { fieldStyles } from '@/components/ui/FormField';
 import { classNames } from '@/lib/classNames';
+import { ALL_ARTICLES, buildEditorialFolders, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
 
 interface DashboardClientProps {
   articles: EditorialArticle[];
@@ -74,31 +75,53 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
   );
 }
 
+function FolderNavigation({ folder, selected, onSelect, depth = 0 }: {
+  folder: EditorialFolder; selected: string; onSelect: (id: string) => void; depth?: number;
+}) {
+  const active = selected === folder.id;
+  const open = folder.id === ALL_ARTICLES || active || selected.startsWith(folder.id + '/');
+  const FolderIcon = open ? FolderOpen : Folder;
+  return (
+    <li>
+      <button type="button" aria-current={active ? 'true' : undefined}
+        className={classNames('flex w-full items-center gap-2 rounded-md py-2 pr-2 text-sm text-left hover:bg-surface',
+          active ? 'bg-surface font-semibold text-accent' : 'text-foreground')}
+        style={{ paddingLeft: 8 + depth * 14 }}
+        onClick={() => onSelect(folder.id)}>
+        <FolderIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1 break-words">{folder.label}</span>
+        <span className="text-xs tabular-nums text-foreground-muted">{folder.articles.size}</span>
+      </button>
+      {open && folder.children.length > 0 && <ul>
+        {folder.children.map(child => <FolderNavigation key={child.id} folder={child} selected={selected} onSelect={onSelect} depth={depth + 1} />)}
+      </ul>}
+    </li>
+  );
+}
+
 export default function DashboardClient({ articles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm }: DashboardClientProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
   const [page, setPage] = useState(1);
+  const [folderId, setFolderId] = useState(ALL_ARTICLES);
   const roles = { isEditor, isAuthor, isReviewer, isStudentReviewer };
   const isAssigned = (article: EditorialArticle) => isArticleAssignedTo(article, currentUser, roles);
   const [revisionSlug, setRevisionSlug] = useState('');
   const validRevisionSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.md)?$/.test(revisionSlug.trim());
 
   // 1. Filter by permissions / related to you
-  const visibleArticles = articles.filter(article => {
-    if (isAdmin) return true;
-    const isRelated = isAssigned(article);
-
-    if (isEditor) return true;
-
-    return isRelated;
-  });
+  const visibleArticles = useMemo(() => articles.filter(article =>
+    isAdmin || isEditor || isArticleAssignedTo(article, currentUser, { isEditor, isAuthor, isReviewer, isStudentReviewer })
+  ), [articles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer]);
+  const folders = useMemo(() => buildEditorialFolders(visibleArticles), [visibleArticles]);
+  const selectedFolder = findEditorialFolder(folders, folderId) || folders;
 
   // 2. Filter by search and status
   const filteredArticles = visibleArticles.filter(article => {
     const matchesSearch = (article.data.title || '').toLowerCase().includes(searchQuery.toLowerCase());
     const matchesStatus = statusFilter === 'all' || article.data.review_status === statusFilter;
-    return matchesSearch && matchesStatus;
+    return selectedFolder.articles.has(article.path) && matchesSearch && matchesStatus;
   });
 
   // 3. Group into My Active vs Archived/Others
@@ -162,6 +185,14 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
         {validRevisionSlug && <Link className="text-sm text-accent py-2" href={`/editorial/webapp/content/docs/editorial/${revisionSlug.trim().replace(/\.md$/, '')}.md?revise=1`}>Open revision</Link>}
       </div>}
 
+      <div className="flex flex-col md:flex-row gap-6 items-start">
+      <nav aria-label="Article folders" className="w-full md:w-64 shrink-0 rounded-lg border border-border p-2 max-h-[40vh] md:max-h-[75vh] overflow-y-auto">
+        <h2 className="px-2 py-1 font-semibold text-sm">Folders</h2>
+        <ul>
+          <FolderNavigation folder={folders} selected={selectedFolder.id} onSelect={id => { setFolderId(id); setPage(1); }} />
+        </ul>
+      </nav>
+      <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
       <div className="border-b border-border">
         <nav className="-mb-px flex space-x-8">
           <button
@@ -195,7 +226,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
         </nav>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
         {displayedArticles.length === 0 && <p className="text-sm text-foreground-muted italic col-span-full">No articles found.</p>}
         {pageArticles.map(article => <ArticleCard key={article.path} article={article} currentUser={currentUser} />)}
       </div>
@@ -206,6 +237,8 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
           <button type="button" className="rounded-md border border-border px-3 py-2 disabled:opacity-50" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
         </nav>
       )}
+      </div>
+      </div>
       </main>
     </>
   );

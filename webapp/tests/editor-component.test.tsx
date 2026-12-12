@@ -119,6 +119,23 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('edits overlapping virtual folder labels and saves them as arrays', async () => {
+    render(<Editor initialContent={sampleMarkdown} filePath="webapp/content/docs/editorial/hypertension.md"
+      isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
+    fireEvent.change(screen.getByLabelText('Editorial divisions'), {
+      target: { value: 'Medical Microbiology, Infectious Diseases' },
+    });
+    fireEvent.change(screen.getByLabelText('Editorial sections'), {
+      target: { value: 'Bacteria, Teaching / Revision' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalled());
+    const saved = jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1];
+    expect(saved).toContain('editorial_division:\n  - Microbiology\n  - Infectious Diseases');
+    expect(saved).toContain('editorial_section:\n  - Bacteria\n  - Teaching / Revision');
+  });
+
   it('switches between Comments and Metadata sidebar tabs', async () => {
     render(
       <Editor
