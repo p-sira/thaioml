@@ -63,7 +63,7 @@ export default function ThemeSettings({
               disabled={isSaving}
               aria-pressed={theme === t.id}
               className={`p-3 border rounded-lg text-sm font-medium transition-all duration-300 ${theme === t.id
-                ? 'border-blue-600 bg-blue-600/10 text-blue-600'
+                ? 'border-accent bg-accent/10 text-foreground'
                 : 'border-foreground/20 hover:border-foreground/30 text-foreground/80'
                 }`}
             >
