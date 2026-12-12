@@ -59,7 +59,7 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
               </p>
             )}
             {isOwner && (
-              <Link href="/settings#/public-profile" className={buttonStyles({ variant: 'secondary', size: 'sm', className: 'mt-4 w-full sm:w-auto lg:w-full' })}>
+              <Link href="/settings#/profile" className={buttonStyles({ variant: 'secondary', size: 'sm', className: 'mt-4 w-full sm:w-auto lg:w-full' })}>
                 <Pencil size={14} aria-hidden="true" /> Edit profile
               </Link>
             )}

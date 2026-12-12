@@ -31,10 +31,10 @@ export default function PublicProfileSettings({ profile }: { profile: PublicProf
   }
 
   return (
-    <form onSubmit={submit} className="p-6 max-w-xl space-y-5">
+    <form onSubmit={submit} className="max-w-xl space-y-5 border-t border-border pt-6">
       <div>
-        <h2 className="text-xl font-bold text-foreground">Public Profile</h2>
-        <p className="mt-2 text-sm text-muted-foreground">All fields are optional and visible to anyone visiting your profile. Your account email is kept separate.</p>
+        <h3 className="font-semibold text-foreground">Public details</h3>
+        <p className="mt-2 text-sm text-muted-foreground">These optional details are visible to anyone visiting your profile.</p>
       </div>
       <fieldset disabled={saving} className="space-y-5">
         <FormField label="Bio" htmlFor="profile-bio" hint="Up to 600 characters.">
@@ -49,7 +49,7 @@ export default function PublicProfileSettings({ profile }: { profile: PublicProf
         <FormField label="Public contact email" htmlFor="profile-contact" hint="Only enter an address you want to publish.">
           <input id="profile-contact" name="contactEmail" type="email" maxLength={254} defaultValue={profile.contactEmail} className={fieldStyles} />
         </FormField>
-        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save Profile'}</Button>
+        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save public details'}</Button>
       </fieldset>
       {message && <p role={message.error ? 'alert' : 'status'} className="text-sm text-foreground">{message.error || 'Profile saved.'}</p>}
     </form>

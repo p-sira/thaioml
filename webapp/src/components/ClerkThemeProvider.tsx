@@ -65,6 +65,9 @@ export function ClerkThemeProvider({
       localization={{
         userButton: {
           action__manageAccount: "Settings",
+        },
+        userProfile: {
+          start: { headerTitle__account: 'Profile' },
         }
       }}
     >

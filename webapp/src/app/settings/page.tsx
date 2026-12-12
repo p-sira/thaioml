@@ -8,10 +8,10 @@ export default async function SettingsPage() {
   const currentTheme = typeof user.publicMetadata?.theme === 'string' ? user.publicMetadata.theme : 'leuko'
 
   return (
-    <div className="min-h-screen flex flex-col p-4">
-      <main className="flex justify-center flex-1">
+    <div className="px-4 py-8 sm:px-6">
+      <div className="flex justify-center">
         <UserSettingsClient currentTheme={currentTheme} profile={readPublicProfile(user.privateMetadata)} />
-      </main>
+      </div>
     </div>
   )
 }
