@@ -65,11 +65,18 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
                 </div>
               )}
               <div className="min-w-0">
-                <h1 className="text-2xl sm:text-3xl font-bold text-foreground-strong tracking-tight wrap-break-word">{name}</h1>
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <h1 className="min-w-0 text-2xl sm:text-3xl font-bold text-foreground-strong tracking-tight wrap-break-word">{name}</h1>
+                  <ProfileBadges credentials={credentials} isAdmin={roles.includes('admin')} roles={roles} />
+                </div>
                 {user.username && <p className="text-sm text-foreground-muted mt-1 wrap-break-word">@{user.username}</p>}
               </div>
             </div>
-            <ProfileBadges credentials={credentials} isAdmin={roles.includes('admin')} roles={roles} />
+            {credentials.specialties.length > 0 && (
+              <p className="mt-2.5 text-sm leading-relaxed text-foreground wrap-break-word">
+                <span className="text-foreground-muted">Verified specialties:</span> {credentials.specialties.join(' · ')}
+              </p>
+            )}
             {isOwner && (
               <Link href="/settings#/public-profile" className={buttonStyles({ variant: 'secondary', size: 'sm', className: 'mt-4 w-full sm:w-auto lg:w-full' })}>
                 <Pencil size={14} aria-hidden="true" /> Edit profile

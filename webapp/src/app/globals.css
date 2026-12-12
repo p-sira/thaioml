@@ -296,8 +296,7 @@ body {
 
 /* Contextual abstracts and references; use the actual theme variables
    because the portal is outside Tailwind's utility scope. */
-.tippy-box[data-theme~="article-abstract"],
-.tippy-box[data-theme~="profile-badge"] {
+.tippy-box[data-theme~="article-abstract"] {
   background: var(--md-default-bg-color--light);
   color: var(--md-default-fg-color);
   border: 1px solid color-mix(in srgb, var(--md-default-fg-color) 18%, transparent);
@@ -305,17 +304,11 @@ body {
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.14);
   overflow-wrap: anywhere;
 }
-.tippy-box[data-theme~="article-abstract"] > .tippy-arrow,
-.tippy-box[data-theme~="profile-badge"] > .tippy-arrow {
+.tippy-box[data-theme~="article-abstract"] > .tippy-arrow {
   color: var(--md-default-bg-color--light);
 }
 .tippy-box[data-theme~="article-abstract"] > .tippy-content {
   padding: 0.75rem 0.875rem;
-}
-.tippy-box[data-theme~="profile-badge"] > .tippy-content {
-  padding: 0.5rem 0.75rem;
-  font-size: 0.8125rem;
-  line-height: 1.5;
 }
 .article-preview-title {
   display: block;
