@@ -7,6 +7,8 @@ import { editorialFolderValues } from '@/lib/editorial-folders';
 import { assignableEditorialRoles, canAssignEditorialRole, canManageEditorialUsers } from '@/lib/editorial-roles';
 import { Button } from '@/components/ui/Button';
 import { FormField, fieldStyles } from '@/components/ui/FormField';
+import CredentialSettings from '@/components/profile/CredentialSettings';
+import { readProfileCredentials } from '@/lib/user-profile';
 import RoleAssignment from './RoleAssignment';
 import SectionAssignment from './SectionAssignment';
 
@@ -40,7 +42,7 @@ export default async function StudioUsersPage({ searchParams }: { searchParams: 
       <Link href="/studio" className="inline-flex items-center gap-2 text-sm text-accent"><ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Studio</Link>
       <div className="space-y-2">
         <h1 className="text-xl font-bold text-foreground-strong flex items-center gap-2"><Users className="w-5 h-5" aria-hidden="true" /> Manage Users</h1>
-        <p className="text-sm text-foreground-muted">Assign contributor roles and editorial sections. Verify medical student status or relevant professional qualifications before assigning review roles.</p>
+        <p className="text-sm text-foreground-muted">Assign contributor roles and editorial sections, and verify medical credentials. Verify medical student status or relevant professional qualifications before assigning review roles.</p>
       </div>
       <form action="/studio/users" method="get" className="flex flex-wrap items-end gap-2">
         <FormField label="Search users" htmlFor="user-search" className="flex-1 min-w-48">
@@ -59,6 +61,7 @@ export default async function StudioUsersPage({ searchParams }: { searchParams: 
             <RoleAssignment userId={user.id} initialRoles={roles} roleOptions={roleOptions} />
             {roles.includes('section_editor') && <SectionAssignment userId={user.id} isSelf={isSelf}
               initialSections={editorialFolderValues(user.publicMetadata.editorialSections)} />}
+            {!isSelf && <CredentialSettings userId={user.id} credentials={readProfileCredentials(user.privateMetadata)} />}
           </article>;
         })}
       </>}

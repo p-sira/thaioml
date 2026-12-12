@@ -30,7 +30,7 @@ test('public profile update is restricted to the session owner and profile metad
   expect(updateUserMetadata).not.toHaveBeenCalled()
 })
 
-test('medical credential assignment requires a different editor or administrator and a valid degree', async () => {
+test('medical credential assignment requires division editor or higher, a different account, and a valid degree', async () => {
   expect((await saveProfileCredentials('user_admin', credentials)).error).toBeTruthy()
   expect((await saveProfileCredentials('user_target', { verifiedMD: false, specialties: ['Cardiology'] })).error).toBeTruthy()
   expect((await saveProfileCredentials('user_target', { ...credentials, roles: ['admin'] })).error).toBeTruthy()
@@ -38,13 +38,13 @@ test('medical credential assignment requires a different editor or administrator
   expect(await saveProfileCredentials('user_target', credentials)).toEqual({ error: null })
   expect(updateUserMetadata).toHaveBeenCalledWith('user_target', { privateMetadata: { thaiomlCredentials: credentials } })
   expect(await saveProfileCredentials('user_target', { verifiedMD: false, specialties: [] })).toEqual({ error: null })
-  jest.mocked(currentUser).mockResolvedValue({ id: 'user_editor', publicMetadata: { roles: ['editor'] } } as unknown as NonNullable<Awaited<ReturnType<typeof currentUser>>>)
+  jest.mocked(currentUser).mockResolvedValue({ id: 'user_editor', publicMetadata: { roles: ['division_editor'] } } as unknown as NonNullable<Awaited<ReturnType<typeof currentUser>>>)
   expect(await saveProfileCredentials('user_target', credentials)).toEqual({ error: null })
   expect(await saveProfileCredentials('user_target', { verifiedMD: true, specialties: [] })).toEqual({ error: null })
   expect(updateUserMetadata).toHaveBeenLastCalledWith('user_target', { privateMetadata: { thaiomlCredentials: { verifiedMD: true, specialties: [] } } })
   updateUserMetadata.mockClear()
   expect((await saveProfileCredentials('user_editor', credentials)).error).toBeTruthy()
-  jest.mocked(currentUser).mockResolvedValue({ id: 'user_reviewer', publicMetadata: { roles: ['reviewer'] } } as unknown as NonNullable<Awaited<ReturnType<typeof currentUser>>>)
+  jest.mocked(currentUser).mockResolvedValue({ id: 'user_reviewer', publicMetadata: { roles: ['section_editor', 'reviewer'] } } as unknown as NonNullable<Awaited<ReturnType<typeof currentUser>>>)
   expect((await saveProfileCredentials('user_target', credentials)).error).toBeTruthy()
   jest.mocked(currentUser).mockResolvedValue(null)
   expect((await saveProfileCredentials('user_target', credentials)).error).toBeTruthy()

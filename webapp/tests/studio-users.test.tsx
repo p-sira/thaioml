@@ -8,9 +8,10 @@ jest.mock('server-only', () => ({}), { virtual: true });
 jest.mock('@clerk/nextjs/server', () => ({ currentUser: jest.fn(), clerkClient: jest.fn() }));
 jest.mock('next/navigation', () => ({ redirect: jest.fn((path: string) => { throw new Error(path); }) }));
 jest.mock('@/app/actions/editorial-roles', () => ({ assignEditorialRoles: jest.fn(), assignEditorialSections: jest.fn() }));
+jest.mock('@/app/actions/profile', () => ({ saveProfileCredentials: jest.fn() }));
 
 const account = (id: string, roles: string[], username: string | null = 'alex') => ({
-  id, username, firstName: 'Alex', lastName: 'Example', publicMetadata: { roles },
+  id, username, firstName: 'Alex', lastName: 'Example', publicMetadata: { roles }, privateMetadata: {},
 }) as unknown as User;
 const getUserList = jest.fn();
 const search = () => StudioUsersPage({ searchParams: Promise.resolve({ q: 'alex' }) });
@@ -37,6 +38,7 @@ it('lets a division editor assign reviewer roles to themselves and displays read
   jest.mocked(assignEditorialRoles).mockResolvedValue({ error: null, roles: ['division_editor', 'author', 'student_reviewer', 'reviewer'] });
 
   render(await search());
+  expect(screen.queryByText('Medical verification')).not.toBeInTheDocument();
   expect(getUserList).toHaveBeenCalledWith({ query: 'alex', limit: 20 });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Student reviewer' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Medical reviewer' }));
@@ -47,14 +49,17 @@ it('lets a division editor assign reviewer roles to themselves and displays read
   expect(screen.getByRole('checkbox', { name: 'Medical reviewer (assigned)' })).toBeDisabled();
 });
 
-it('lets a division editor add sections to a section editor from Studio', async () => {
+it('lets a division editor manage sections and medical verification for another user', async () => {
   jest.mocked(currentUser).mockResolvedValue(account('user_actor', ['division_editor']));
   const target = account('user_target', ['section_editor']);
   target.publicMetadata.editorialSections = ['Bacteria'];
+  target.privateMetadata.thaiomlCredentials = { verifiedMD: true, specialties: [] };
   getUserList.mockResolvedValue({ data: [target], totalCount: 1 });
   jest.mocked(assignEditorialSections).mockResolvedValue({ error: null, sections: ['Bacteria', 'Viruses'] });
 
   render(await search());
+  fireEvent.click(screen.getByText('Medical verification'));
+  expect(screen.getByRole('radio', { name: 'Verified MD' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Medical reviewer' })).toBeEnabled();
   expect(screen.queryByRole('checkbox', { name: 'Student reviewer' })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Author' })).not.toBeInTheDocument();

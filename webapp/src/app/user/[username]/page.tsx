@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { Building2, Mail, ExternalLink, Pencil } from 'lucide-react';
 import { getUserRoles } from '@/lib/auth';
 import contributionCounts from '../../../../.source/contributions.json';
-import { canVerifyMedicalCredentials, readProfileCredentials, readPublicProfile } from '@/lib/user-profile';
+import { readProfileCredentials, readPublicProfile } from '@/lib/user-profile';
+import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { buttonStyles } from '@/components/ui/Button';
-import CredentialSettings from './CredentialSettings';
+import CredentialSettings from '@/components/profile/CredentialSettings';
 import ProfileBadges from './ProfileBadges';
 import ProfileContributions from './ProfileContributions';
 
@@ -44,7 +45,7 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
   const roles = getUserRoles(user);
   const viewer = await currentUser();
   const isOwner = viewer?.id === user.id;
-  const canManageCredentials = viewer && !isOwner && canVerifyMedicalCredentials(getUserRoles(viewer));
+  const canManageCredentials = viewer && !isOwner && canManageEditorialUsers(getUserRoles(viewer));
   const hasDetails = profile.bio || profile.affiliations.length > 0 || profile.links.length > 0 || profile.contactEmail;
   
   const usernameKey = user.username?.toLowerCase() ?? '';
@@ -65,8 +66,10 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
                 </div>
               )}
               <div className="min-w-0">
-                <h1 className="min-w-0 text-2xl sm:text-3xl font-bold text-foreground-strong tracking-tight wrap-break-word">{name}</h1>
-                {user.username && <p className="text-sm text-foreground-muted mt-1 wrap-break-word">@{user.username}</p>}
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <h1 className="min-w-0 text-2xl sm:text-3xl font-bold text-foreground-strong tracking-tight wrap-break-word">{name}</h1>
+                  {user.username && <p className="min-w-0 text-sm text-foreground-muted wrap-break-word">@{user.username}</p>}
+                </div>
                 <ProfileBadges credentials={credentials} isAdmin={roles.includes('admin')} roles={roles} />
               </div>
             </div>
