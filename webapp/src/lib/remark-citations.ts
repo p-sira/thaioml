@@ -47,13 +47,18 @@ export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
   const references = (data.references ?? []) as ArticleReference[];
   if (!references.length) return;
   const numbers = numberReferences(references, groups);
+  const referenceById = new Map(references.map(reference => [reference.id, reference]));
   for (const { node, ids, anchors } of pending) {
     node.children = [
       { type: 'text', value: '[' } as Text,
       ...ids.flatMap((id, index) => {
         const link: Link = {
           type: 'link', url: `#reference-${id}`,
-          data: { hProperties: { id: anchors[index], 'aria-label': `Reference ${numbers.get(id)}` } },
+          data: { hProperties: {
+            id: anchors[index], 'aria-label': `Reference ${numbers.get(id)}`,
+            'data-reference-label': `Reference ${numbers.get(id)}`,
+            'data-reference-preview': referenceById.get(id)!.text,
+          } },
           children: [{ type: 'text', value: String(numbers.get(id)) }],
         };
         return index ? [{ type: 'text', value: ', ' } as Text, link] : [link];

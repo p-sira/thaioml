@@ -56,4 +56,18 @@ describe('Article abstract previews', () => {
     view.unmount();
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
+
+  it('previews the cited reference without changing its bibliography link', async () => {
+    const view = render(<ArticleAbstractPreviews>
+      <a href="#reference-study" data-reference-label="Reference 2" data-reference-preview={'Study authors. <Clinical paper>. 2026.'}>2</a>
+    </ArticleAbstractPreviews>);
+    const citation = screen.getByRole('link', { name: '2' });
+    act(() => citation.focus());
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('Reference 2');
+    expect(tooltip).toHaveTextContent('Study authors. <Clinical paper>. 2026.');
+    expect(tooltip.querySelector('clinical')).toBeNull();
+    expect(citation).toHaveAttribute('href', '#reference-study');
+    view.unmount();
+  });
 });

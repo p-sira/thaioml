@@ -103,7 +103,7 @@ At build time, both `snomed_id` and legacy `id` identify article destinations. E
 
 A build-generated terminology index supplies stub content from Git metadata with the saved concept label, an article-pending notice, and referring library pages. Editorial drafts are excluded. Stubs are excluded from search-engine indexing; unknown IDs return 404. Publishing an article updates destinations on the next build, and previously shared stub URLs redirect to the article. No model, backend or database call is needed during publishing or reading.
 
-Published article links in rendered library documents display the target article's saved abstract and title on hover or keyboard focus. Only existing destinations under `/articles/` with a nonempty abstract are eligible; self-links, citation anchors, external links and terminology stubs keep their normal behavior. Abstracts are displayed as plain text, with no network request or generated summary at hover time.
+Published article links in rendered library documents display the target article's saved abstract and title on hover or keyboard focus. Only existing destinations under `/articles/` with a nonempty abstract are eligible. Numbered citation anchors preview the corresponding full reference text while retaining their bibliography links. Self-links, external links and terminology stubs keep their normal behavior. Previews use the active ThaiOML palette and plain text; no network request or generated summary is needed at hover time.
 
 ### Current rendering boundaries
 

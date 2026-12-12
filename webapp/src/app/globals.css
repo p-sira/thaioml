@@ -269,24 +269,25 @@ body {
   pointer-events: none;
 }
 
-/* Contextual abstracts for published article links. */
+/* Contextual abstracts and references; use the actual theme variables
+   because the portal is outside Tailwind's utility scope. */
 .tippy-box[data-theme~="article-abstract"] {
-  background: var(--color-background);
-  color: var(--color-foreground);
-  border: 1px solid var(--color-border);
+  background: var(--md-default-bg-color--light);
+  color: var(--md-default-fg-color);
+  border: 1px solid color-mix(in srgb, var(--md-default-fg-color) 18%, transparent);
   border-radius: 0.625rem;
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.14);
   overflow-wrap: anywhere;
 }
 .tippy-box[data-theme~="article-abstract"] > .tippy-arrow {
-  color: var(--color-background);
+  color: var(--md-default-bg-color--light);
 }
 .tippy-box[data-theme~="article-abstract"] > .tippy-content {
   padding: 0.75rem 0.875rem;
 }
 .article-preview-title {
   display: block;
-  color: var(--color-foreground-strong);
+  color: var(--md-default-fg-color--dark);
   font-size: 0.875rem;
   font-weight: 600;
   margin-bottom: 0.25rem;

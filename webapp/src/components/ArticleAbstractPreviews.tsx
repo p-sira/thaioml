@@ -6,7 +6,7 @@ import 'tippy.js/dist/tippy.css';
 
 /**
  * One delegated listener for the entire article. Only anchors annotated by
- * the server can display a preview. The abstract is text, never injected HTML.
+ * the server can display a preview. Abstracts and citations are plain text.
  */
 export default function ArticleAbstractPreviews({ children, className }: {
   children: ReactNode;
@@ -17,7 +17,7 @@ export default function ArticleAbstractPreviews({ children, className }: {
     if (!container.current) return;
     let active: Instance | undefined;
     const previews = delegate(container.current, {
-      target: 'a[data-article-abstract]',
+      target: 'a[data-article-abstract], a[data-reference-preview]',
       theme: 'article-abstract',
       trigger: 'mouseenter focus',
       touch: false,
@@ -34,10 +34,10 @@ export default function ArticleAbstractPreviews({ children, className }: {
         const content = document.createElement('div');
         const title = document.createElement('strong');
         title.className = 'article-preview-title';
-        title.textContent = reference.getAttribute('data-article-title') ?? '';
+        title.textContent = reference.getAttribute('data-reference-label') ?? reference.getAttribute('data-article-title') ?? '';
         const abstract = document.createElement('p');
         abstract.className = 'article-preview-abstract';
-        abstract.textContent = reference.getAttribute('data-article-abstract') ?? '';
+        abstract.textContent = reference.getAttribute('data-reference-preview') ?? reference.getAttribute('data-article-abstract') ?? '';
         content.append(title, abstract);
         return content;
       },

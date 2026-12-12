@@ -29,6 +29,8 @@ describe('Article citations', () => {
     const output = JSON.stringify(tree);
     expect(output).toContain('[@literal] then ');
     expect(output).toContain('#reference-b');
+    expect(output).toContain('"data-reference-preview":"Second"');
+    expect(output).toContain('"data-reference-label":"Reference 1"');
     expect(output).toContain('#citation-3');
     expect(output).toContain('"value":"<script>alert(1)</script>"');
     expect(output.indexOf('"id":"reference-b"')).toBeLessThan(output.indexOf('"id":"reference-a"'));
