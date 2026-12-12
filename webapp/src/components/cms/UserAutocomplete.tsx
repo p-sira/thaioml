@@ -16,14 +16,16 @@ interface UserAutocompleteProps {
   value: string | string[];
   labels: Record<string, string>;
   onSelect: (id: string, name: string) => void;
-  onChange: (val: string | string[]) => void;
+  onChange?: (val: string | string[]) => void;
   disabled?: boolean;
+  lockedValues?: readonly string[];
   multiple?: boolean;
   placeholder?: string;
   requiredRole?: 'student_reviewer' | 'reviewer';
 }
 
-export default function UserAutocomplete({ label, value, labels, onSelect, onChange, disabled, multiple, placeholder, requiredRole }: UserAutocompleteProps) {
+export default function UserAutocomplete({ label, value, labels, onSelect, onChange, disabled, lockedValues = [], multiple, placeholder, requiredRole }: UserAutocompleteProps) {
+  const readOnly = disabled || !onChange;
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<UserData[]>([]);
   const [loading, setLoading] = useState(false);
@@ -45,7 +47,7 @@ export default function UserAutocomplete({ label, value, labels, onSelect, onCha
   }, []);
 
   useEffect(() => {
-    if (!query.trim() || !isOpen) {
+    if (readOnly || !query.trim() || !isOpen) {
       return;
     }
 
@@ -73,9 +75,10 @@ export default function UserAutocomplete({ label, value, labels, onSelect, onCha
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, isOpen, requiredRole]);
+  }, [query, isOpen, requiredRole, readOnly]);
 
   const handleSelect = ({ id, name }: UserData) => {
+    if (readOnly || !onChange) return;
     onSelect(id, name);
     if (multiple) {
       if (!currentValues.includes(id)) {
@@ -91,7 +94,7 @@ export default function UserAutocomplete({ label, value, labels, onSelect, onCha
 
   const handleRemove = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (disabled) return;
+    if (readOnly || !onChange || lockedValues.includes(id)) return;
     
     if (multiple) {
       onChange(currentValues.filter(u => u !== id));
@@ -102,15 +105,15 @@ export default function UserAutocomplete({ label, value, labels, onSelect, onCha
 
   return (
     <FormField label={label} htmlFor={inputId} className="relative">
-      <div ref={wrapperRef}>
+      <div ref={wrapperRef} role="group" aria-label={label}>
       <div 
-        className={`w-full min-h-[38px] p-1.5 border border-border rounded-md shadow-sm bg-background flex flex-wrap gap-1.5 items-center ${disabled ? 'bg-surface' : 'focus-within:ring-1 focus-within:ring-accent focus-within:border-accent'}`}
-        onClick={() => !disabled && setIsOpen(true)}
+        className={`w-full min-h-[38px] p-1.5 border border-border rounded-md shadow-sm flex flex-wrap gap-1.5 items-center ${readOnly ? 'bg-surface' : 'bg-background focus-within:ring-1 focus-within:ring-accent focus-within:border-accent'}`}
+        onClick={() => !readOnly && setIsOpen(true)}
       >
         {currentValues.map(id => (
           <span key={id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-surface text-accent border border-border">
             {labels[id] || 'Contributor'}
-            {!disabled && (
+            {!readOnly && !lockedValues.includes(id) && (
               <button type="button" aria-label={`Remove ${labels[id] || 'contributor'}`} onClick={(e) => handleRemove(id, e)} className="text-foreground-muted hover:text-foreground">
                 <X className="w-3 h-3" />
               </button>
@@ -118,7 +121,8 @@ export default function UserAutocomplete({ label, value, labels, onSelect, onCha
           </span>
         ))}
         
-        {(!disabled && (multiple || currentValues.length === 0)) && (
+        {readOnly && currentValues.length === 0 && <span className="px-1 text-sm text-foreground-muted">None</span>}
+        {(!readOnly && (multiple || currentValues.length === 0)) && (
           <div className="flex-1 min-w-[120px] flex items-center px-1">
             <input
               id={inputId}
@@ -131,15 +135,15 @@ export default function UserAutocomplete({ label, value, labels, onSelect, onCha
               onFocus={() => setIsOpen(true)}
               className="w-full bg-transparent outline-none text-sm text-foreground placeholder:text-foreground-muted"
               placeholder={currentValues.length === 0 ? placeholder : ''}
-              disabled={disabled}
+              disabled={readOnly}
             />
             {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />}
           </div>
         )}
       </div>
 
-      {isOpen && query.trim() && (
-        <div className="absolute z-10 w-full mt-1 bg-background shadow-lg max-h-60 rounded-md py-1 text-base border border-border overflow-auto sm:text-sm">
+      {!readOnly && isOpen && query.trim() && (
+        <div className="absolute z-10 w-full mt-1 bg-background shadow-lg max-h-60 rounded-md py-1 text-sm border border-border overflow-auto">
           {results.length === 0 && !loading ? (
             <div className="relative cursor-default select-none py-2 px-4 text-foreground-muted">
               No users found.

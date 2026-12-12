@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
 
@@ -82,6 +82,11 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
       const panel = screen.getByRole('complementary', { name: 'Article details' });
       expect(screen.getByRole('button', { name: 'Dismiss article details' })).toBeInTheDocument();
       expect(panel.previousElementSibling?.previousElementSibling).toHaveAttribute('inert');
+      const metadata = screen.getByRole('button', { name: 'Metadata' });
+      const comments = screen.getByRole('button', { name: /Comments/ });
+      expect(metadata).toHaveAttribute('aria-pressed', 'true');
+      expect(metadata.nextElementSibling).toBe(comments);
+      fireEvent.click(comments);
       const search = screen.getByPlaceholderText('Search comments or authors...');
       fireEvent.change(search, { target: { value: 'renal' } });
       fireEvent.keyDown(panel, { key: 'Escape' });
@@ -163,6 +168,8 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
       />
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Comments/ }));
+
     // Click resolve on the existing comment
     const resolveBtn = screen.getByTitle('Mark as resolved');
     fireEvent.click(resolveBtn);
@@ -216,6 +223,33 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(screen.queryByRole('dialog', { name: /link/i })).not.toBeInTheDocument();
 
     promptSpy.mockRestore();
+  });
+
+  it('shows cumulative credits in contributor fields and lets editors undo new selections', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [{ id: 'user_new', name: 'New Author', username: 'new' }],
+    });
+    try {
+      const source = '---\ntitle: Draft\nreview_status: drafting\nauthors: [user_author]\neditors: [user_editor]\nreviewers: [user_reviewer]\ncontributor_names: {user_author: Saved Author, user_editor: Saved Editor, user_reviewer: Saved Reviewer}\n---\n\nClinical content.\n';
+      render(<Editor initialContent={source} filePath="test.md" isEditor currentUser={mockCurrentUser} />);
+      const authors = within(screen.getByRole('group', { name: 'Authors' }));
+      expect(authors.getByText('Saved Author')).toBeInTheDocument();
+      expect(authors.queryByRole('button', { name: 'Remove Saved Author' })).not.toBeInTheDocument();
+      const editors = within(screen.getByRole('group', { name: 'Editors' }));
+      expect(editors.getByText('Saved Editor')).toBeInTheDocument();
+      const reviewers = within(screen.getByRole('group', { name: 'Reviewers (current saved revision)' }));
+      expect(reviewers.getByText('Saved Reviewer')).toBeInTheDocument();
+      expect(reviewers.queryByRole('textbox')).not.toBeInTheDocument();
+      fireEvent.change(authors.getByRole('textbox'), { target: { value: 'New Author' } });
+      fireEvent.click(await authors.findByText('New Author'));
+      fireEvent.click(authors.getByRole('button', { name: 'Remove New Author' }));
+      expect(authors.queryByText('New Author')).not.toBeInTheDocument();
+      expect(authors.getByText('Saved Author')).toBeInTheDocument();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('records a confirmed proxy review against the exact saved revision and displays server credits', async () => {

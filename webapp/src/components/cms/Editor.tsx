@@ -156,7 +156,6 @@ export default function Editor({
 
   const [selectedContributors, setSelectedContributors] = useState<Record<string, string>>({});
   const contributorLabel = (id: string) => selectedContributors[id] || frontmatter.contributor_names?.[id] || 'Contributor';
-  const contributorLabels = (value: unknown) => contributorIds(value).map(contributorLabel).join(', ') || 'None';
   const contributorPicker = {
     labels: { ...frontmatter.contributor_names, ...selectedContributors },
     onSelect: (id: string, name: string) => setSelectedContributors(labels => ({ ...labels, [id]: name })),
@@ -178,7 +177,7 @@ export default function Editor({
   } | null>(null);
 
   // Sidebar controls
-  const [sidebarTab, setSidebarTab] = useState<'comments' | 'metadata' | 'references'>('comments');
+  const [sidebarTab, setSidebarTab] = useState<'metadata' | 'comments' | 'references'>('metadata');
   const [citationGroups, setCitationGroups] = useState<string[][]>([]);
   const citationRange = useRef<{ from: number; to: number } | null>(null);
   const [editingCitationIds, setEditingCitationIds] = useState<string[] | null>(null);
@@ -1341,6 +1340,19 @@ export default function Editor({
             <div className="flex p-0.5 rounded-lg bg-surface border border-border w-full text-xs font-medium">
               <button
                 type="button"
+                onClick={() => setSidebarTab('metadata')}
+                aria-pressed={sidebarTab === 'metadata'}
+                className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${
+                  sidebarTab === 'metadata'
+                    ? 'bg-background text-foreground shadow-xs font-semibold'
+                    : 'text-foreground-muted hover:text-foreground'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Metadata</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setSidebarTab('comments')}
                 aria-pressed={sidebarTab === 'comments'}
                 className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${
@@ -1357,19 +1369,6 @@ export default function Editor({
                   </span>
                 )}
               </button>
-              <button
-                type="button"
-                onClick={() => setSidebarTab('metadata')}
-                aria-pressed={sidebarTab === 'metadata'}
-                className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${
-                  sidebarTab === 'metadata'
-                    ? 'bg-background text-foreground shadow-xs font-semibold'
-                    : 'text-foreground-muted hover:text-foreground'
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Metadata</span>
-              </button>
               <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => {
                 citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
                 setEditingCitationIds(null);
@@ -1378,7 +1377,7 @@ export default function Editor({
             </div>
           </div>
 
-          {/* Tab 1: Comments Stream (Google Docs style) */}
+          {/* Comments stream */}
           {sidebarTab === 'comments' ? (
             <fieldset disabled={isSaving} className="flex-1 overflow-hidden min-w-0 min-h-0">
               <CommentsSidebar
@@ -1418,10 +1417,10 @@ export default function Editor({
               }}
             />
           ) : (
-            /* Tab 2: Article Frontmatter Metadata */
-            <fieldset disabled={isSaving} className="p-4 space-y-4 overflow-y-auto overscroll-contain flex-1 min-w-0 min-h-0">
+            /* Article frontmatter metadata */
+            <fieldset disabled={isSaving} className="p-4 space-y-4 overflow-y-auto overscroll-contain flex-1 min-w-0 min-h-0 text-sm">
               <div>
-                <label className="block text-xs font-semibold text-foreground mb-1">
+                <label className="block text-sm font-medium text-foreground mb-1">
                   Title
                 </label>
                 <input
@@ -1429,13 +1428,13 @@ export default function Editor({
                   value={frontmatter.title || ''}
                   disabled={!canEditContent}
                   onChange={e => handleFrontmatterChange('title', e.target.value)}
-                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent sm:text-xs"
+                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
                   placeholder="Article title"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-foreground mb-1">
+                <label className="block text-sm font-medium text-foreground mb-1">
                   SNOMED Concept ID
                 </label>
                 <div className="flex items-center space-x-2">
@@ -1446,7 +1445,7 @@ export default function Editor({
                     onChange={e =>
                       handleFrontmatterChange('snomed_id', e.target.value)
                     }
-                    className="flex-1 px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent sm:text-xs"
+                    className="flex-1 px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
                     placeholder="e.g. 123456789"
                   />
                   <button
@@ -1463,13 +1462,13 @@ export default function Editor({
                     )}
                   </button>
                 </div>
-                <p className="text-[11px] text-foreground-muted mt-1">
+                <p className="text-xs text-foreground-muted mt-1">
                   Click the ✨ to auto-suggest based on the title.
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-foreground mb-1">
+                <label className="block text-sm font-medium text-foreground mb-1">
                   Abstract / Pitch Summary
                 </label>
                 <textarea
@@ -1478,13 +1477,13 @@ export default function Editor({
                   onChange={e =>
                     handleFrontmatterChange('abstract', e.target.value)
                   }
-                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent sm:text-xs"
+                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
                   placeholder="Short list of key clinical points..."
                   rows={3}
                 />
               </div>
 
-              <details className="border-t border-border pt-3 text-xs">
+              <details className="border-t border-border pt-3">
                 <summary className="cursor-pointer font-semibold text-foreground">
                   SNOMED mappings ({Object.keys(terminologyLinks(frontmatter.snomed_links)).length})
                 </summary>
@@ -1499,21 +1498,21 @@ export default function Editor({
                 </dl>
               </details>
               <div className="space-y-3 border-t border-border pt-3">
-                <h3 className="text-xs font-semibold text-foreground">Virtual folders</h3>
+                <h3 className="text-sm font-semibold text-foreground">Virtual folders</h3>
                 {([
                   ['specialty', 'Specialties', []],
                   ['editorial_division', 'Editorial divisions', EDITORIAL_DIVISIONS],
                   ['editorial_section', 'Editorial sections', EDITORIAL_SECTIONS],
                 ] as const).map(([field, label, suggestions]) => (
                   <div key={field}>
-                    <label htmlFor={`folder-${field}`} className="block text-xs font-semibold text-foreground mb-1">{label}</label>
+                    <label htmlFor={`folder-${field}`} className="block text-sm font-medium text-foreground mb-1">{label}</label>
                     <input
                       id={`folder-${field}`}
                       type="text"
                       value={typeof frontmatter[field] === 'string' ? frontmatter[field] : editorialFolderValues(frontmatter[field]).join(', ')}
                       onChange={e => handleFrontmatterChange(field, e.target.value)}
                       disabled={!canEditContent}
-                      className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent sm:text-xs"
+                      className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
                       placeholder={field === 'editorial_section' ? 'Bacteria, Teaching / Revision' : field === 'editorial_division' ? 'Microbiology, Infectious Diseases' : 'Pediatrics, Endocrinology'}
                     />
                     {suggestions.length > 0 && <div className="flex flex-wrap gap-1 mt-1">
@@ -1521,7 +1520,7 @@ export default function Editor({
                         const values = editorialFolderValues(frontmatter[field]);
                         const selected = values.some(value => value.toLowerCase() === suggestion.toLowerCase());
                         return <button type="button" key={suggestion} aria-pressed={selected} disabled={!canEditContent}
-                          className={`rounded border border-border px-2 py-0.5 text-[11px] ${selected ? 'bg-surface text-accent font-medium' : 'text-foreground-muted'}`}
+                          className={`rounded border border-border px-2 py-0.5 text-xs ${selected ? 'bg-surface text-accent font-medium' : 'text-foreground-muted'}`}
                           onClick={() => handleFrontmatterChange(field, (selected ? values.filter(value => value.toLowerCase() !== suggestion.toLowerCase()) : [...values, suggestion]).join(', '))}>
                           {suggestion}
                         </button>;
@@ -1529,7 +1528,7 @@ export default function Editor({
                     </div>}
                   </div>
                 ))}
-                <p className="text-[11px] text-foreground-muted">Separate multiple values with commas. Custom sections can use Division / Section paths. Folder membership does not move files or change assignments.</p>
+                <p className="text-xs text-foreground-muted">Separate multiple values with commas. Custom sections can use Division / Section paths. Folder membership does not move files or change assignments.</p>
               </div>
 
               <div className="mb-3">
@@ -1580,44 +1579,48 @@ export default function Editor({
                 />
               </div>
 
-              <div className="space-y-3">
-                <h3 className="text-xs font-semibold text-foreground">Article credits</h3>
-                <p className="text-xs text-foreground-muted">Authors and editors retain credit for their contributions across revisions.</p>
-                <p className="text-xs">Authors: {contributorLabels(frontmatter.authors)}</p>
-                {isEditor && <UserAutocomplete {...contributorPicker} label="Add authors" value={[]}
-                  onChange={val => handleFrontmatterChange('authors', [...new Set([...contributorIds(frontmatter.authors), ...contributorIds(val)])])}
-                  disabled={isSaving} multiple placeholder="Search ThaiOML users" />}
-                <p className="text-xs">Editors: {contributorLabels(frontmatter.editors)}</p>
-                {isEditor && <UserAutocomplete {...contributorPicker} label="Add editors" value={[]}
-                  onChange={val => handleFrontmatterChange('editors', [...new Set([...contributorIds(frontmatter.editors), ...contributorIds(val)])])}
-                  disabled={isSaving} multiple placeholder="Search ThaiOML users" />}
-                <dl className="text-xs space-y-2">
+              <div className="space-y-3 border-t border-border pt-3">
+                <h3 className="text-sm font-semibold text-foreground">Article credits</h3>
+                <p className="text-xs text-foreground-muted">Saved author and editor credits are retained across revisions.</p>
+                {(['authors', 'editors'] as const).map(field => (
+                  <UserAutocomplete key={field} {...contributorPicker}
+                    label={field === 'authors' ? 'Authors' : 'Editors'}
+                    value={contributorIds(frontmatter[field])}
+                    lockedValues={contributorIds(savedDocument.data[field])}
+                    onChange={val => handleFrontmatterChange(field, val)}
+                    disabled={!isEditor || isSaving}
+                    multiple placeholder="Search ThaiOML users"
+                  />
+                ))}
+                <UserAutocomplete {...contributorPicker} label="Student reviewers (current saved revision)"
+                  value={contributorIds(frontmatter.student_reviewers)} multiple disabled />
+                <UserAutocomplete {...contributorPicker} label="Reviewers (current saved revision)"
+                  value={contributorIds(frontmatter.reviewers)} multiple disabled />
+                <dl className="space-y-2">
                   {publication && <>
                     <div><dt className="font-semibold">Published version (deployed library)</dt><dd>{publication.version}</dd></div>
                     <div><dt className="font-semibold">First published</dt><dd>{publication.first_published}</dd></div>
                     <div><dt className="font-semibold">Last published content modification</dt><dd>{publication.last_modified}</dd></div>
                   </>}
-                  <div><dt className="font-semibold">Student reviewers (current saved revision)</dt><dd>{contributorLabels(frontmatter.student_reviewers)}</dd></div>
-                  <div><dt className="font-semibold">Reviewers (current saved revision)</dt><dd>{contributorLabels(frontmatter.reviewers)}</dd></div>
                   <div><dt className="font-semibold">Last medical review</dt><dd>{frontmatter.last_medical_review ? String(frontmatter.last_medical_review) : 'None'}</dd></div>
                 </dl>
                 {hasUnsavedChanges && <p className="text-xs text-foreground-muted">Credits are for the saved revision. Save changes to update them.</p>}
                 {(studentCandidates.length > 0 || professionalCandidates.length > 0) && (
                   <div className="space-y-2 rounded-md border border-border p-3">
-                    <h4 className="text-xs font-semibold">Record completed review</h4>
-                    <label className="block text-xs">Review type
-                      <select className="w-full rounded border border-border bg-background p-1.5" value={effectiveReviewKind} onChange={event => { setReviewKind(event.target.value as ReviewKind); setReviewer(''); setReviewConfirmed(false); }}>
+                    <h4 className="text-sm font-semibold">Record completed review</h4>
+                    <label className="block text-sm font-medium">Review type
+                      <select className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal" value={effectiveReviewKind} onChange={event => { setReviewKind(event.target.value as ReviewKind); setReviewer(''); setReviewConfirmed(false); }}>
                         {studentCandidates.length > 0 && <option value="student">Student review</option>}
                         {professionalCandidates.length > 0 && <option value="professional">Formal review</option>}
                       </select>
                     </label>
-                    <label className="block text-xs">Reviewer
-                      <select className="w-full rounded border border-border bg-background p-1.5" value={selectedReviewer} onChange={event => { setReviewer(event.target.value); setReviewConfirmed(false); }}>
+                    <label className="block text-sm font-medium">Reviewer
+                      <select className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal" value={selectedReviewer} onChange={event => { setReviewer(event.target.value); setReviewConfirmed(false); }}>
                         <option value="">Select assigned reviewer</option>
                         {reviewCandidates.map(name => <option key={name} value={name}>{contributorLabel(name)}</option>)}
                       </select>
                     </label>
-                    <label className="flex items-start gap-2 text-xs">
+                    <label className="flex items-start gap-2 text-sm">
                       <input type="checkbox" checked={reviewConfirmed} onChange={event => setReviewConfirmed(event.target.checked)} disabled={!selectedReviewer || hasUnsavedChanges || !savedSha || !isStaged} />
                       {selectedReviewer && selectedReviewer !== normalizedUser.id
                         ? `I received verbal or written confirmation from ${contributorLabel(selectedReviewer)} that they reviewed this exact saved revision.`
@@ -1625,10 +1628,10 @@ export default function Editor({
                     </label>
                     {(!isStaged || !savedSha || hasUnsavedChanges) && <p className="text-xs text-foreground-muted">Save the article before recording a review.</p>}
                     {!['in_review', 'approved'].includes(frontmatter.review_status) && <p className="text-xs text-foreground-muted">The article must be in review or approved.</p>}
-                    <button type="button" disabled={!canRecordReview} onClick={() => handleSave({ kind: effectiveReviewKind, reviewer: selectedReviewer, confirmed: true })} className="w-full rounded-md bg-foreground text-background px-3 py-2 text-xs font-semibold disabled:opacity-50">Record review</button>
+                    <button type="button" disabled={!canRecordReview} onClick={() => handleSave({ kind: effectiveReviewKind, reviewer: selectedReviewer, confirmed: true })} className="w-full rounded-md bg-foreground text-background px-3 py-2 text-sm font-semibold disabled:opacity-50">Record review</button>
                   </div>
                 )}
-                <details className="text-xs">
+                <details>
                   <summary className="font-semibold cursor-pointer">Review history ({Array.isArray(frontmatter.review_history) ? frontmatter.review_history.length : 0})</summary>
                   <ul className="mt-2 space-y-2">
                     {(Array.isArray(frontmatter.review_history) ? frontmatter.review_history as ReviewRecord[] : []).map((record, index) => (
@@ -1643,7 +1646,7 @@ export default function Editor({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-foreground mb-1">
+                <label className="block text-sm font-medium text-foreground mb-1">
                   Review Status
                 </label>
                 <select
@@ -1652,7 +1655,7 @@ export default function Editor({
                     handleFrontmatterChange('review_status', e.target.value)
                   }
                   disabled={!canEditContent}
-                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent sm:text-xs disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
+                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
                 >
                   <option value="pitch" disabled={!isEditor}>Pitch</option>
                   <option value="accepted" disabled={!isEditor}>Accepted</option>
@@ -1665,7 +1668,7 @@ export default function Editor({
 
               <hr className="border-border my-3" />
 
-              <div className="text-[11px] text-foreground-muted space-y-1.5">
+              <div className="text-xs text-foreground-muted space-y-1.5">
                 <p className="font-semibold text-foreground">
                   Editor Shortcuts:
                 </p>
