@@ -8,6 +8,14 @@ jest.mock('@clerk/nextjs', () => ({ useUser: jest.fn() }));
 jest.mock('next/navigation', () => ({ redirect: jest.fn(() => { throw new Error('redirect'); }), useRouter: jest.fn() }));
 jest.mock('@/app/actions/medical', () => ({}));
 
+const originalFetch = global.fetch;
+beforeEach(() => {
+  global.fetch = jest.fn(() => new Promise<Response>(() => {}));
+});
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
 function viewer(roles: string[] | null, isLoaded = true) {
   jest.mocked(useUser).mockReturnValue({
     isLoaded, user: roles && { id: 'user_test', username: 'sam', publicMetadata: { roles } },
@@ -36,4 +44,16 @@ it('displays the creation action only to eligible users', () => {
   viewer(['author']);
   rerender(<StudioDashboard />);
   expect(screen.getByRole('button', { name: 'New Article' })).toBeVisible();
+});
+
+it('shows user management only to editors and administrators', () => {
+  viewer(['author', 'reviewer']);
+  const { rerender } = render(<StudioDashboard />);
+  expect(screen.queryByRole('link', { name: 'Manage Users' })).toBeNull();
+  viewer(['editor']);
+  rerender(<StudioDashboard />);
+  expect(screen.getByRole('link', { name: 'Manage Users' })).toHaveAttribute('href', '/studio/users');
+  viewer(['admin']);
+  rerender(<StudioDashboard />);
+  expect(screen.getByRole('link', { name: 'Manage Users' })).toBeVisible();
 });

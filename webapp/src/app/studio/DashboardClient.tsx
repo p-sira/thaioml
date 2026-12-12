@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen } from 'lucide-react';
+import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen, Users } from 'lucide-react';
 import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, editorialConcept, isArticleAssignedTo, usernames, type EditorialArticle } from '@/lib/editorial';
 import { fieldStyles } from '@/components/ui/FormField';
+import { buttonStyles } from '@/components/ui/Button';
 import { classNames } from '@/lib/classNames';
 import { ALL_ARTICLES, buildEditorialFolders, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
 
@@ -222,7 +223,10 @@ export default function DashboardClient({ articles, publishedArticles, published
           </div>
         </div>
 
-        <div className="flex-shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isEditor && <Link href="/studio/users" prefetch={false} className={buttonStyles({ variant: 'secondary' })}>
+            <Users className="w-4 h-4" aria-hidden="true" /> Manage Users
+          </Link>}
           {newArticleForm}
         </div>
       </header>
