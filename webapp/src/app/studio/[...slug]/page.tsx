@@ -3,18 +3,18 @@ import { getMarkdownFile } from '@/app/actions/github';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { clerkClient } from '@clerk/nextjs/server';
-import { getUserRoles, requireEditorialUser } from '@/lib/auth';
+import { requireEditorialUser } from '@/lib/auth';
 import matter from 'gray-matter';
 import { notFound } from 'next/navigation';
 import { isArticleAssignedTo } from '@/lib/editorial';
+import { canEditEditorialMetadata, editorialActor } from '@/lib/editorial-access';
 import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import { RecordStudioVisit } from '../studio-history';
 
-const EDITORIAL_ROLES = new Set(['admin', 'author', 'editor']);
-
 async function activeAuthorCanEdit(content: string, currentUsername: string) {
-  const activeAuthor = matter(content).data.active_author;
+  const { data } = matter(content);
+  const activeAuthor = data.active_author;
 
   if (
     typeof activeAuthor !== 'string'
@@ -32,7 +32,9 @@ async function activeAuthorCanEdit(content: string, currentUsername: string) {
     });
     const user = users.find(candidate => candidate.username === activeAuthor);
 
-    return Boolean(user && getUserRoles(user).some(role => EDITORIAL_ROLES.has(role)));
+    if (!user) return false;
+    const actor = editorialActor(activeAuthor, user.publicMetadata);
+    return actor.roles.includes('author') || canEditEditorialMetadata(data, actor);
   } catch (error) {
     console.error('Unable to verify active author permissions:', error);
     return false;
@@ -46,7 +48,7 @@ export default async function EditorRoute({
   params: Promise<{ slug: string[] }>,
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-  const { user, isEditor, isAuthor, isReviewer, isStudentReviewer } = await requireEditorialUser();
+  const { user, isEditor: hasEditorRole, isAuthor, isReviewer, isStudentReviewer } = await requireEditorialUser();
 
   const resolvedParams = await params;
   const resolvedSearchParams = await searchParams;
@@ -59,7 +61,7 @@ export default async function EditorRoute({
   let content = source.content;
   
   if (content === null) {
-    if (resolvedSearchParams.revise === '1' || (!isAuthor && !isEditor)) notFound();
+    if (resolvedSearchParams.revise === '1' || (!isAuthor && !hasEditorRole)) notFound();
     // Generate boilerplate for new files
     const requestedTitle = resolvedSearchParams.title;
     const requestedSnomedId = resolvedSearchParams.snomed_id;
@@ -85,7 +87,10 @@ export default async function EditorRoute({
     });
   }
 
-  if (!isEditor && (sha && !isStaged || !isArticleAssignedTo({ path: filePath, data: matter(content).data }, user.username || '', { isAuthor, isEditor, isReviewer, isStudentReviewer }))) notFound();
+  const actor = editorialActor(user.username ?? '', user.publicMetadata);
+  const data = matter(content).data;
+  const isEditor = sha ? canEditEditorialMetadata(data, actor) : hasEditorRole;
+  if (!isEditor && (sha && !isStaged || !isArticleAssignedTo({ path: filePath, data }, actor.username, { isAuthor, isEditor, isReviewer, isStudentReviewer }))) notFound();
 
   const currentAuthor = {
     id: user.id,

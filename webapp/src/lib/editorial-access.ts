@@ -1,13 +1,61 @@
+import { editorialFolderValues } from './editorial-folders';
+
+export const editorTitles = [
+  ['editor_in_chief', 'Editor-in-chief'],
+  ['division_editor', 'Division editor'],
+  ['section_editor', 'Section editor'],
+] as const;
+
+type EditorialScope = { divisions: string[]; sections: string[] };
+
 export interface EditorialActor {
   username: string;
   roles: string[];
+  scope?: EditorialScope;
 }
 
+const isScopedEditorRole = (role: string) => role === 'division_editor' || role === 'section_editor';
+
+export const isScopedEditor = (roles: string[]) => roles.some(isScopedEditorRole);
+
+export const isUnrestrictedEditor = (roles: string[]) =>
+  roles.includes('admin') || roles.includes('editor_in_chief') ||
+  (roles.includes('editor') && !isScopedEditor(roles));
+
 export const isEditorialRole = (role: string) =>
-  ['admin', 'editor', 'author', 'student_reviewer', 'reviewer'].includes(role);
+  isScopedEditorRole(role) ||
+  ['admin', 'editor', 'editor_in_chief', 'author', 'student_reviewer', 'reviewer'].includes(role);
 
 export const rolesFromMetadata = (metadata: { roles?: unknown } | null | undefined): string[] =>
   Array.isArray(metadata?.roles) ? metadata.roles.filter((role): role is string => typeof role === 'string') : [];
+
+export function editorialActor(username: string, metadata: {
+  roles?: unknown;
+  editorialDivisions?: unknown;
+  editorialSections?: unknown;
+}): EditorialActor {
+  const roles = rolesFromMetadata(metadata);
+  if (!isScopedEditor(roles)) return { username, roles };
+  return {
+    username,
+    roles,
+    scope: {
+      divisions: editorialFolderValues(metadata.editorialDivisions),
+      sections: editorialFolderValues(metadata.editorialSections),
+    },
+  };
+}
+
+function matchesLabels(value: unknown, labels: string[] | undefined) {
+  return Boolean(labels?.length && editorialFolderValues(value).some(label =>
+    labels.some(allowed => label.toLowerCase() === allowed.toLowerCase())));
+}
+
+export function canEditEditorialMetadata(data: { editorial_division?: unknown; editorial_section?: unknown }, actor: EditorialActor) {
+  return isUnrestrictedEditor(actor.roles)
+    || (actor.roles.includes('division_editor') && matchesLabels(data.editorial_division, actor.scope?.divisions))
+    || (actor.roles.includes('section_editor') && matchesLabels(data.editorial_section, actor.scope?.sections));
+}
 
 export const editorialUsername = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 export const assignmentRoles = ['author', 'student_reviewer', 'reviewer'] as const;
@@ -32,7 +80,7 @@ export function name(value: unknown): string {
 }
 
 export function canAccessEditorialMetadata(data: Record<string, unknown>, actor: EditorialActor) {
-  if (actor.roles.some(role => role === 'admin' || role === 'editor')) return true;
+  if (canEditEditorialMetadata(data, actor)) return true;
   const username = actor.username.toLowerCase();
   return (actor.roles.includes('author') && name(data.active_author) === username)
     || (actor.roles.includes('student_reviewer') && names(data.assigned_student_reviewers).includes(username))
@@ -44,7 +92,7 @@ export function editorialRoleFlags(roles: string[]) {
   const isAdmin = roles.includes('admin');
   return {
     isAdmin,
-    isEditor: isAdmin || roles.includes('editor'),
+    isEditor: isUnrestrictedEditor(roles) || isScopedEditor(roles),
     isAuthor: roles.includes('author'),
     isReviewer: roles.includes('reviewer'),
     isStudentReviewer: roles.includes('student_reviewer'),

@@ -27,6 +27,19 @@ describe('Editorial dashboard', () => {
   ];
   const draft = { path: 'webapp/content/docs/editorial/glaucoma.md', data: { title: 'Glaucoma', review_status: 'drafting', active_author: 'psira' } };
 
+  it.each([
+    { roles: ['editor_in_chief'], scope: undefined, data: {} },
+    { roles: ['division_editor'], scope: { divisions: ['Ophthalmology'], sections: [] }, data: { editorial_division: ['Ophthalmology'] } },
+    { roles: ['section_editor'], scope: { divisions: [], sections: ['Glaucoma'] }, data: { editorial_section: 'Glaucoma' } },
+  ])('shows drafts without a personal assignment in Active Articles for $roles', ({ roles, scope, data }) => {
+    const article = { ...draft, data: { ...draft.data, ...data, active_author: 'someone-else' } };
+    render(<DashboardClient actor={{ username: 'psira', roles, scope }} articles={[article]} publishedArticles={published}
+      currentUser="psira" isAdmin={false} isEditor isAuthor={false} isReviewer={false} isStudentReviewer={false} />);
+    expect(screen.getByRole('button', { name: 'Active Articles 1' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Glaucoma' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Asthma' })).not.toBeInTheDocument();
+  });
+
   it('searches both sources, prefers an existing draft, and opens published revisions', async () => {
     fetchPublished.mockResolvedValue(json(published));
     fetchBatch.mockResolvedValue(json({ articles: [draft], hubs: [], nextCursor: null }));

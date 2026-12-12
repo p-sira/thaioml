@@ -1,5 +1,5 @@
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
-import { assignmentRoleMask, canAccessEditorialMetadata, editorialRoleFlags, editorialUsername, type EditorialActor } from './editorial-access';
+import { assignmentRoleMask, canAccessEditorialMetadata, editorialUsername, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
 import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, shardPath } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
@@ -69,10 +69,11 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
 
   // A pinned offset of zero resumes a first-page index miss.
   if (!cursor || (offset > 0 && Number.isInteger(page))) {
-    const allDrafts = editorialRoleFlags(actor.roles)?.isEditor === true;
+    const allDrafts = isUnrestrictedEditor(actor.roles);
     const username = actor.username.toLowerCase();
     const mask = assignmentRoleMask(actor.roles);
-    const assignedPath = mask && editorialUsername.test(username) ? assignedDashboardPath(username, mask) : null;
+    const assignedPath = !isScopedEditor(actor.roles) && mask && editorialUsername.test(username)
+      ? assignedDashboardPath(username, mask) : null;
     const snapshotPath = allDrafts ? dashboardPath : assignedPath;
     const indexed = await githubQuery<TreeResult>(indexedBatchQuery, repository, token, {
       ...variables, manifest: `${ref}:${manifestPath}`, shard: `${ref}:${shardPath(page)}`,

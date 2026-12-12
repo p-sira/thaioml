@@ -7,7 +7,8 @@ import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, editorialConcept, isArticleAs
 import { fieldStyles } from '@/components/ui/FormField';
 import { buttonStyles } from '@/components/ui/Button';
 import { classNames } from '@/lib/classNames';
-import { ALL_ARTICLES, buildEditorialFolders, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
+import { ALL_ARTICLES, buildEditorialFolders, editorialFolderValues, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
+import { canEditEditorialMetadata, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from '@/lib/editorial-access';
 import { useRecentArticlePaths } from './studio-history';
 
 export interface DashboardClientProps {
@@ -17,6 +18,7 @@ export interface DashboardClientProps {
   publishedError?: boolean;
   historyUserId?: string;
   currentUser: string;
+  actor?: EditorialActor;
   isAdmin: boolean;
   isEditor: boolean;
   isAuthor: boolean;
@@ -62,6 +64,13 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
 
       <div className="text-xs text-foreground-muted flex flex-col gap-1">
         {data.assigned_editor && <div><span className="font-medium text-foreground">Assigned editor:</span> {data.assigned_editor}</div>}
+        {([
+          ['Divisions', data.editorial_division],
+          ['Sections', data.editorial_section],
+        ] as const).map(([label, value]) => {
+          const labels = editorialFolderValues(value);
+          return labels.length > 0 && <div key={label}><span className="font-medium text-foreground">{label}:</span> {labels.join(', ')}</div>;
+        })}
         {([
           ['Assigned student reviewers', data.assigned_student_reviewers],
           ['Assigned reviewers', data.assigned_reviewers],
@@ -112,20 +121,24 @@ function FolderNavigation({ folder, selected, onSelect, showCounts, depth = 0 }:
   );
 }
 
-export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination }: DashboardClientProps) {
+export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination }: DashboardClientProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
   const [visibleCount, setVisibleCount] = useState(EDITORIAL_DISPLAY_SIZE);
   const [folderId, setFolderId] = useState(ALL_ARTICLES);
+  const scopedEditor = Boolean(actor && isScopedEditor(actor.roles) && !isUnrestrictedEditor(actor.roles));
+  const chief = actor?.roles.includes('editor_in_chief') ?? false;
+  const canManageUsers = actor ? isUnrestrictedEditor(actor.roles) : isEditor;
   const visibleArticles = useMemo(() => {
     const drafts = articles.filter(article =>
       isAdmin || isEditor || isArticleAssignedTo(article, currentUser, { isEditor, isAuthor, isReviewer, isStudentReviewer })
     );
     if (!isEditor || !publishedArticles) return drafts;
     const draftPaths = new Set(drafts.map(article => article.path));
-    return [...drafts, ...publishedArticles.filter(article => !draftPaths.has(revisionPath(article)))];
-  }, [articles, publishedArticles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer]);
+    return [...drafts, ...publishedArticles.filter(article => !draftPaths.has(revisionPath(article)) &&
+      (!scopedEditor || actor && canEditEditorialMetadata(article.data, actor)))];
+  }, [articles, publishedArticles, currentUser, actor, scopedEditor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer]);
   const recentArticles = useRecentArticlePaths(historyUserId).flatMap(path => {
     const article = visibleArticles.find(candidate => revisionPath(candidate) === path);
     return article ? [article] : [];
@@ -156,9 +169,10 @@ export default function DashboardClient({ articles, publishedArticles, published
     const myActiveArticles: EditorialArticle[] = [];
     const archivedArticles: EditorialArticle[] = [];
     if (!searching) {
-      const roles = { isEditor, isAuthor, isReviewer, isStudentReviewer };
+      const roles = { isEditor: isEditor && !scopedEditor, isAuthor, isReviewer, isStudentReviewer };
       for (const article of filteredArticles) {
-        if (!isPublished(article) && isArticleAssignedTo(article, currentUser, roles)) {
+        if (!isPublished(article) && (chief || (scopedEditor && actor && canEditEditorialMetadata(article.data, actor))
+          || isArticleAssignedTo(article, currentUser, roles))) {
           myActiveArticles.push(article);
         } else {
           archivedArticles.push(article);
@@ -166,7 +180,7 @@ export default function DashboardClient({ articles, publishedArticles, published
       }
     }
     return { myActiveArticles, archivedArticles };
-  }, [filteredArticles, searching, currentUser, isEditor, isAuthor, isReviewer, isStudentReviewer]);
+  }, [filteredArticles, searching, currentUser, actor, chief, scopedEditor, isEditor, isAuthor, isReviewer, isStudentReviewer]);
 
   const displayedArticles = searching ? filteredArticles : activeTab === 'active' ? myActiveArticles : archivedArticles;
   const showPublishedState = isEditor && (searching || activeTab === 'archived');
@@ -233,7 +247,7 @@ export default function DashboardClient({ articles, publishedArticles, published
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isEditor && <Link href="/studio/users" prefetch={false} className={buttonStyles({ variant: 'secondary' })}>
+          {canManageUsers && <Link href="/studio/users" prefetch={false} className={buttonStyles({ variant: 'secondary' })}>
             <Users className="w-4 h-4" aria-hidden="true" /> Manage Users
           </Link>}
           {newArticleForm}
@@ -272,7 +286,7 @@ export default function DashboardClient({ articles, publishedArticles, published
                 : 'border-transparent text-foreground-muted hover:text-foreground hover:border-border'}
             `}
           >
-            My Active Articles
+            {chief || scopedEditor ? 'Active Articles' : 'My Active Articles'}
             {draftsComplete && <span className={`ml-3 py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'active' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
               {myActiveArticles.length}
             </span>}

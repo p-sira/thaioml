@@ -29,6 +29,14 @@ const studentRequest: ReviewRequest = { kind: 'student', reviewer: 'kk', confirm
 const professorRequest: ReviewRequest = { kind: 'professional', reviewer: 'prof', confirmed: true };
 
 describe('Editorial credits and review custody', () => {
+  it('uses saved section labels to authorize editorial decisions on an existing draft', async () => {
+    const actor = { username: 'sira', roles: ['section_editor', 'author'], scope: { divisions: [], sections: ['Bacteria'] } };
+    const labeled = edit(initial, { editorial_section: ['Bacteria'] });
+    const approval = edit(labeled, { review_status: 'approved' });
+    await expect(save(initial, labeled, actor)).rejects.toThrow('gain editorial access');
+    await expect(save(labeled, approval, actor)).resolves.toContain('review_status: approved');
+  });
+
   it('approves and permits publication after student review, preserving the review in history when the student becomes a co-author', async () => {
     const student = await save(initial, initial, kk, studentRequest);
     expect(matter(student).data).toMatchObject({ student_reviewers: ['kk'], reviewers: [], review_status: 'approved' });

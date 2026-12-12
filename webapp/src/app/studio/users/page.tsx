@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { clerkClient, type User } from '@clerk/nextjs/server';
 import { ArrowLeft, Users } from 'lucide-react';
 import { requireEditorialUser, getUserRoles } from '@/lib/auth';
+import { isUnrestrictedEditor } from '@/lib/editorial-access';
 import { Button } from '@/components/ui/Button';
 import { FormField, fieldStyles } from '@/components/ui/FormField';
 import RoleAssignment from './RoleAssignment';
@@ -10,8 +11,8 @@ import RoleAssignment from './RoleAssignment';
 export const dynamic = 'force-dynamic';
 
 export default async function StudioUsersPage({ searchParams }: { searchParams: Promise<{ q?: string | string[] }> }) {
-  const { user: actor, isEditor } = await requireEditorialUser('/studio/users');
-  if (!isEditor) redirect('/studio');
+  const { user: actor } = await requireEditorialUser('/studio/users');
+  if (!isUnrestrictedEditor(getUserRoles(actor))) redirect('/studio');
 
   const { q } = await searchParams;
   const query = typeof q === 'string' ? q.trim() : '';

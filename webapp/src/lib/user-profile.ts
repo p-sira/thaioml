@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isUnrestrictedEditor } from './editorial-access'
 
 const text = (max: number) => z.string().trim().max(max)
 const entries = (max: number, item: z.ZodType<string>) => z.array(item).max(max).transform(values => [...new Set(values)])
@@ -30,7 +31,7 @@ export type PublicProfile = z.infer<typeof publicProfileSchema>
 export type ProfileCredentials = z.infer<typeof credentialsSchema>
 
 export function canVerifyMedicalCredentials(roles: string[]): boolean {
-  return roles.includes('admin') || roles.includes('editor')
+  return isUnrestrictedEditor(roles)
 }
 
 export function readPublicProfile(metadata: Record<string, unknown>): PublicProfile {

@@ -9,7 +9,7 @@ import { attachmentImage } from '@/lib/image-bytes';
 import { branchHead, commitFiles, gitBlobSha, listGitImages, readGitImage } from '@/lib/github-media';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, publicRepository, type Repository } from '@/lib/github-config';
-import { isEditorialRole, rolesFromMetadata } from '@/lib/editorial-access';
+import { canEditEditorialMetadata, editorialActor, editorialRoleFlags, rolesFromMetadata } from '@/lib/editorial-access';
 import {
   assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished,
   prepareEditorialDocument, type ReviewRequest,
@@ -28,9 +28,9 @@ async function getEditorialStore(octokit: Octokit) {
 async function editorialUser() {
   const user = await currentUser();
   if (!user) throw new Error('Unauthorized');
-  const roles = rolesFromMetadata(user.publicMetadata);
-  if (!user.username || !roles.some(isEditorialRole)) throw new Error('Forbidden');
-  return { user, actor: { username: user.username, roles } };
+  const actor = editorialActor(user.username ?? '', user.publicMetadata);
+  if (!actor.username || !editorialRoleFlags(actor.roles)) throw new Error('Forbidden');
+  return { user, actor };
 }
 
 async function reviewerRoles(username: string) {
@@ -93,7 +93,7 @@ async function editableMediaDraft(filePath: string, expectedSha: string) {
   if (!draft) throw new Error('Save the editorial draft before managing images.');
   assertExpectedRevision(draft.sha, expectedSha);
   const { data, content: body } = parseArticleDocument(draft.content);
-  const editor = actor.roles.some(role => role === 'admin' || role === 'editor');
+  const editor = canEditEditorialMetadata(data, actor);
   const author = actor.roles.includes('author') && typeof data.active_author === 'string' && data.active_author.toLowerCase() === actor.username.toLowerCase();
   if ((!editor && !author) || !['accepted', 'drafting', 'in_review', 'approved'].includes(data.review_status)) {
     throw new Error('Only the active author or an editor may manage images in a saved draft.');
@@ -164,8 +164,7 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   // Reject unauthorized or stale changes before any branch mutations.
   const initial = await readEditorialSource(octokit, repository, filePath, head);
   assertExpectedRevision(initial.sha, expectedSha);
-  if (initial.content && (!canAccessEditorialDocument(initial.content, actor)
-    || (!initial.draftSha && !actor.roles.some(role => role === 'admin' || role === 'editor')))) {
+  if (initial.content && !canAccessEditorialDocument(initial.content, actor, !initial.draftSha)) {
     throw new Error('You are not assigned to this article.');
   }
   if (reviewRequest && !initial.draftSha) throw new Error('Save the editorial draft before recording a review.');
@@ -191,8 +190,7 @@ export async function getMarkdownFile(filePath: string) {
   const octokit = getOctokit();
   const { repository } = await getEditorialStore(octokit);
   const { content, sha, draftSha } = await readEditorialSource(octokit, repository, filePath);
-  if (content !== null && (!canAccessEditorialDocument(content, actor)
-    || (!draftSha && !actor.roles.some(role => role === 'admin' || role === 'editor')))) {
+  if (content !== null && !canAccessEditorialDocument(content, actor, !draftSha)) {
     return { content: null, sha: null, isStaged: false, forbidden: true };
   }
   return { content, sha, isStaged: Boolean(draftSha), forbidden: false };
@@ -204,7 +202,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   assertArticlePath(newPath, 'articles');
   if (oldPath.replace('/editorial/', '/articles/') !== newPath) throw new Error('Invalid publication destination.');
   const { user, actor } = await editorialUser();
-  if (!actor.roles.some(role => role === 'admin' || role === 'editor')) throw new Error('Only editors may publish articles.');
+  if (!editorialRoleFlags(actor.roles)?.isEditor) throw new Error('Only editors may publish articles.');
   const octokit = getOctokit();
   const { repository, sha: head } = await getEditorialStore(octokit);
   const draft = await readFile(octokit, repository, oldPath, head);

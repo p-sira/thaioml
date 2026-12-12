@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { loadEditorialBatch } from '@/lib/editorial-dashboard';
 import { githubQuery } from '@/lib/github-query';
+import { editorialActor } from '@/lib/editorial-access';
 
 jest.mock('@/lib/github-query', () => ({ ...jest.requireActual('@/lib/github-query'), githubQuery: jest.fn() }));
 jest.mock('@/lib/github-config', () => ({
@@ -28,7 +29,7 @@ afterEach(() => {
   query.mockReset();
 });
 
-it.each(['editor', 'admin'])('streams the private dashboard for an %s with one GitHub blob request', async role => {
+it.each(['editor', 'admin', 'editor_in_chief'])('streams the private dashboard for an %s with one GitHub blob request', async role => {
   query.mockResolvedValueOnce(indexed);
   const snapshot = Response.json({ articles: [article], collections: [], hubs: [], nextCursor: null });
   const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(snapshot);
@@ -38,6 +39,24 @@ it.each(['editor', 'admin'])('streams the private dashboard for an %s with one G
   expect(read).toHaveBeenCalledWith(`https://api.github.com/repos/example/editorial/git/blobs/${dashboard}`,
     expect.objectContaining({ redirect: 'error', cache: 'no-store' }));
   expect(query).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { role: 'division_editor', metadata: { editorialDivisions: ['Medical Microbiology'] }, data: { editorial_division: ['microbiology'] }, other: { specialty: ['Microbiology'], editorial_section: ['Microbiology'] } },
+  { role: 'section_editor', metadata: { editorialSections: ['Bacteria'] }, data: { editorial_section: '  bacteria  ' }, other: { parents: ['409822003'], editorial_division: ['Bacteria'] } },
+])('filters the private index to explicit labels for $role, even with a legacy role', async ({ role, metadata, data, other }) => {
+  const match = { ...article, data };
+  const unrelated = { path: 'webapp/content/docs/editorial/other.md', data: other };
+  query.mockResolvedValueOnce({
+    ...indexed,
+    manifest: { text: JSON.stringify({ version: 1, tree, count: 2, shards: [shard], dashboard, assignedDashboards: {} }) },
+    shard: { oid: shard, text: JSON.stringify([match, unrelated]) },
+  });
+  const read = jest.spyOn(globalThis, 'fetch');
+  const actor = editorialActor('viewer', { roles: ['editor', role, 'author'], ...metadata });
+  expect(await loadEditorialBatch(actor, null)).toEqual({ articles: [match], collections: [], hubs: [], nextCursor: null });
+  expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({ includeDashboard: false }));
+  expect(read).not.toHaveBeenCalled();
 });
 
 it('filters the shard for an author even if GitHub returns a dashboard pointer', async () => {

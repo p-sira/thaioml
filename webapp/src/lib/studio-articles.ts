@@ -1,17 +1,18 @@
 import { loadEditorialBatch } from './editorial-dashboard';
 import { gitOid } from './editorial-index';
-import { isEditorialRole, rolesFromMetadata } from './editorial-access';
+import { editorialActor, isEditorialRole } from './editorial-access';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
-type Viewer = { username: string | null; publicMetadata: { roles?: unknown } };
+type Viewer = { username: string | null; publicMetadata: Parameters<typeof editorialActor>[1] };
 
 export async function studioArticles(request: Request, currentUser: () => Promise<Viewer | null>) {
   try {
     const user = await currentUser();
     if (!user) return new Response(null, { status: 401, headers });
-    const roles = rolesFromMetadata(user.publicMetadata);
-    if (!user.username || !roles.some(isEditorialRole)) return new Response(null, { status: 403, headers });
+    if (!user.username) return new Response(null, { status: 403, headers });
+    const actor = editorialActor(user.username, user.publicMetadata);
+    if (!actor.roles.some(isEditorialRole)) return new Response(null, { status: 403, headers });
 
     const params = new URL(request.url).searchParams;
     const tree = params.get('tree');
@@ -22,7 +23,7 @@ export async function studioArticles(request: Request, currentUser: () => Promis
       return new Response(null, { status: 400, headers });
     }
 
-    const batch = await loadEditorialBatch({ username: user.username, roles }, tree ? { tree, offset } : null);
+    const batch = await loadEditorialBatch(actor, tree ? { tree, offset } : null);
     if (batch && 'dashboard' in batch) {
       return new Response(batch.dashboard, { headers: { ...headers, 'Content-Type': 'application/json' } });
     }

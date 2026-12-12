@@ -2,13 +2,13 @@
 
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { getUserRoles } from '@/lib/auth';
-import { editorialRoleFlags } from '@/lib/editorial-access';
+import { isUnrestrictedEditor } from '@/lib/editorial-access';
 import { isAssignableEditorialRole } from '@/lib/editorial-roles';
 
 export async function assignEditorialRoles(targetUserId: string, requestedRoles: unknown): Promise<{ error: string | null; roles?: string[] }> {
   try {
     const actor = await currentUser();
-    if (!actor || !editorialRoleFlags(getUserRoles(actor))?.isEditor) {
+    if (!actor || !isUnrestrictedEditor(getUserRoles(actor))) {
       return { error: 'Editor or administrator access is required.' };
     }
     if (typeof targetUserId !== 'string' || !/^user_[a-zA-Z0-9]{1,100}$/.test(targetUserId)) {

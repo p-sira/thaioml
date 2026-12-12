@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { parseArticleDocument, stringifyArticleDocument } from './article-document';
 import MarkdownIt from 'markdown-it';
 import { editorialFolderValues } from './editorial-folders';
-import { canAccessEditorialMetadata, isEditorialRole, name, names, type EditorialActor } from './editorial-access';
+import { canAccessEditorialMetadata, canEditEditorialMetadata, isEditorialRole, isUnrestrictedEditor, name, names, type EditorialActor } from './editorial-access';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
@@ -85,9 +85,10 @@ export function draftFromPublished(content: string) {
   return stringifyArticleDocument(body, { ...data, review_status: 'drafting' });
 }
 
-export function canAccessEditorialDocument(content: string, actor: EditorialActor) {
-  if (actor.roles.some(role => role === 'admin' || role === 'editor')) return true;
-  return canAccessEditorialMetadata(parseArticleDocument(content).data, actor);
+export function canAccessEditorialDocument(content: string, actor: EditorialActor, editorOnly = false) {
+  if (isUnrestrictedEditor(actor.roles)) return true;
+  const data = parseArticleDocument(content).data;
+  return editorOnly ? canEditEditorialMetadata(data, actor) : canAccessEditorialMetadata(data, actor);
 }
 
 /** All completed review credits are derived on the server from trusted history.
@@ -110,7 +111,10 @@ export async function prepareEditorialDocument({
   const old = previous ? parseArticleDocument(previous) : null;
   const before = old?.data ?? {};
   const { data, content: body } = parseArticleDocument(proposed);
-  const editor = actor.roles.some(role => role === 'editor' || role === 'admin');
+  const editor = canEditEditorialMetadata(old ? before : data, actor);
+  if (!editor && canEditEditorialMetadata(data, actor)) {
+    throw new Error('You cannot use a label change to gain editorial access to this article.');
+  }
   const author = actor.roles.includes('author');
   const oldStatus = before.review_status || 'pitch';
   let status = data.review_status || 'pitch';
