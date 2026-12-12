@@ -1,9 +1,14 @@
-import { clerkClient, User } from '@clerk/nextjs/server';
+import { clerkClient, currentUser, User } from '@clerk/nextjs/server';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { Archive } from 'lucide-react';
+import { Archive, Building2, Mail, ExternalLink, Pencil } from 'lucide-react';
 import { getArticleCredits } from '@/lib/article-credits';
+import { getUserRoles } from '@/lib/auth';
 import { source } from '@/lib/source';
+import { canVerifyMedicalCredentials, readProfileCredentials, readPublicProfile } from '@/lib/user-profile';
+import { buttonStyles } from '@/components/ui/Button';
+import CredentialSettings from './CredentialSettings';
+import ProfileBadges from './ProfileBadges';
 
 export default async function UserProfilePage({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
@@ -34,6 +39,13 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
   
   const user = users[0];
   const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username || 'Unknown';
+  const profile = readPublicProfile(user.privateMetadata);
+  const credentials = readProfileCredentials(user.privateMetadata);
+  const isAdmin = getUserRoles(user).includes('admin');
+  const viewer = await currentUser();
+  const isOwner = viewer?.id === user.id;
+  const canManageCredentials = viewer && !isOwner && canVerifyMedicalCredentials(getUserRoles(viewer));
+  const hasDetails = profile.bio || profile.affiliations.length > 0 || profile.links.length > 0 || profile.contactEmail;
   
   // Use the compiled library metadata, which is also available on Workers.
   const hasCredit = (names: string[]) => names.some(name => name.toLowerCase() === user.username?.toLowerCase());
@@ -52,63 +64,112 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
     });
   
   return (
-    <div className="min-h-screen p-8 max-w-4xl mx-auto pt-12">
-      <div className="flex flex-col md:flex-row md:items-center gap-8 mb-16 bg-card border rounded-2xl p-8 shadow-sm">
-        {user.imageUrl ? (
-          <img src={user.imageUrl} alt={name} className="w-32 h-32 md:w-40 md:h-40 rounded-full border-4 border-primary/20 shadow-md object-cover" />
-        ) : (
-          <div className="w-32 h-32 md:w-40 md:h-40 rounded-full bg-secondary text-secondary-foreground flex items-center justify-center text-4xl font-bold shadow-sm">
-            {name.charAt(0).toUpperCase()}
-          </div>
-        )}
-        <div className="flex-1">
-          <h1 className="text-4xl md:text-5xl font-extrabold text-foreground tracking-tight">{name}</h1>
-          <p className="text-xl text-muted-foreground mt-2 font-medium">@{user.username}</p>
-          <div className="mt-4 flex gap-3">
-            <span className="inline-flex items-center rounded-md bg-primary/10 px-2.5 py-0.5 text-sm font-medium text-primary">
-              {contributedArticles.length} Contributions
-            </span>
-          </div>
-        </div>
-      </div>
-      
-      <div>
-        <h2 className="text-2xl font-semibold mb-6 border-b pb-4 flex items-center gap-2">
-          <Archive className="w-6 h-6 text-primary" />
-          Article Contributions
-        </h2>
-        
-        {contributedArticles.length === 0 ? (
-          <div className="text-center py-12 bg-muted/30 rounded-xl border border-dashed">
-            <p className="text-muted-foreground text-lg">No contributions found for this user.</p>
-          </div>
-        ) : (
-          <div className="grid gap-5 md:grid-cols-2">
-            {contributedArticles.map((article) => (
-              <Link
-                key={article.url}
-                href={article.url}
-                className="group block p-6 border rounded-xl shadow-sm hover:shadow-md transition-all hover:-translate-y-1 bg-card hover:border-primary/50 text-card-foreground"
-              >
-                <div className="flex flex-wrap gap-2 mb-4">
-                  {article.roles.map(role => (
-                    <span key={role} className="px-2.5 py-1 bg-secondary text-secondary-foreground text-xs rounded-full font-semibold shadow-sm">
-                      {role}
-                    </span>
-                  ))}
-                  {article.type && (
-                    <span className="px-2.5 py-1 border text-xs rounded-full text-muted-foreground uppercase tracking-wider font-medium">
-                      {article.type}
-                    </span>
-                  )}
+    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] lg:gap-8">
+        <div className="min-w-0 space-y-4">
+          <section aria-label="Profile" className="rounded-xl border border-border bg-background p-5 sm:p-6">
+            <div className="flex items-center gap-4 lg:flex-col lg:items-start">
+              {user.imageUrl ? (
+                <img src={user.imageUrl} alt="" className="size-20 lg:size-24 rounded-full border border-border object-cover shrink-0" />
+              ) : (
+                <div aria-hidden="true" className="size-20 lg:size-24 rounded-full bg-surface text-foreground-strong flex items-center justify-center text-3xl font-semibold shrink-0">
+                  {name.charAt(0).toUpperCase()}
                 </div>
-                <h3 className="text-xl font-bold group-hover:text-primary transition-colors line-clamp-2">
-                  {article.title}
-                </h3>
+              )}
+              <div className="min-w-0">
+                <h1 className="text-2xl sm:text-3xl font-bold text-foreground-strong tracking-tight wrap-break-word">{name}</h1>
+                {user.username && <p className="text-sm text-foreground-muted mt-1 wrap-break-word">@{user.username}</p>}
+              </div>
+            </div>
+            <ProfileBadges credentials={credentials} isAdmin={isAdmin} />
+            {isOwner && (
+              <Link href="/settings#/public-profile" className={buttonStyles({ variant: 'secondary', size: 'sm', className: 'mt-4 w-full sm:w-auto lg:w-full' })}>
+                <Pencil size={14} aria-hidden="true" /> Edit profile
               </Link>
-            ))}
+            )}
+
+            {hasDetails && (
+              <div className="mt-5 pt-5 border-t border-border space-y-5 text-sm leading-relaxed">
+                {profile.bio && (
+                  <div>
+                    <h2 className="font-semibold text-foreground-strong mb-1.5">About</h2>
+                    <p className="whitespace-pre-wrap wrap-break-word">{profile.bio}</p>
+                  </div>
+                )}
+                {profile.affiliations.length > 0 && (
+                  <div>
+                    <h2 className="font-semibold text-foreground-strong mb-1.5">Affiliations</h2>
+                    <ul className="space-y-2">
+                      {profile.affiliations.map(value => (
+                        <li key={value} className="flex items-start gap-2 text-foreground-muted">
+                          <Building2 size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+                          <span className="min-w-0 wrap-break-word">{value}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {profile.links.length > 0 && (
+                  <div>
+                    <h2 className="font-semibold text-foreground-strong mb-1.5">Links</h2>
+                    <ul className="space-y-2">
+                      {profile.links.map(url => (
+                        <li key={url}>
+                          <a href={url} rel="nofollow ugc noopener noreferrer" target="_blank" className="flex items-start gap-2 text-accent hover:underline underline-offset-4">
+                            <ExternalLink size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
+                            <span className="min-w-0 wrap-anywhere">{url.replace(/^https?:\/\//i, '')}</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {profile.contactEmail && (
+                  <div>
+                    <h2 className="font-semibold text-foreground-strong mb-1.5">Contact</h2>
+                    <a href={`mailto:${encodeURIComponent(profile.contactEmail).replace('%40', '@')}`} className="flex items-start gap-2 text-accent hover:underline underline-offset-4">
+                      <Mail size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+                      <span className="min-w-0 wrap-anywhere">{profile.contactEmail}</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+          {canManageCredentials && <CredentialSettings userId={user.id} credentials={credentials} />}
+        </div>
+
+        <section aria-labelledby="contributions-heading" className="min-w-0 rounded-xl border border-border bg-background">
+          <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-border">
+            <h2 id="contributions-heading" className="flex items-center gap-2 text-lg font-semibold text-foreground-strong">
+              <Archive size={20} className="shrink-0 text-foreground-muted" aria-hidden="true" />
+              Article contributions
+            </h2>
+            <span aria-label={`${contributedArticles.length} contributions`} className="shrink-0 rounded-full bg-surface px-2.5 py-0.5 text-sm font-medium tabular-nums text-foreground-muted">{contributedArticles.length}</span>
           </div>
-        )}
+
+          {contributedArticles.length === 0 ? (
+            <div className="px-5 sm:px-6 py-10 text-center text-sm text-foreground-muted">
+              No published article contributions yet.
+            </div>
+          ) : (
+            <ul className="divide-y divide-border">
+              {contributedArticles.map(article => (
+                <li key={article.url}>
+                  <Link href={article.url} className="group block px-5 sm:px-6 py-4 transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2">
+                    <h3 className="font-semibold text-foreground-strong group-hover:text-accent wrap-break-word">{article.title}</h3>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
+                      {article.roles.map(role => (
+                        <span key={role} className="rounded-md bg-surface border border-border px-2 py-0.5 font-medium text-foreground">{role}</span>
+                      ))}
+                      {article.type && <span className="text-foreground-muted capitalize">{article.type}</span>}
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
     </div>
   );

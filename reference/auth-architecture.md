@@ -47,6 +47,12 @@ Use `require_role(...)` on protected routes. Do not decode tokens without signat
 - Editorial assignments, cumulative author/editor credit, and review records store usernames. Preserve that representation during focused changes.
 - A migration to stable structured user references must update Studio editing, article frontmatter, profile lookup, rendering, and existing content together.
 
+### Public profiles and verified credentials
+
+- Clerk private metadata stores `thaiomlProfile` (optional public bio, affiliations, links, and contact email) and `thaiomlCredentials` (verified medical degree and board-certified specialties). The server exposes only validated profile fields and badge data; account emails and other metadata are never used as public contact details. Private metadata avoids adding profile data to JWT claims.
+- Signed-in users may update only their own `thaiomlProfile` through the validated server action. An editor or administrator may set or revoke another user's medical credentials after verification. Users cannot verify their own credentials; another editor, administrator or trusted Clerk operator must verify them.
+- The ThaiOML admin badge is derived from the existing `admin` role. Medical badges are descriptive credentials and confer no editorial permissions. Affiliations, bio and links are self-reported. A board-certified specialty requires a verified medical degree; show only the specialist badge when specialties are present, alongside any independent administrator badge. No credentials are inferred from editorial roles.
+
 ## Verification
 
 Exercise missing, expired, malformed, insufficient-role, and permitted-role tokens. Confirm frontend redirects and API status codes without logging bearer tokens or complete JWT payloads.
