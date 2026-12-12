@@ -1,9 +1,10 @@
 'use client'
 
 import { useUser } from '@clerk/nextjs'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { getBrowserCookie, setBrowserCookie } from '@/lib/browserCookies'
-import { isTheme, type Theme } from '@/lib/theme'
+import { applyCurrentTheme } from '@/lib/browserTheme'
+import { isTheme } from '@/lib/theme'
 
 const THEME_MAX_AGE = 60 * 60 * 24 * 365
 
@@ -24,7 +25,7 @@ function ClerkThemeSync({ children }: { children: React.ReactNode }) {
 
       if (dbTheme !== localTheme) {
         setBrowserCookie('thaioml-theme', dbTheme, THEME_MAX_AGE)
-        applyThemeVariables(dbTheme)
+        applyCurrentTheme()
       }
     }
   }, [user, isLoaded])
@@ -34,35 +35,20 @@ function ClerkThemeSync({ children }: { children: React.ReactNode }) {
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const isClerkEnabled = process.env.NEXT_PUBLIC_CLERK_ENABLED !== 'false'
-  const initialized = useRef(false)
-
-  // Apply theme from cookie / system preference on mount and listen for changes.
+  // Apply the current theme on mount and when the system preference changes.
   // This runs regardless of Clerk state.
   useEffect(() => {
-    if (initialized.current) return
-    initialized.current = true
-
-    const applyCurrent = () => {
-      const savedTheme = getBrowserCookie('thaioml-theme');
-      const theme: Theme = isTheme(savedTheme)
-        ? savedTheme
-        : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'darkroom' : 'leuko';
-      applyThemeVariables(theme)
-    }
-
-    applyCurrent()
+    applyCurrentTheme()
 
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleMediaChange = () => {
       if (!isTheme(getBrowserCookie('thaioml-theme'))) {
-        applyCurrent();
+        applyCurrentTheme();
       }
     };
     mediaQuery.addEventListener('change', handleMediaChange);
 
-    window.addEventListener('theme-change', applyCurrent)
     return () => {
-      window.removeEventListener('theme-change', applyCurrent)
       mediaQuery.removeEventListener('change', handleMediaChange);
     }
   }, [])
@@ -74,9 +60,4 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return <ClerkThemeSync>{children}</ClerkThemeSync>
   }
   return <>{children}</>
-}
-
-function applyThemeVariables(theme: Theme) {
-  // We apply CSS variables that align with Mkdocs Material for consistency across apps
-  document.body.setAttribute('data-md-color-scheme', theme)
 }

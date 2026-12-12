@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { updateThemeSettings } from '../actions/theme'
 import { Button } from '@/components/ui/Button'
 import { statusMessageStyles } from '@/components/ui/FormField'
-import { getBrowserCookie, setBrowserCookie } from '@/lib/browserCookies'
+import { setBrowserCookie } from '@/lib/browserCookies'
+import { getDisplayedTheme, setThemePreview, subscribeToTheme } from '@/lib/browserTheme'
 import { isTheme, THEMES, type Theme } from '@/lib/theme'
 
 const THEME_MAX_AGE = 60 * 60 * 24 * 365
@@ -15,41 +16,27 @@ export default function ThemeSettings({
 }: {
   initialTheme?: string
 }) {
-  const [theme, setTheme] = useState<Theme>(isTheme(initialTheme) ? initialTheme : 'leuko')
+  const theme = useSyncExternalStore(subscribeToTheme, getDisplayedTheme, () => null)
+    ?? (isTheme(initialTheme) ? initialTheme : 'leuko')
   const [isSaving, setIsSaving] = useState(false)
   const [message, setMessage] = useState('')
   const router = useRouter()
 
-  // Apply theme for preview when selected
-  useEffect(() => {
-    document.body.setAttribute('data-md-color-scheme', theme)
-    window.dispatchEvent(new Event('theme-change'))
+  // Leaving display settings discards any unsaved preview.
+  useEffect(() => () => setThemePreview(null), [])
 
-    // Cleanup function to revert to initial theme if component unmounts without saving
-    // Note: The handleSave function dispatches 'theme-change' which re-reads the cookie,
-    // but if we just navigate away, we want to revert to the saved state.
-    return () => {
-      // We read the cookie to revert to the saved state, or fallback to initialTheme
-      const savedTheme = getBrowserCookie('thaioml-theme')
-      const themeToRevertTo = isTheme(savedTheme) ? savedTheme : (isTheme(initialTheme) ? initialTheme : 'leuko')
-      document.body.setAttribute('data-md-color-scheme', themeToRevertTo)
-      window.dispatchEvent(new Event('theme-change'))
-    }
-  }, [theme, initialTheme])
-
+  const handleSelect = (selectedTheme: Theme) => {
+    setMessage('')
+    setThemePreview(selectedTheme)
+  }
 
   const handleSave = async () => {
     setIsSaving(true)
     setMessage('')
     try {
-      // 1. Save to cookies synchronously
-      setBrowserCookie('thaioml-theme', theme, THEME_MAX_AGE)
-
-      // 2. Dispatch custom event for ThemeProvider to pick up instantly without reload
-      window.dispatchEvent(new Event('theme-change'))
-
-      // 3. Save to Clerk metadata asynchronously
       await updateThemeSettings(theme)
+      setBrowserCookie('thaioml-theme', theme, THEME_MAX_AGE)
+      setThemePreview(null)
 
       router.refresh()
       setMessage('Preferences saved successfully.')
@@ -71,7 +58,10 @@ export default function ThemeSettings({
           {THEMES.map((t) => (
             <button
               key={t.id}
-              onClick={() => setTheme(t.id)}
+              type="button"
+              onClick={() => handleSelect(t.id)}
+              disabled={isSaving}
+              aria-pressed={theme === t.id}
               className={`p-3 border rounded-lg text-sm font-medium transition-all duration-300 ${theme === t.id
                 ? 'border-blue-600 bg-blue-600/10 text-blue-600'
                 : 'border-foreground/20 hover:border-foreground/30 text-foreground/80'
