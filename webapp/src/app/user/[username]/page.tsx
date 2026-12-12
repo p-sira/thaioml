@@ -65,11 +65,9 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
                 </div>
               )}
               <div className="min-w-0">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <h1 className="min-w-0 text-2xl sm:text-3xl font-bold text-foreground-strong tracking-tight wrap-break-word">{name}</h1>
-                  <ProfileBadges credentials={credentials} isAdmin={roles.includes('admin')} roles={roles} />
-                </div>
+                <h1 className="min-w-0 text-2xl sm:text-3xl font-bold text-foreground-strong tracking-tight wrap-break-word">{name}</h1>
                 {user.username && <p className="text-sm text-foreground-muted mt-1 wrap-break-word">@{user.username}</p>}
+                <ProfileBadges credentials={credentials} isAdmin={roles.includes('admin')} roles={roles} />
               </div>
             </div>
             {credentials.specialties.length > 0 && (
