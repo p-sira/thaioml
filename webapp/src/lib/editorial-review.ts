@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import matter from 'gray-matter';
 import MarkdownIt from 'markdown-it';
 import { editorialFolderValues } from './editorial-folders';
+import { canAccessEditorialMetadata, isEditorialRole, name, names, type EditorialActor } from './editorial-access';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
@@ -16,10 +17,6 @@ interface ReviewRecord {
   reviewed_at: string;
   recorded_by: string;
 }
-export interface EditorialActor {
-  username: string;
-  roles: string[];
-}
 
 const statuses = ['pitch', 'accepted', 'drafting', 'in_review', 'approved', 'published'];
 const assignmentKeys = ['active_author', 'assigned_editor', 'assigned_student_reviewers', 'assigned_reviewers'];
@@ -27,27 +24,6 @@ const creditKeys = ['authors', 'editors'];
 const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review'];
 const folderKeys = ['editorial_division', 'editorial_section'];
 const nonContentKeys = new Set([...assignmentKeys, ...creditKeys, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory']);
-
-export const isEditorialRole = (role: string) =>
-  ['admin', 'editor', 'author', 'student_reviewer', 'reviewer'].includes(role);
-
-export const rolesFromMetadata = (metadata: { roles?: unknown } | null | undefined): string[] =>
-  Array.isArray(metadata?.roles) ? metadata.roles.filter((role): role is string => typeof role === 'string') : [];
-
-function names(value: unknown): string[] {
-  if (value == null || value === '') return [];
-  const list = typeof value === 'string' ? value.split(',').map(name => name.trim()) : value;
-  if (!Array.isArray(list) || list.some(name => typeof name !== 'string' || !/^[A-Za-z0-9_.-]{1,100}$/.test(name) || name === '.' || name === '..')) {
-    throw new Error('Credits and assignments must contain valid ThaiOML usernames.');
-  }
-  return [...new Set(list.map(name => name.toLowerCase()))];
-}
-
-function name(value: unknown): string {
-  const list = names(value);
-  if (list.length > 1) throw new Error('This assignment requires a single username.');
-  return list[0] || '';
-}
 
 function canonical(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
@@ -112,14 +88,6 @@ export function draftFromPublished(content: string) {
 export function canAccessEditorialDocument(content: string, actor: EditorialActor) {
   if (actor.roles.some(role => role === 'admin' || role === 'editor')) return true;
   return canAccessEditorialMetadata(matter(content, {}).data, actor);
-}
-
-export function canAccessEditorialMetadata(data: Record<string, unknown>, actor: EditorialActor) {
-  if (actor.roles.some(role => role === 'admin' || role === 'editor')) return true;
-  const username = actor.username.toLowerCase();
-  return (actor.roles.includes('author') && name(data.active_author) === username)
-    || (actor.roles.includes('student_reviewer') && names(data.assigned_student_reviewers).includes(username))
-    || (actor.roles.includes('reviewer') && names(data.assigned_reviewers).includes(username));
 }
 
 /** All completed review credits are derived on the server from trusted history.

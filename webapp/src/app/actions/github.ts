@@ -7,32 +7,17 @@ import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
 import { branchHead, commitFiles, gitBlobSha, listGitImages, readGitImage } from '@/lib/github-media';
-import { EDITORIAL_BATCH_SIZE, type ArticleData, type EditorialBatch } from '@/lib/editorial';
-import { editorialCollectionMembership } from '@/lib/editorial-collections';
+import { editorialBranch, getEditorialRepository, githubToken, publicRepository, type Repository } from '@/lib/github-config';
+import { isEditorialRole, rolesFromMetadata } from '@/lib/editorial-access';
 import {
-  assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, canAccessEditorialMetadata, draftFromPublished, isEditorialRole,
-  prepareEditorialDocument, rolesFromMetadata, type ReviewRequest,
+  assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished,
+  prepareEditorialDocument, type ReviewRequest,
 } from '@/lib/editorial-review';
 
-const getOctokit = () => {
-  const token = process.env.THAIOML_BOT_GITHUB_TOKEN || process.env.THAIOML_BOT;
-  if (!token) {
-    throw new Error('Neither THAIOML_BOT_GITHUB_TOKEN nor THAIOML_BOT token is set');
-  }
-  return new Octokit({ auth: token });
-};
-
-const publicRepository = { owner: 'p-sira', repo: 'thaioml' };
-const editorialBranch = 'editorial';
-type Repository = typeof publicRepository;
+const getOctokit = () => new Octokit({ auth: githubToken() });
 
 async function getEditorialStore(octokit: Octokit) {
-  const configured = process.env.THAIOML_EDITORIAL_REPOSITORY?.trim();
-  const match = configured?.match(/^([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)$/);
-  if (!configured || !match || configured.toLowerCase() === `${publicRepository.owner}/${publicRepository.repo}`.toLowerCase()) {
-    throw new Error('Configure a separate private editorial repository.');
-  }
-  const repository = { owner: match[1], repo: match[2] };
+  const repository = getEditorialRepository();
   const { data } = await octokit.rest.repos.get(repository);
   if (!data.private || data.visibility !== 'private') throw new Error('The editorial repository must be private.');
   const { data: ref } = await octokit.rest.git.getRef({ ...repository, ref: `heads/${editorialBranch}` });
@@ -225,70 +210,6 @@ export async function getMarkdownFile(filePath: string) {
     return { content: null, sha: null, isStaged: false, forbidden: true };
   }
   return { content, sha, isStaged: Boolean(draftSha), forbidden: false };
-}
-
-const editorialDirectory = 'webapp/content/docs/editorial';
-const dashboardFields = [
-  'title', 'review_status', 'abstract', 'active_author', 'assigned_editor',
-  'assigned_student_reviewers', 'assigned_reviewers', 'authors', 'editors',
-  'student_reviewers', 'reviewers', 'snomed_id', 'id', 'type', 'specialty', 'tags',
-  'parents', 'editorial_division', 'editorial_section',
-] as const satisfies readonly (keyof ArticleData)[];
-
-export async function listEditorialArticles(cursor: EditorialBatch['nextCursor'] = null, limit = EDITORIAL_BATCH_SIZE): Promise<EditorialBatch> {
-  const { actor } = await editorialUser();
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > EDITORIAL_BATCH_SIZE) throw new Error('Invalid editorial batch size.');
-  if (cursor !== null && (!Number.isSafeInteger(cursor.offset) || cursor.offset < 0 || typeof cursor.tree !== 'string')) {
-    throw new Error('Invalid editorial cursor.');
-  }
-  const octokit = getOctokit();
-  const { repository, sha } = await getEditorialStore(octokit);
-  let treeSha = sha;
-
-  // Walk the pinned tree rather than using the Contents API's 1,000-file
-  // directory listing. No unrelated repository blobs need to be loaded.
-  const getTree = async (sha: string) => {
-    const { data } = await octokit.rest.git.getTree({ ...repository, tree_sha: sha });
-    if (data.truncated) throw new Error('GitHub returned an incomplete editorial tree.');
-    return data.tree;
-  };
-  for (const part of editorialDirectory.split('/')) {
-    const entry = (await getTree(treeSha)).find(entry => entry.path === part && entry.type === 'tree');
-    if (!entry?.sha) {
-      if (cursor) throw new Error('The editorial library has changed. Reload the dashboard.');
-      return { articles: [], collections: [], nextCursor: null };
-    }
-    treeSha = entry.sha;
-  }
-  if (cursor && cursor.tree !== treeSha) throw new Error('The editorial library has changed. Reload the dashboard.');
-  const files = (await getTree(treeSha)).flatMap(entry =>
-    entry.type === 'blob' && entry.mode === '100644' && entry.path && /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/.test(entry.path)
-      && entry.sha && /^[0-9a-f]{40}$/.test(entry.sha)
-      ? [{ path: `${editorialDirectory}/${entry.path}`, sha: entry.sha }] : []);
-  // Git tree order is stable for a pinned tree. Keep the same order across
-  // requests so scrolling never reorders previously displayed cards.
-  const offset = cursor?.offset ?? 0;
-  const batch = files.slice(offset, offset + limit);
-  const articles: EditorialBatch['articles'] = [];
-  const collections: EditorialBatch['collections'] = [];
-  if (!batch.length) return { articles, collections, nextCursor: null };
-  type BlobResult = { text: string | null; isTruncated: boolean };
-  const fields = batch.map((file, j) => `a${j}:object(oid:"${file.sha}"){... on Blob{text isTruncated}}`).join('\n');
-  const { repository: blobs } = await octokit.graphql<{ repository: Record<string, BlobResult | null> }>(
-    `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
-    repository,
-  );
-  for (const [j, file] of batch.entries()) {
-    const blob = blobs?.[`a${j}`];
-    if (!blob || blob.isTruncated || typeof blob.text !== 'string') throw new Error(`GitHub returned incomplete article content: ${file.path}`);
-    const { data, content } = matter(blob.text, {});
-    if (!canAccessEditorialMetadata(data, actor)) continue;
-    const article = { path: file.path, data: Object.fromEntries(dashboardFields.map(key => [key, data[key]])) as ArticleData };
-    const collection = editorialCollectionMembership(article, content);
-    if (collection) collections.push(collection);
-    articles.push(article);
-  }
-  return { articles, collections, nextCursor: offset + batch.length < files.length ? { tree: treeSha, offset: offset + batch.length } : null };
 }
 
 export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null) {

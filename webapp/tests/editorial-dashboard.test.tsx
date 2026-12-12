@@ -2,9 +2,19 @@ import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DashboardClient from '@/app/studio/DashboardClient';
 import DashboardLoader from '@/app/studio/DashboardLoader';
-import { listEditorialArticles } from '@/app/actions/github';
+const fetchBatch = jest.fn();
+const originalFetch = globalThis.fetch;
 
-jest.mock('@/app/actions/github', () => ({ listEditorialArticles: jest.fn() }));
+beforeEach(() => {
+  fetchBatch.mockReset();
+  globalThis.fetch = fetchBatch;
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+const json = (data: unknown) => ({ ok: true, json: async () => data });
 
 describe('Editorial dashboard', () => {
   it('loads an initial batch, reveals 10 cards and refills the buffer using the next cursor', async () => {
@@ -12,29 +22,44 @@ describe('Editorial dashboard', () => {
       path: `webapp/content/docs/editorial/topic-${index}.md`,
       data: { title: `Topic ${index + 1}`, active_author: 'psira', review_status: 'drafting' },
     }));
-    const nextCursor = { tree: 'current-tree', offset: 20 };
-    jest.mocked(listEditorialArticles).mockResolvedValueOnce({ articles: articles.slice(0, 20), collections: [], nextCursor })
-      .mockResolvedValueOnce({ articles: articles.slice(20), collections: [], nextCursor: null });
+    const nextCursor = { tree: 'a'.repeat(40), offset: 20 };
+    fetchBatch.mockResolvedValueOnce(json({ articles: articles.slice(0, 20), hubs: [], nextCursor }))
+      .mockResolvedValueOnce(json({ articles: articles.slice(20), hubs: [], nextCursor: null }));
     render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
     await screen.findByRole('heading', { name: 'Topic 10' });
     expect(screen.getAllByRole('article')).toHaveLength(10);
-    expect(listEditorialArticles).toHaveBeenCalledWith(null, 20);
+    expect(fetchBatch).toHaveBeenCalledWith('/api/studio/articles');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(screen.getByText('Showing 20 of 40 articles')).toBeInTheDocument());
-    expect(listEditorialArticles).toHaveBeenCalledWith(nextCursor, 20);
+    expect(fetchBatch).toHaveBeenCalledWith(`/api/studio/articles?tree=${nextCursor.tree}&offset=20`);
     expect(screen.getAllByRole('article')).toHaveLength(20);
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(screen.getAllByRole('article')).toHaveLength(30);
     expect(screen.getByRole('heading', { name: 'Topic 1' })).toBeInTheDocument();
-    expect(listEditorialArticles).toHaveBeenCalledTimes(2);
+    expect(fetchBatch).toHaveBeenCalledTimes(2);
   });
 
-  it('retries a failed batch at the same cursor with a smaller limit', async () => {
-    jest.mocked(listEditorialArticles).mockClear().mockRejectedValueOnce(new Error('Request failed'))
-      .mockResolvedValueOnce({ articles: [{ path: 'topic.md', data: { title: 'Topic', active_author: 'psira' } }], collections: [], nextCursor: null });
+  it('shows a reload control when the batch request fails', async () => {
+    fetchBatch.mockResolvedValueOnce({ ok: false });
     render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
-    await screen.findByRole('heading', { name: 'Topic' });
-    expect(jest.mocked(listEditorialArticles).mock.calls).toEqual([[null, 20], [null, 10]]);
+    expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeInTheDocument();
+    expect(fetchBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds folders in the browser from the authorized classification article', async () => {
+    fetchBatch.mockResolvedValueOnce(json({
+      articles: [
+        { path: '409822003.md', data: { title: 'Bacteria' } },
+        { path: '65195000.md', data: { title: 'Staphylococcus', active_author: 'psira', review_status: 'drafting', id: '65195000', type: 'organism' } },
+      ],
+      hubs: [{ path: '409822003.md', body: '## Gram-positive bacteria\n- [Staphylococcus](snomed:65195000)' }],
+      nextCursor: null,
+    }));
+    render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Microbiology 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bacteria 2' }));
+    expect(screen.getByRole('heading', { name: 'Staphylococcus' })).toBeInTheDocument();
+    expect(fetchBatch).toHaveBeenCalledTimes(1);
   });
 
   it('reveals active drafts incrementally and searches loaded articles', () => {

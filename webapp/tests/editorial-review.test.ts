@@ -1,8 +1,9 @@
 /** @jest-environment node */
+import type { EditorialActor } from '@/lib/editorial-access';
 import matter from 'gray-matter';
 import {
   assertArticlePath, assertExpectedRevision, draftFromPublished, prepareEditorialDocument,
-  type EditorialActor, type ReviewRequest,
+  type ReviewRequest,
 } from '@/lib/editorial-review';
 
 const editor: EditorialActor = { username: 'sira', roles: ['author', 'editor', 'student_reviewer'] };

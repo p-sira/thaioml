@@ -1,7 +1,7 @@
 import { clerkClient, currentUser, User } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { getUserRoles } from '@/lib/auth';
-import { isEditorialRole } from '@/lib/editorial-review';
+import { isEditorialRole } from '@/lib/editorial-access';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);

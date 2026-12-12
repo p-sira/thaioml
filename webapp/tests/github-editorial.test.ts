@@ -2,7 +2,9 @@
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { Octokit } from 'octokit';
 import matter from 'gray-matter';
-import { getMarkdownFile, listEditorialArticles, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia } from '@/app/actions/github';
+import { getMarkdownFile, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia } from '@/app/actions/github';
+import { GET } from '@/app/api/studio/articles/route';
+import type { EditorialBatch } from '@/lib/editorial';
 import { inspectImage } from '@/lib/image-bytes';
 import { gitBlobSha } from '@/lib/github-media';
 import { mediaPath, privateMediaFile, publicMediaFile } from '@/lib/article-media';
@@ -28,8 +30,7 @@ const getContent = jest.fn();
 const getRepo = jest.fn();
 const createOrUpdateFileContents = jest.fn();
 const getRef = jest.fn();
-const getTree = jest.fn();
-const graphql = jest.fn();
+const fetchGitHub = jest.fn();
 const createRef = jest.fn();
 const getCommit = jest.fn();
 const createBlob = jest.fn();
@@ -41,8 +42,8 @@ const list = jest.fn();
 const create = jest.fn();
 const requestReviewers = jest.fn();
 const getUserList = jest.fn();
-const mockClient = { graphql, rest: { repos: { get: getRepo, getContent, createOrUpdateFileContents },
-  git: { getRef, getTree, createRef, getCommit, createBlob, createTree, createCommit, updateRef, getBlob }, pulls: { list, create, requestReviewers } } };
+const mockClient = { rest: { repos: { get: getRepo, getContent, createOrUpdateFileContents },
+  git: { getRef, createRef, getCommit, createBlob, createTree, createCommit, updateRef, getBlob }, pulls: { list, create, requestReviewers } } };
 const stored = (content: string, sha = 'saved-sha') => ({
   data: { type: 'file', content: Buffer.from(content).toString('base64'), sha },
 });
@@ -50,6 +51,21 @@ const proposedStatus = (content: string, review_status: string) => {
   const parsed = matter(content, {});
   return matter.stringify(parsed.content, { ...parsed.data, review_status });
 };
+const treeOid = 'a'.repeat(40);
+const treeEntry = (name: string, oid: string) => ({ name, oid, type: 'blob', mode: 0o100644 });
+const githubResult = (repository: unknown) => Response.json({ data: { repository } });
+const treeResult = (entries: ReturnType<typeof treeEntry>[]) => githubResult({
+  visibility: 'PRIVATE', ref: { name: 'editorial' }, object: { oid: treeOid, entries },
+});
+function dashboard(cursor: EditorialBatch['nextCursor'] = null) {
+  const url = new URL('https://example.com/api/studio/articles');
+  if (cursor) {
+    url.searchParams.set('tree', cursor.tree);
+    url.searchParams.set('offset', String(cursor.offset));
+  }
+  return GET(new Request(url));
+}
+
 const request = { kind: 'professional' as const, reviewer: 'prof', confirmed: true as const };
 
 function signIn(username: string, roles: string[]) {
@@ -61,8 +77,10 @@ function signIn(username: string, roles: string[]) {
 describe('Editorial server actions', () => {
   const originalToken = process.env.THAIOML_BOT_GITHUB_TOKEN;
   const originalRepository = process.env.THAIOML_EDITORIAL_REPOSITORY;
+  const originalFetch = globalThis.fetch;
   beforeEach(() => {
     jest.resetAllMocks();
+    globalThis.fetch = fetchGitHub;
     process.env.THAIOML_BOT_GITHUB_TOKEN = 'test-token';
     process.env.THAIOML_EDITORIAL_REPOSITORY = 'test-owner/private-drafts';
     getRepo.mockResolvedValue({ data: { private: true, visibility: 'private' } });
@@ -80,6 +98,7 @@ describe('Editorial server actions', () => {
     updateRef.mockResolvedValue({ data: { object: { sha: 'next-commit' } } });
     createOrUpdateFileContents.mockResolvedValue({ data: { content: { sha: 'next-sha' } } });
   });
+  afterEach(() => { globalThis.fetch = originalFetch; });
   afterAll(() => {
     if (originalToken === undefined) delete process.env.THAIOML_BOT_GITHUB_TOKEN;
     else process.env.THAIOML_BOT_GITHUB_TOKEN = originalToken;
@@ -106,7 +125,7 @@ describe('Editorial server actions', () => {
   it('fails closed when private storage is missing, public, or inaccessible', async () => {
     signIn('sira', ['admin']);
     delete process.env.THAIOML_EDITORIAL_REPOSITORY;
-    await expect(listEditorialArticles()).rejects.toThrow('separate private');
+    await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('separate private');
     process.env.THAIOML_EDITORIAL_REPOSITORY = 'P-SIRA/THAIOML';
     await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('separate private');
     expect(getRepo).not.toHaveBeenCalled();
@@ -120,62 +139,69 @@ describe('Editorial server actions', () => {
     expect(createRef).not.toHaveBeenCalled();
   });
 
-  it('lists more than 1,000 drafts in bounded batches from a pinned tree', async () => {
+  it('lists more than 1,000 drafts in batches of 20 from a pinned tree', async () => {
     signIn('sira', ['admin']);
     const count = 1304;
     const sha = (i: number) => i.toString(16).padStart(40, '0');
-    getRef.mockResolvedValue({ data: { object: { sha: 'commit' } } });
-    getTree.mockImplementation(async ({ tree_sha }) => {
-      const directories: Record<string, string> = { commit: 'webapp', webapp: 'content', content: 'docs', docs: 'editorial' };
-      const dir = directories[tree_sha];
-      return { data: { truncated: false, tree: dir ? [{ path: dir, type: 'tree', sha: dir }]
-        : Array.from({ length: count }, (_, i) => ({ path: `article-${i}.md`, type: 'blob', mode: '100644', sha: sha(i + 1) })) } };
-    });
-    graphql.mockImplementation(async (query: string) => ({ repository: Object.fromEntries(
-      Array.from(query.matchAll(/a(\d+):object\(oid:"([a-f0-9]+)"\)/g), ([, alias, oid]) => [`a${alias}`, {
+    const entries = Array.from({ length: count }, (_, i) => treeEntry(`article-${i}.md`, sha(i + 1)));
+    let blobRequests = 0;
+    fetchGitHub.mockImplementation(async (_url, options: RequestInit) => {
+      const { query, variables } = JSON.parse(String(options.body));
+      expect(variables.repo).toBe('private-drafts');
+      if (query.includes('qualifiedName')) return treeResult(entries);
+      blobRequests++;
+      const blobs = Array.from(query.matchAll(/a(\d+):object\(oid:"([a-f0-9]+)"\)/g), ([, alias, oid]) => [`a${alias}`, {
         text: matter.stringify('# Draft\n', { title: `Article ${parseInt(oid, 16)}`, active_author: 'sira', review_status: 'drafting', references: [] }),
         isTruncated: false,
-      }]),
-    ) }));
-    const first = await listEditorialArticles();
+      }]);
+      expect(blobs).toHaveLength(Math.min(20, count - (blobRequests - 1) * 20));
+      return githubResult(Object.fromEntries(blobs));
+    });
+    const response = await dashboard();
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    const first: EditorialBatch = await response.json();
     expect(first.articles).toHaveLength(20);
-    expect(graphql).toHaveBeenCalledTimes(1);
     const articles = [...first.articles];
     let cursor = first.nextCursor;
     while (cursor) {
-      const batch = await listEditorialArticles(cursor);
-      expect(batch.articles.length).toBeLessThanOrEqual(20);
+      const batch: EditorialBatch = await (await dashboard(cursor)).json();
       articles.push(...batch.articles);
       cursor = batch.nextCursor;
     }
     expect(articles).toHaveLength(count);
     expect(new Set(articles.map(article => article.path)).size).toBe(count);
-    expect(graphql).toHaveBeenCalledTimes(Math.ceil(count / 20));
-    expect(getRef).toHaveBeenCalledWith({ owner: 'test-owner', repo: 'private-drafts', ref: 'heads/editorial' });
-    expect(getTree.mock.calls.every(([params]) => params.repo === 'private-drafts')).toBe(true);
-    expect(graphql.mock.calls.every(([, params]) => params.repo === 'private-drafts')).toBe(true);
-    expect(getContent).not.toHaveBeenCalled();
+    expect(blobRequests).toBe(Math.ceil(count / 20));
+    expect(fetchGitHub).toHaveBeenCalledTimes(blobRequests * 2);
     expect(articles[0].data).not.toHaveProperty('references');
     expect(articles.every(article => isArticleAssignedTo(article, 'sira', {
       isEditor: true, isAuthor: false, isReviewer: false, isStudentReviewer: false,
     }))).toBe(true);
   });
 
-  it('filters unassigned draft metadata on the server', async () => {
+  it('filters unassigned drafts and rejects stale cursors before requesting blobs', async () => {
     signIn('kk', ['student_reviewer']);
-    getRef.mockResolvedValue({ data: { object: { sha: 'commit' } } });
-    getTree.mockImplementation(async ({ tree_sha }) => {
-      const directories: Record<string, string> = { commit: 'webapp', webapp: 'content', content: 'docs', docs: 'editorial' };
-      const dir = directories[tree_sha];
-      return { data: { truncated: false, tree: dir ? [{ path: dir, type: 'tree', sha: dir }]
-        : ['a', 'b'].map(letter => ({ path: `${letter}.md`, type: 'blob', mode: '100644', sha: letter.repeat(40) })) } };
-    });
-    graphql.mockResolvedValue({ repository: {
-      a0: { text: draft, isTruncated: false },
-      a1: { text: matter.stringify('# Private\n', { title: 'Unassigned', active_author: 'other' }), isTruncated: false },
-    } });
-    expect(await listEditorialArticles()).toMatchObject({ articles: [{ path: 'webapp/content/docs/editorial/a.md', data: { title: 'Bacteria' } }], nextCursor: null });
-    await expect(listEditorialArticles({ tree: 'old-tree', offset: 20 })).rejects.toThrow('library has changed');
+    const entries = [treeEntry('409822003.md', 'a'.repeat(40)), treeEntry('helminths.md', 'b'.repeat(40))];
+    const body = '## Gram-positive bacteria\r\n- [Staphylococcus](snomed:65195000)\r\n';
+    fetchGitHub.mockResolvedValueOnce(treeResult(entries)).mockResolvedValueOnce(githubResult({
+      a0: { text: draft.slice(0, draft.indexOf('# Bacteria')).replaceAll('\n', '\r\n') + body, isTruncated: false },
+      a1: { text: matter.stringify('# Private', { title: 'Unassigned', active_author: 'other' }), isTruncated: false },
+    })).mockResolvedValueOnce(treeResult(entries));
+    const path = 'webapp/content/docs/editorial/409822003.md';
+    const batch: EditorialBatch = await (await dashboard()).json();
+    expect(batch.articles.map(article => article.path)).toEqual([path]);
+    expect(batch.hubs).toEqual([{ path, body }]);
+    expect((await dashboard({ tree: 'b'.repeat(40), offset: 20 })).status).toBe(409);
+    expect(fetchGitHub).toHaveBeenCalledTimes(3);
+  });
+
+  it('requires an editorial account and a valid cursor before querying GitHub', async () => {
+    jest.mocked(currentUser).mockResolvedValue(null);
+    expect((await dashboard()).status).toBe(401);
+    signIn('reader', []);
+    expect((await dashboard()).status).toBe(403);
+    signIn('sira', ['admin']);
+    expect((await dashboard({ tree: treeOid, offset: -1 })).status).toBe(400);
+    expect(fetchGitHub).not.toHaveBeenCalled();
   });
 
   it('rejects a proxy review for an unqualified reviewer or against a stale SHA', async () => {

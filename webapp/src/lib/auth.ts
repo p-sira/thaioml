@@ -2,7 +2,7 @@ import 'server-only'
 
 import { currentUser, type User } from '@clerk/nextjs/server'
 import { redirect } from 'next/navigation'
-import { isEditorialRole, rolesFromMetadata } from '@/lib/editorial-review'
+import { isEditorialRole, rolesFromMetadata } from '@/lib/editorial-access'
 
 export const CLERK_ENABLED = process.env.NEXT_PUBLIC_CLERK_ENABLED !== 'false'
 
