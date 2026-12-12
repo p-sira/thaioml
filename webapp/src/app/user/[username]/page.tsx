@@ -1,14 +1,14 @@
 import { clerkClient, currentUser, User } from '@clerk/nextjs/server';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { Archive, Building2, Mail, ExternalLink, Pencil } from 'lucide-react';
-import { getArticleCredits } from '@/lib/article-credits';
+import { Building2, Mail, ExternalLink, Pencil } from 'lucide-react';
 import { getUserRoles } from '@/lib/auth';
-import { source } from '@/lib/source';
+import contributionCounts from '../../../../.source/contributions.json';
 import { canVerifyMedicalCredentials, readProfileCredentials, readPublicProfile } from '@/lib/user-profile';
 import { buttonStyles } from '@/components/ui/Button';
 import CredentialSettings from './CredentialSettings';
 import ProfileBadges from './ProfileBadges';
+import ProfileContributions from './ProfileContributions';
 
 export default async function UserProfilePage({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
@@ -47,21 +47,9 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
   const canManageCredentials = viewer && !isOwner && canVerifyMedicalCredentials(getUserRoles(viewer));
   const hasDetails = profile.bio || profile.affiliations.length > 0 || profile.links.length > 0 || profile.contactEmail;
   
-  // Use the compiled library metadata, which is also available on Workers.
-  const hasCredit = (names: string[]) => names.some(name => name.toLowerCase() === user.username?.toLowerCase());
-  const contributedArticles = source.getPages()
-    .filter(page => page.url.startsWith('/articles/'))
-    .flatMap(page => {
-      const credits = getArticleCredits(page.data);
-      const roles = [
-        ['Author', credits.authors],
-        ['Student reviewer', credits.student_reviewers],
-        ['Reviewer', credits.reviewers],
-        ['Editor', credits.editors],
-      ] as const;
-      const completed = roles.filter(([, names]) => hasCredit(names)).map(([role]) => role);
-      return completed.length ? [{ url: page.url, title: page.data.title, roles: completed, type: page.data.type }] : [];
-    });
+  const usernameKey = user.username?.toLowerCase() ?? '';
+  const total = Object.hasOwn(contributionCounts, usernameKey)
+    ? (contributionCounts as Record<string, number>)[usernameKey] : 0;
   
   return (
     <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -139,37 +127,7 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
           {canManageCredentials && <CredentialSettings userId={user.id} credentials={credentials} />}
         </div>
 
-        <section aria-labelledby="contributions-heading" className="min-w-0 rounded-xl border border-border bg-background">
-          <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-border">
-            <h2 id="contributions-heading" className="flex items-center gap-2 text-lg font-semibold text-foreground-strong">
-              <Archive size={20} className="shrink-0 text-foreground-muted" aria-hidden="true" />
-              Article contributions
-            </h2>
-            <span aria-label={`${contributedArticles.length} contributions`} className="shrink-0 rounded-full bg-surface px-2.5 py-0.5 text-sm font-medium tabular-nums text-foreground-muted">{contributedArticles.length}</span>
-          </div>
-
-          {contributedArticles.length === 0 ? (
-            <div className="px-5 sm:px-6 py-10 text-center text-sm text-foreground-muted">
-              No published article contributions yet.
-            </div>
-          ) : (
-            <ul className="divide-y divide-border">
-              {contributedArticles.map(article => (
-                <li key={article.url}>
-                  <Link href={article.url} className="group block px-5 sm:px-6 py-4 transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2">
-                    <h3 className="font-semibold text-foreground-strong group-hover:text-accent wrap-break-word">{article.title}</h3>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs">
-                      {article.roles.map(role => (
-                        <span key={role} className="rounded-md bg-surface border border-border px-2 py-0.5 font-medium text-foreground">{role}</span>
-                      ))}
-                      {article.type && <span className="text-foreground-muted capitalize">{article.type}</span>}
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <ProfileContributions key={usernameKey} username={usernameKey} total={total} />
       </div>
     </div>
   );

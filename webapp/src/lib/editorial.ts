@@ -1,3 +1,5 @@
+import { ARTICLE_PAGE_SIZE } from './article-pagination'
+
 export const ARTICLE_STATUSES = [
   ['pitch', 'Pitch'],
   ['accepted', 'Accepted'],
@@ -74,7 +76,7 @@ export interface EditorialBatch {
 }
 
 export const EDITORIAL_BATCH_SIZE = 20
-export const EDITORIAL_DISPLAY_SIZE = 10
+export const EDITORIAL_DISPLAY_SIZE = ARTICLE_PAGE_SIZE
 export const editorialSlug = (path: string) => path.split('/').pop()!.replace(/\.md$/, '')
 export const editorialConcept = (data: ArticleData) => String(data.snomed_id ?? data.id ?? '')
 
