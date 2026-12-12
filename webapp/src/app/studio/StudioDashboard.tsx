@@ -2,7 +2,7 @@
 
 import { useUser } from '@clerk/nextjs';
 import { redirect } from 'next/navigation';
-import { editorialRoleFlags, rolesFromMetadata } from '@/lib/editorial-access';
+import { editorialRoleFlags, isEditorialRole, rolesFromMetadata } from '@/lib/editorial-access';
 import AccessRestricted from './AccessRestricted';
 import DashboardLoader from './DashboardLoader';
 import NewArticleForm from './NewArticleForm';
@@ -15,11 +15,12 @@ function SignedInDashboard() {
   if (!user) redirect(signIn);
 
   // These flags control presentation only. Each batch checks fresh Clerk metadata.
-  const permissions = editorialRoleFlags(rolesFromMetadata(user.publicMetadata));
+  const roles = rolesFromMetadata(user.publicMetadata).filter(isEditorialRole).sort();
+  const permissions = editorialRoleFlags(roles);
   if (!permissions || !user.username) return <AccessRestricted />;
   return (
     <DashboardLoader
-      key={user.id}
+      key={JSON.stringify([user.id, user.username, roles])}
       currentUser={user.username}
       {...permissions}
       newArticleForm={permissions.isEditor || permissions.isAuthor ? <NewArticleForm /> : undefined}

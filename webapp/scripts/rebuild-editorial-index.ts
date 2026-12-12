@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { buildEditorialIndex, type DraftTree } from '../src/lib/editorial-index-build';
-import { EDITORIAL_BATCH_SIZE, type EditorialBatch } from '../src/lib/editorial';
-import { dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, indexDirectory, indexJson, manifestPath, parseManifest, parseShard, shardPath } from '../src/lib/editorial-index';
+import { dirname, join, resolve } from 'node:path';
+import { buildEditorialDashboards, buildEditorialIndex, type DraftTree } from '../src/lib/editorial-index-build';
+import { EDITORIAL_BATCH_SIZE } from '../src/lib/editorial';
+import { assignedDashboardDirectory, assignedDashboardPath, dashboardPath, draftFilename, editorialDirectory, indexDirectory, indexJson, manifestPath, parseManifest, parseShard, shardPath, type IndexEntry } from '../src/lib/editorial-index';
 import { gitBlobSha } from '../src/lib/github-media';
 
 async function main() {
@@ -33,14 +33,15 @@ async function main() {
     manifest.shards.every((oid, page) => indexFiles.get(shardPath(page)) === oid) &&
     [...indexFiles.keys()].filter(path => /^\d{3,}\.json$/.test(path.slice(indexDirectory.length + 1))).length === manifest.shards.length
     ? manifest : null;
-  if (current?.dashboard && indexFiles.get(dashboardPath) === current.dashboard) return;
+  if (current?.dashboard && indexFiles.get(dashboardPath) === current.dashboard && current.assignedDashboards &&
+    Object.entries(current.assignedDashboards).every(([username, snapshots]) =>
+      Object.entries(snapshots).every(([mask, oid]) => indexFiles.get(assignedDashboardPath(username, Number(mask))) === oid))) return;
 
   const changes = current ? [] : await buildEditorialIndex(tree, async files => files.map(file => git('cat-file', 'blob', file.oid)));
   const updated = current ?? parseManifest(changes.at(-1)?.content ?? null);
   if (!updated) throw new Error('Could not generate the editorial manifest.');
   const changed = new Map(changes.map(({ path, content }) => [path, content]));
-  const articles: EditorialBatch['articles'] = [];
-  const collections: NonNullable<EditorialBatch['collections']> = [];
+  const summaries: IndexEntry[] = [];
   for (const [page, oid] of updated.shards.entries()) {
     const text = changed.get(shardPath(page)) ?? git('cat-file', 'blob', oid);
     const offset = page * EDITORIAL_BATCH_SIZE;
@@ -49,21 +50,23 @@ async function main() {
       entries.some((entry, i) => entry.path !== `${editorialDirectory}/${tree.files[offset + i].name}`)) {
       throw new Error('Could not verify the dashboard metadata shard.');
     }
-    for (const { path, data, collection } of entries) {
-      articles.push({ path, data: dashboardMetadata(data) });
-      if (collection) collections.push(collection);
-    }
+    summaries.push(...entries);
   }
-  const dashboard: EditorialBatch = { articles, collections, hubs: [], nextCursor: null };
-  const content = `${JSON.stringify(dashboard)}\n`;
-  changed.set(dashboardPath, content);
-  changed.set(manifestPath, indexJson({ ...updated, dashboard: gitBlobSha(Buffer.from(content)) }));
+  const { files, dashboard, assignedDashboards } = buildEditorialDashboards(summaries);
+  for (const [path, content] of files) changed.set(path, content);
+  changed.set(manifestPath, indexJson({ ...updated, dashboard, assignedDashboards }));
 
   if (git('rev-parse', 'HEAD').trim() !== head) throw new Error('The editorial checkout changed during generation.');
   const directory = join(cwd, indexDirectory);
   mkdirSync(directory, { recursive: true });
   for (const [path, text] of changed) {
-    if (text !== null) writeFileSync(join(cwd, path), text);
+    if (text === null) continue;
+    const file = join(cwd, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
+  for (const path of indexFiles.keys()) {
+    if (path.startsWith(`${assignedDashboardDirectory}/`) && !files.has(path)) unlinkSync(join(cwd, path));
   }
   const shards = new Set(updated.shards.map((_, page) => shardPath(page)));
   for (const file of readdirSync(directory)) {

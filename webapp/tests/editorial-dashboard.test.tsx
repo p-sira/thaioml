@@ -81,11 +81,15 @@ describe('Editorial dashboard', () => {
     render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
     await screen.findByRole('heading', { name: 'Topic 10' });
     expect(screen.getAllByRole('article')).toHaveLength(10);
+    expect(screen.getByRole('button', { name: 'All articles' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'My Active Articles' })).toBeInTheDocument();
     expect(fetchBatch).toHaveBeenCalledWith('/api/studio/articles');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(screen.getByText('Showing 20 of 40 articles')).toBeInTheDocument());
     expect(fetchBatch).toHaveBeenCalledWith(`/api/studio/articles?tree=${nextCursor.tree}&offset=20`);
     expect(screen.getAllByRole('article')).toHaveLength(20);
+    expect(screen.getByRole('button', { name: 'All articles 40' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'My Active Articles 40' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(screen.getAllByRole('article')).toHaveLength(30);
     expect(screen.getByRole('heading', { name: 'Topic 1' })).toBeInTheDocument();

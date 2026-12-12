@@ -1,7 +1,8 @@
-import { EDITORIAL_BATCH_SIZE, editorialConcept } from './editorial';
+import { EDITORIAL_BATCH_SIZE, editorialConcept, type EditorialBatch } from './editorial';
+import { assignmentRoles, canAccessEditorialMetadata, name, names } from './editorial-access';
 import { conceptId } from './terminology';
 import {
-  editorialDirectory, indexJson, indexVersion, manifestPath, parseShard, shardPath,
+  assignedDashboardPath, dashboardMetadata, dashboardPath, editorialDirectory, indexJson, indexVersion, manifestPath, parseShard, shardPath,
   type IndexEntry, type IndexManifest,
 } from './editorial-index';
 import { draftSummary } from './editorial-summary';
@@ -20,6 +21,44 @@ interface PriorIndex {
 }
 
 export type IndexChange = { path: string; content: string | null };
+
+export function buildEditorialDashboards(entries: IndexEntry[]) {
+  const files = new Map<string, string>();
+  const write = (path: string, visible: IndexEntry[]) => {
+    const dashboard: EditorialBatch = {
+      articles: visible.map(({ path, data }) => ({ path, data: dashboardMetadata(data) })),
+      collections: visible.flatMap(({ collection }) => collection ? [collection] : []),
+      hubs: [],
+      nextCursor: null,
+    };
+    const content = `${JSON.stringify(dashboard)}\n`;
+    files.set(path, content);
+    return gitBlobSha(Buffer.from(content));
+  };
+
+  const byUser = new Map<string, IndexEntry[]>();
+  for (const entry of entries) {
+    const { active_author, assigned_student_reviewers, assigned_reviewers } = entry.data;
+    const usernames = new Set([name(active_author), ...names(assigned_student_reviewers), ...names(assigned_reviewers)]);
+    usernames.delete('');
+    for (const username of usernames) {
+      const assigned = byUser.get(username) ?? [];
+      assigned.push(entry);
+      byUser.set(username, assigned);
+    }
+  }
+
+  const assignedDashboards = Object.fromEntries([...byUser].map(([username, assigned]) => {
+    const snapshots: Record<string, string> = {};
+    for (let mask = 1; mask < (1 << assignmentRoles.length); mask++) {
+      const roles = assignmentRoles.filter((_, index) => mask & (1 << index));
+      const visible = assigned.filter(({ data }) => canAccessEditorialMetadata(data, { username, roles }));
+      if (visible.length) snapshots[mask] = write(assignedDashboardPath(username, mask), visible);
+    }
+    return [username, snapshots];
+  }));
+  return { files, dashboard: write(dashboardPath, entries), assignedDashboards };
+}
 
 export async function buildEditorialIndex(
   tree: DraftTree,
@@ -99,7 +138,10 @@ export async function buildEditorialIndex(
   for (let page = shards.length; page < (previous?.manifest.shards.length ?? 0); page++) {
     changes.push({ path: shardPath(page), content: null });
   }
-  const dashboard = reusable && reusable.tree.oid === tree.oid ? reusable.manifest.dashboard : undefined;
-  changes.push({ path: manifestPath, content: indexJson({ version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts, dashboard }) });
+  const current = reusable?.tree.oid === tree.oid ? reusable?.manifest : undefined;
+  changes.push({ path: manifestPath, content: indexJson({
+    version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts,
+    dashboard: current?.dashboard, assignedDashboards: current?.assignedDashboards,
+  }) });
   return changes;
 }

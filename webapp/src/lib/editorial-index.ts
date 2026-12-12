@@ -1,12 +1,17 @@
 import { EDITORIAL_BATCH_SIZE, type ArticleData, type EditorialArticle, type EditorialCollectionMembership } from './editorial';
+import { editorialUsername } from './editorial-access';
 
 export const editorialDirectory = 'webapp/content/docs/editorial';
 export const indexDirectory = 'webapp/content/index';
 export const manifestPath = `${indexDirectory}/manifest.json`;
 export const dashboardPath = `${indexDirectory}/dashboard.json`;
+export const assignedDashboardDirectory = `${indexDirectory}/assigned`;
+export const assignedDashboardPath = (username: string, mask: number) => `${assignedDashboardDirectory}/${username}/${mask}.json`;
 export const indexVersion = 1;
 export const gitOid = /^[a-f0-9]{40}$/;
 export const draftFilename = /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/;
+export const isEditorialDraftPath = (path: string) =>
+  path.startsWith(`${editorialDirectory}/`) && draftFilename.test(path.slice(editorialDirectory.length + 1));
 export const shardPath = (page: number) => `${indexDirectory}/${String(page).padStart(3, '0')}.json`;
 
 const dashboardFields = [
@@ -36,6 +41,14 @@ export interface IndexManifest {
   shards: string[];
   concepts?: string[][];
   dashboard?: string;
+  assignedDashboards?: Record<string, Record<string, string>>;
+}
+
+function validAssignedDashboards(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.entries(value).every(([username, masks]) => editorialUsername.test(username) && username === username.toLowerCase() &&
+      masks && typeof masks === 'object' && !Array.isArray(masks) &&
+      Object.entries(masks).every(([mask, oid]) => /^[1-7]$/.test(mask) && typeof oid === 'string' && gitOid.test(oid)));
 }
 
 export function parseManifest(text: string | null): IndexManifest | null {
@@ -47,6 +60,7 @@ export function parseManifest(text: string | null): IndexManifest | null {
       manifest.shards.length !== Math.ceil(manifest.count / EDITORIAL_BATCH_SIZE) ||
       !manifest.shards.every(oid => typeof oid === 'string' && gitOid.test(oid)) ||
       (manifest.dashboard !== undefined && (typeof manifest.dashboard !== 'string' || !gitOid.test(manifest.dashboard))) ||
+      (manifest.assignedDashboards !== undefined && !validAssignedDashboards(manifest.assignedDashboards)) ||
       (manifest.concepts !== undefined && (!Array.isArray(manifest.concepts) || manifest.concepts.length !== manifest.shards.length ||
         !manifest.concepts.every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string' && /^\d+$/.test(id)))))) return null;
     return manifest;
@@ -62,7 +76,7 @@ export function parseShard(text: string, expectedCount: number): IndexEntry[] | 
     const entries = JSON.parse(text) as IndexEntry[];
     if (!Array.isArray(entries) || entries.length !== expectedCount ||
       !entries.every(entry => entry && typeof entry.path === 'string' &&
-        entry.path.startsWith(`${editorialDirectory}/`) && draftFilename.test(entry.path.slice(editorialDirectory.length + 1)) &&
+        isEditorialDraftPath(entry.path) &&
         entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data) &&
         (entry.collection === undefined || entry.collection?.hubPath === entry.path &&
           strings(entry.collection.collection?.path) && strings(entry.collection.collection?.type) &&

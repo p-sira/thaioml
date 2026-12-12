@@ -1,6 +1,6 @@
 /** @jest-environment node */
-import { buildEditorialIndex, type DraftTree } from '@/lib/editorial-index-build';
-import { manifestPath, parseManifest, shardPath } from '@/lib/editorial-index';
+import { buildEditorialDashboards, buildEditorialIndex, type DraftTree } from '@/lib/editorial-index-build';
+import { assignedDashboardPath, editorialDirectory, manifestPath, parseManifest, shardPath } from '@/lib/editorial-index';
 import { gitBlobSha } from '@/lib/github-media';
 
 it('updates changed metadata, reuses unchanged shards, and removes a shard after publication', async () => {
@@ -17,7 +17,7 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
   expect(manifest.shards).toEqual([0, 1, 2].map(page => gitBlobSha(Buffer.from(index.get(shardPath(page))!))));
   expect(manifest.concepts?.[0]).toContain('100');
   const previous = {
-    tree, manifest: { ...manifest, dashboard: 'c'.repeat(40) },
+    tree, manifest: { ...manifest, dashboard: 'c'.repeat(40), assignedDashboards: { reviewer: { 4: 'd'.repeat(40) } } },
     readShards: jest.fn(async (pages: number[]) => new Map(pages.map((page) => [page, index.get(shardPath(page))!]))),
   };
   const replacement = { ...tree.files[0], oid: 'f'.repeat(40) };
@@ -31,6 +31,7 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
   expect(updated[1].content).toBeNull();
   expect(parseManifest(updated[2].content!)?.shards[1]).toBe(manifest.shards[1]);
   expect(parseManifest(updated[2].content!)?.dashboard).toBeUndefined();
+  expect(parseManifest(updated[2].content!)?.assignedDashboards).toBeUndefined();
   const concepts = parseManifest(updated[2].content!)?.concepts;
   expect(concepts?.[0]).toContain('999');
   expect(concepts?.[0]).not.toContain('100');
@@ -43,4 +44,15 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
   const upgraded = await buildEditorialIndex(tree, readUnchangedDrafts, { ...previous, manifest: legacy });
   expect(readUnchangedDrafts).toHaveBeenCalledWith([]);
   expect(parseManifest(upgraded.at(-1)!.content!)?.concepts).toEqual(manifest.concepts);
+});
+
+it('precomputes unique assigned articles for each matching role combination', () => {
+  const authorDraft = { path: `${editorialDirectory}/author.md`, data: { active_author: 'Alice' } };
+  const studentDraft = { path: `${editorialDirectory}/student.md`, data: { assigned_student_reviewers: ['alice'] } };
+  const both = { path: `${editorialDirectory}/both.md`, data: { active_author: 'alice', assigned_reviewers: ['alice', 'bob'] } };
+  const { files, assignedDashboards } = buildEditorialDashboards([authorDraft, studentDraft, both]);
+  expect(JSON.parse(files.get(assignedDashboardPath('alice', 5))!).articles).toEqual([authorDraft, both]);
+  expect(JSON.parse(files.get(assignedDashboardPath('alice', 7))!).articles).toEqual([authorDraft, studentDraft, both]);
+  expect(JSON.parse(files.get(assignedDashboardPath('bob', 7))!).articles).toEqual([both]);
+  expect(assignedDashboards.bob[1]).toBeUndefined();
 });

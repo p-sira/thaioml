@@ -45,8 +45,47 @@ it('filters the shard for an author even if GitHub returns a dashboard pointer',
   const read = jest.spyOn(globalThis, 'fetch');
   expect(await loadEditorialBatch({ username: 'viewer', roles: ['author'] }, null))
     .toEqual({ articles: [], collections: [], hubs: [], nextCursor: null });
-  expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({ includeDashboard: false }));
+  expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({
+    includeDashboard: true,
+    dashboard: 'refs/heads/editorial:webapp/content/index/assigned/viewer/1.json',
+  }));
   expect(read).not.toHaveBeenCalled();
+});
+
+it('streams the verified snapshot for the current viewer and role combination', async () => {
+  const oid = 'd'.repeat(40);
+  query.mockResolvedValueOnce({
+    ...indexed,
+    manifest: {
+      ...indexed.manifest,
+      text: JSON.stringify({ ...JSON.parse(indexed.manifest.text), assignedDashboards: { viewer: { 5: oid } } }),
+    },
+    dashboard: { oid },
+  });
+  const snapshot = Response.json({ articles: [], collections: [], hubs: [], nextCursor: null });
+  const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(snapshot);
+  expect(await loadEditorialBatch({ username: 'Viewer', roles: ['author', 'reviewer'] }, null))
+    .toEqual({ dashboard: snapshot.body });
+  expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({
+    dashboard: 'refs/heads/editorial:webapp/content/index/assigned/viewer/5.json',
+  }));
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it('returns a complete empty dashboard when a current index has no snapshot for the viewer’s roles', async () => {
+  query.mockResolvedValueOnce({
+    ...indexed,
+    manifest: {
+      ...indexed.manifest,
+      text: JSON.stringify({ ...JSON.parse(indexed.manifest.text), assignedDashboards: { viewer: { 1: dashboard } } }),
+    },
+    dashboard: null,
+  });
+  const read = jest.spyOn(globalThis, 'fetch');
+  expect(await loadEditorialBatch({ username: 'viewer', roles: ['reviewer'] }, null))
+    .toEqual({ articles: [], collections: [], hubs: [], nextCursor: null });
+  expect(read).not.toHaveBeenCalled();
+  expect(query).toHaveBeenCalledTimes(1);
 });
 
 it('falls back to the first verified shard when the dashboard SHA differs', async () => {

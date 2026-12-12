@@ -85,8 +85,8 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
   );
 }
 
-function FolderNavigation({ folder, selected, onSelect, depth = 0 }: {
-  folder: EditorialFolder; selected: string; onSelect: (id: string) => void; depth?: number;
+function FolderNavigation({ folder, selected, onSelect, showCounts, depth = 0 }: {
+  folder: EditorialFolder; selected: string; onSelect: (id: string) => void; showCounts: boolean; depth?: number;
 }) {
   const active = selected === folder.id;
   const open = folder.id === ALL_ARTICLES || active || selected.startsWith(folder.id + '/');
@@ -100,10 +100,10 @@ function FolderNavigation({ folder, selected, onSelect, depth = 0 }: {
         onClick={() => onSelect(folder.id)}>
         <FolderIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 break-words">{folder.label}</span>
-        <span className="text-xs tabular-nums text-foreground-muted">{folder.articles.size}</span>
+        {showCounts && <span className="text-xs tabular-nums text-foreground-muted">{folder.articles.size}</span>}
       </button>
       {open && folder.children.length > 0 && <ul>
-        {folder.children.map(child => <FolderNavigation key={child.id} folder={child} selected={selected} onSelect={onSelect} depth={depth + 1} />)}
+        {folder.children.map(child => <FolderNavigation key={child.id} folder={child} selected={selected} onSelect={onSelect} showCounts={showCounts} depth={depth + 1} />)}
       </ul>}
     </li>
   );
@@ -167,6 +167,8 @@ export default function DashboardClient({ articles, publishedArticles, published
   const canReveal = displayedArticles.length > visibleCount;
   const shouldRefill = displayedArticles.length <= visibleCount + EDITORIAL_DISPLAY_SIZE;
   const { hasMore = false, loading = false, error = false, loadMore } = pagination ?? {};
+  const draftsComplete = !hasMore && !loading && !error;
+  const catalogComplete = draftsComplete && !publishedLoading && !publishedError;
   const sentinel = useRef<HTMLDivElement>(null);
   const revealMore = useCallback(() => {
     if (canReveal) setVisibleCount(count => count + EDITORIAL_DISPLAY_SIZE);
@@ -237,7 +239,8 @@ export default function DashboardClient({ articles, publishedArticles, published
       <nav aria-label="Article folders" className="w-full md:w-64 shrink-0 rounded-lg border border-border p-2 max-h-[40vh] md:max-h-[75vh] overflow-y-auto">
         <h2 className="px-2 py-1 font-semibold text-sm">Folders</h2>
         <ul>
-          <FolderNavigation folder={folders} selected={selectedFolder.id} onSelect={id => { setFolderId(id); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }} />
+        <FolderNavigation folder={folders} selected={selectedFolder.id} showCounts={catalogComplete}
+          onSelect={id => { setFolderId(id); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }} />
         </ul>
       </nav>
       <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
@@ -253,9 +256,9 @@ export default function DashboardClient({ articles, publishedArticles, published
             `}
           >
             My Active Articles
-            <span className={`ml-3 py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'active' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
+            {draftsComplete && <span className={`ml-3 py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'active' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
               {myActiveArticles.length}
-            </span>
+            </span>}
           </button>
           <button
             onClick={() => { setActiveTab('archived'); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
@@ -267,9 +270,9 @@ export default function DashboardClient({ articles, publishedArticles, published
             `}
           >
             Archived &amp; Others
-            <span className={`ml-3 py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'archived' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
+            {catalogComplete && <span className={`ml-3 py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'archived' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
               {archivedArticles.length}
-            </span>
+            </span>}
           </button>
         </nav>
       </div>}
@@ -279,11 +282,11 @@ export default function DashboardClient({ articles, publishedArticles, published
         {pageArticles.map(article => <ArticleCard key={article.path} article={article} currentUser={currentUser} />)}
       </div>
       <div ref={sentinel} className="flex flex-col items-center gap-2 text-sm text-foreground-muted" aria-live="polite">
-        {hasMore && <span>Folder and search counts reflect loaded articles.</span>}
-        {displayedArticles.length > 0 && <span>Showing {pageArticles.length} of {displayedArticles.length}{hasMore ? '+' : ''} articles</span>}
+        {hasMore && !error && <span>Totals appear after all articles load.</span>}
+        {displayedArticles.length > 0 && <span>Showing {pageArticles.length}{(showPublishedState ? catalogComplete : draftsComplete) ? ` of ${displayedArticles.length}` : ''} articles</span>}
         {loading && <span>Loading more articles…</span>}
-        {showPublishedState && publishedLoading && <span>Loading published articles…</span>}
-        {showPublishedState && publishedError && <span>Unable to load published articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
+        {publishedLoading && <span>Loading published articles…</span>}
+        {publishedError && <span>Unable to load published articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
         {error && <span>Unable to load articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
         {(canReveal || (hasMore && !loading && !error)) && <button type="button" className="rounded-md border border-border px-3 py-2" onClick={revealMore}>Load more</button>}
       </div>

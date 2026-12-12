@@ -9,10 +9,17 @@ export const isEditorialRole = (role: string) =>
 export const rolesFromMetadata = (metadata: { roles?: unknown } | null | undefined): string[] =>
   Array.isArray(metadata?.roles) ? metadata.roles.filter((role): role is string => typeof role === 'string') : [];
 
+export const editorialUsername = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
+export const assignmentRoles = ['author', 'student_reviewer', 'reviewer'] as const;
+
+export function assignmentRoleMask(roles: readonly string[]) {
+  return assignmentRoles.reduce((mask, role, index) => roles.includes(role) ? mask | (1 << index) : mask, 0);
+}
+
 export function names(value: unknown): string[] {
   if (value == null || value === '') return [];
   const list = typeof value === 'string' ? value.split(',').map(name => name.trim()) : value;
-  if (!Array.isArray(list) || list.some(name => typeof name !== 'string' || !/^[A-Za-z0-9_.-]{1,100}$/.test(name) || name === '.' || name === '..')) {
+  if (!Array.isArray(list) || list.some(name => typeof name !== 'string' || !editorialUsername.test(name))) {
     throw new Error('Credits and assignments must contain valid ThaiOML usernames.');
   }
   return [...new Set(list.map(name => name.toLowerCase()))];

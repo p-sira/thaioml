@@ -1,6 +1,6 @@
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
-import { canAccessEditorialMetadata, editorialRoleFlags, type EditorialActor } from './editorial-access';
-import { dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, shardPath } from './editorial-index';
+import { assignmentRoleMask, canAccessEditorialMetadata, editorialRoleFlags, editorialUsername, type EditorialActor } from './editorial-access';
+import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, shardPath } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
@@ -69,10 +69,14 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
 
   // A pinned offset of zero resumes a first-page index miss.
   if (!cursor || (offset > 0 && Number.isInteger(page))) {
-    const includeDashboard = !cursor && editorialRoleFlags(actor.roles)?.isEditor === true;
+    const allDrafts = editorialRoleFlags(actor.roles)?.isEditor === true;
+    const username = actor.username.toLowerCase();
+    const mask = assignmentRoleMask(actor.roles);
+    const assignedPath = mask && editorialUsername.test(username) ? assignedDashboardPath(username, mask) : null;
+    const snapshotPath = allDrafts ? dashboardPath : assignedPath;
     const indexed = await githubQuery<TreeResult>(indexedBatchQuery, repository, token, {
       ...variables, manifest: `${ref}:${manifestPath}`, shard: `${ref}:${shardPath(page)}`,
-      dashboard: `${ref}:${dashboardPath}`, includeDashboard,
+      dashboard: `${ref}:${snapshotPath ?? dashboardPath}`, includeDashboard: !cursor && snapshotPath !== null,
     });
     assertPrivateBranch(indexed);
     if (cursor && cursor.tree !== indexed.object?.oid) return null;
@@ -80,9 +84,17 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
     const manifest = parseManifest(blobText(indexed.manifest));
     if (manifest && manifest.tree === treeOid) {
       if (offset >= manifest.count) return { articles: [], hubs: [], nextCursor: null };
-      if (includeDashboard && manifest.dashboard && manifest.dashboard === indexed.dashboard?.oid) {
-        const dashboard = await streamDashboard(repository, token, manifest.dashboard);
-        if (dashboard) return { dashboard };
+      if (!cursor) {
+        let oid = allDrafts ? manifest.dashboard : undefined;
+        if (!allDrafts && assignedPath && manifest.assignedDashboards) {
+          const snapshots = Object.hasOwn(manifest.assignedDashboards, username) ? manifest.assignedDashboards[username] : undefined;
+          oid = snapshots?.[mask];
+          if (!oid && !indexed.dashboard?.oid) return { articles: [], collections: [], hubs: [], nextCursor: null };
+        }
+        if (oid && oid === indexed.dashboard?.oid) {
+          const dashboard = await streamDashboard(repository, token, oid);
+          if (dashboard) return { dashboard };
+        }
       }
       const text = blobText(indexed.shard);
       const entries = text !== null && indexed.shard?.oid === manifest.shards[page]
