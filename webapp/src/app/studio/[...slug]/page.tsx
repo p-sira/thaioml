@@ -101,20 +101,20 @@ export default async function EditorRoute({
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
-      <header className="bg-background border-b border-border px-6 py-4 flex items-center justify-between sticky top-0 z-10 shadow-sm">
-        <div className="flex items-center gap-4">
-          <Link href="/studio" className="p-2 -ml-2 text-foreground-muted hover:text-foreground hover:bg-surface rounded-full transition">
+    <div className="flex flex-col min-w-0 bg-background">
+      <header className="bg-background border-b border-border px-3 sm:px-6 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link href="/studio" aria-label="Back to Studio" className="p-2 text-foreground-muted hover:text-foreground hover:bg-surface rounded-md transition shrink-0">
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <div>
-            <h1 className="text-xl font-bold text-foreground-strong">ThaiOML Studio</h1>
-            <p className="text-sm text-foreground-muted">Editing: {filePath}</p>
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold text-foreground-strong">ThaiOML Studio</h1>
+            <p className="text-xs sm:text-sm text-foreground-muted truncate" title={filePath}>Editing: {filePath}</p>
           </div>
         </div>
       </header>
       
-      <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
+      <section aria-label="Article workspace" className="flex-1 min-w-0 p-2 sm:p-4 lg:p-6 max-w-[96rem] w-full mx-auto">
         <Editor
           initialContent={content}
           initialSha={sha}
@@ -128,7 +128,7 @@ export default async function EditorRoute({
           currentUser={currentAuthor}
           showActiveAuthorWarning={showActiveAuthorWarning}
         />
-      </main>
+      </section>
     </div>
   );
 }

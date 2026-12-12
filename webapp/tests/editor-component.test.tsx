@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
 
@@ -59,6 +59,50 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('opens details as a narrow-screen overlay and retains panel input across collapse', async () => {
+    const original = window.matchMedia;
+    let narrow = true;
+    const listeners = new Set<() => void>();
+    window.matchMedia = jest.fn(() => ({
+      get matches() { return narrow; },
+      addEventListener: (_event: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_event: string, listener: () => void) => listeners.delete(listener),
+    } as unknown as MediaQueryList));
+
+    try {
+      render(<Editor initialContent={sampleMarkdown} filePath="webapp/content/docs/editorial/hypertension.md" isEditor currentUser={mockCurrentUser} />);
+      const expand = await screen.findByRole('button', { name: 'Expand article details' });
+      expect(expand).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('complementary', { name: 'Article details' })).not.toBeInTheDocument();
+
+      fireEvent.click(expand);
+      const panel = screen.getByRole('complementary', { name: 'Article details' });
+      expect(screen.getByRole('button', { name: 'Dismiss article details' })).toBeInTheDocument();
+      expect(panel.previousElementSibling?.previousElementSibling).toHaveAttribute('inert');
+      const search = screen.getByPlaceholderText('Search comments or authors...');
+      fireEvent.change(search, { target: { value: 'renal' } });
+      fireEvent.keyDown(panel, { key: 'Escape' });
+      expect(panel).not.toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Dismiss article details' })).not.toBeInTheDocument();
+      fireEvent.click(expand);
+      expect(search).toHaveValue('renal');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close article details' }));
+      fireEvent.click(expand);
+      expect(screen.getByRole('button', { name: 'Metadata' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss article details' }));
+
+      act(() => { narrow = false; listeners.forEach(listener => listener()); });
+      expect(panel).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Dismiss article details' })).not.toBeInTheDocument();
+      act(() => { narrow = true; listeners.forEach(listener => listener()); });
+      expect(panel).not.toBeVisible();
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('warns when another active author has permission to edit', () => {

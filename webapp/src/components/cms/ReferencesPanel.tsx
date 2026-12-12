@@ -46,7 +46,7 @@ export default function ReferencesPanel({ value, groups, editable, onChange, onI
   }
 
   return (
-    <div className="p-4 space-y-4 overflow-y-auto flex-1 text-sm">
+    <div className="p-4 space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0 min-w-0 text-sm break-words">
       <p>Enter complete Vancouver references. Numbers follow first citation; uncited sources appear last.</p>
       {errors.length > 0 && <div role="alert" className="text-red-600"><ul>{errors.map(error => <li key={error}>{error}</li>)}</ul></div>}
       <fieldset disabled={!editable} className="space-y-4">

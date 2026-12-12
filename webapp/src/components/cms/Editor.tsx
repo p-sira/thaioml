@@ -12,7 +12,7 @@ import { articleSlug, mediaInventory } from '@/lib/article-media';
 import { importImageUrl } from '@/lib/import-image';
 import { EDITORIAL_DIVISIONS, EDITORIAL_SECTIONS, editorialFolderValues } from '@/lib/editorial-folders';
 import { useRouter } from 'next/navigation';
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion } from '@/app/actions/medical';
@@ -61,13 +61,27 @@ import {
   Unlink,
   Minus,
   SlidersHorizontal,
-  ChevronRight,
-  ChevronLeft,
+  PanelRight,
+  PanelRightClose,
+  BookOpen,
+  X,
   MessageSquarePlus,
   Save,
   ImagePlus,
   Check,
 } from 'lucide-react';
+
+// Match Tailwind's lg breakpoint: below it the panel overlays the workspace.
+const narrowWorkspace = '(width < 64rem)';
+function subscribeToWorkspace(callback: () => void) {
+  const query = window.matchMedia?.(narrowWorkspace);
+  query?.addEventListener('change', callback);
+  return () => query?.removeEventListener('change', callback);
+}
+function isNarrowWorkspace() {
+  return window.matchMedia?.(narrowWorkspace).matches ?? false;
+}
+function serverWorkspace() { return false; }
 
 interface EditorProps {
   initialContent: string;
@@ -161,7 +175,26 @@ export default function Editor({
   const citationRange = useRef<{ from: number; to: number } | null>(null);
   const [editingCitationIds, setEditingCitationIds] = useState<string[] | null>(null);
   const [saveError, setSaveError] = useState('');
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const isNarrow = useSyncExternalStore(subscribeToWorkspace, isNarrowWorkspace, serverWorkspace);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const isSidebarOpen = isNarrow ? mobileSidebarOpen : desktopSidebarOpen;
+  const setIsSidebarOpen = isNarrow ? setMobileSidebarOpen : setDesktopSidebarOpen;
+  const isOverlayOpen = isNarrow && isSidebarOpen;
+  const sidebarRef = useRef<HTMLElement>(null);
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
+  const sidebarCloseRef = useRef<HTMLButtonElement>(null);
+
+  const closeSidebar = () => {
+    setIsSidebarOpen(false);
+    requestAnimationFrame(() => sidebarToggleRef.current?.focus({ preventScroll: true }));
+  };
+
+  useLayoutEffect(() => {
+    if (isOverlayOpen && !sidebarRef.current?.contains(document.activeElement)) {
+      sidebarCloseRef.current?.focus({ preventScroll: true });
+    }
+  }, [isOverlayOpen]);
 
   // Link modal state (replaces browser window.prompt)
   const [linkDialogState, setLinkDialogState] = useState<{
@@ -201,7 +234,7 @@ export default function Editor({
       editorProps: {
         attributes: {
           class:
-            'prose max-w-none focus:outline-none min-h-[580px] p-6 text-foreground text-base leading-relaxed',
+            'prose max-w-none focus:outline-none min-h-full p-4 sm:p-8 text-foreground text-base leading-relaxed break-words',
         },
       },
       editable: canEditBody,
@@ -289,7 +322,7 @@ export default function Editor({
       container.removeEventListener('click', handleClick);
       container.removeEventListener('keydown', handleCitationKey, true);
     };
-  }, [editor]);
+  }, [editor, setIsSidebarOpen, frontmatter.review_status]);
 
   // Trigger creating a comment from current selection
   const handleTriggerAddComment = useCallback(() => {
@@ -304,7 +337,7 @@ export default function Editor({
     setPendingComment({ highlightedText: selectedText });
     setSidebarTab('comments');
     setIsSidebarOpen(true);
-  }, [editor, isSaving]);
+  }, [editor, isSaving, setIsSidebarOpen]);
 
   // Keyboard shortcut Ctrl/Cmd+Alt+M to add comment on selection
   useEffect(() => {
@@ -773,12 +806,12 @@ export default function Editor({
     : 0;
 
   return (
-    <div className="flex h-full min-h-[750px] border border-border rounded-xl overflow-hidden bg-background shadow-md">
+    <div className="relative isolate flex h-[max(30rem,calc(100dvh-12rem))] min-w-0 border border-border rounded-lg overflow-hidden bg-background">
       {/* Main Document & Editor Area */}
-      <div className="flex-1 flex flex-col min-w-0 border-r border-border">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0" inert={isOverlayOpen}>
         {saveError && <p role="alert" className="p-3 text-red-600 whitespace-pre-line">{saveError}</p>}
         {/* Full Rich Toolbar */}
-        <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-1.5 sticky top-0 z-20 shadow-xs">
+        <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
           {/* Formatting tools */}
           <div className="flex items-center flex-wrap gap-1">
             <fieldset disabled={!canEditBody} className="flex items-center flex-wrap gap-1 disabled:opacity-50">
@@ -1050,20 +1083,21 @@ export default function Editor({
           </div>
 
           {/* Right Toolbar: Actions & Panels */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 ml-auto">
             {/* Sidebar toggle button */}
             <button
               type="button"
-              onClick={() => setIsSidebarOpen(prev => !prev)}
-              className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-border/60 transition flex items-center gap-1 text-xs"
-              title={isSidebarOpen ? 'Collapse Sidebar' : 'Expand Sidebar'}
+              ref={sidebarToggleRef}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => isSidebarOpen ? closeSidebar() : setIsSidebarOpen(true)}
+              aria-expanded={isSidebarOpen}
+              aria-controls="studio-article-sidebar"
+              aria-label={isSidebarOpen ? 'Collapse article details' : 'Expand article details'}
+              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium ${isSidebarOpen ? 'bg-background text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
+              title={isSidebarOpen ? 'Collapse article details' : 'Expand article details'}
             >
-              <SlidersHorizontal className="w-4 h-4" />
-              {isSidebarOpen ? (
-                <ChevronRight className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronLeft className="w-3.5 h-3.5" />
-              )}
+              {isSidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRight className="w-4 h-4" />}
+              <span>Details</span>
             </button>
 
             {/* Save Button */}
@@ -1097,6 +1131,7 @@ export default function Editor({
           </div>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col">
         {mediaOpen && <MediaPanel editor={editor} slug={articleSlug(filePath)} inventory={mediaInventory(savedDocument.data.media_inventory)}
           busy={isSaving || isLinking || isSuggesting}
           canInsert={canEditBody} canManage={canEditBody && isStaged && Boolean(savedSha) && !hasUnsavedChanges}
@@ -1213,7 +1248,7 @@ export default function Editor({
 
         {/* Editor Content Area */}
         {frontmatter.review_status === 'pitch' ? (
-          <div className="p-8 bg-surface flex-1 flex flex-col items-center justify-center text-foreground-muted">
+          <div className="p-4 sm:p-8 bg-background flex-1 flex flex-col items-center justify-center text-foreground-muted">
             <Info className="w-12 h-12 text-foreground-muted mb-4" />
             <h3 className="text-lg font-medium text-foreground">
               Main Body Disabled
@@ -1222,15 +1257,17 @@ export default function Editor({
               The main body of the article is disabled during the Pitch phase.
               Please complete the Abstract / Summary in the metadata sidebar.
             </p>
+            <button type="button" className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground" onClick={() => { setSidebarTab('metadata'); setIsSidebarOpen(true); }}>Open metadata</button>
           </div>
         ) : (
           <div
             ref={editorContainerRef}
-            className="flex-1 overflow-y-auto bg-background focus:outline-none"
+            className="flex-1 bg-background focus:outline-none [&>div]:min-h-full"
           >
             <EditorContent editor={editor} />
           </div>
         )}
+        </div>
 
         {/* Link Hover Preview and Quick Actions Popup */}
         <LinkHoverPopup
@@ -1254,8 +1291,8 @@ export default function Editor({
         )}
 
         {/* Status bar */}
-        <div className="bg-surface border-t border-border px-4 py-1.5 text-xs text-foreground-muted flex items-center justify-between">
-          <div className="flex items-center gap-4">
+        <div className="bg-surface border-t border-border px-3 py-2 text-xs text-foreground-muted flex flex-wrap items-center justify-between gap-x-4 gap-y-1 shrink-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{wordCount} words</span>
             <span>{characterCount} characters</span>
             <span className="flex items-center gap-1">
@@ -1264,7 +1301,7 @@ export default function Editor({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="min-w-0 break-words">
             <span>
               Signed in as{' '}
               <strong className="text-foreground font-medium">
@@ -1276,15 +1313,27 @@ export default function Editor({
         </div>
       </div>
 
-      {/* Right Sidebar: Google Docs Comments & Article Metadata */}
-      {isSidebarOpen && (
-        <div className="w-84 xl:w-96 bg-surface flex flex-col shrink-0">
-          {/* Top Segmented Tab Switch */}
-          <div className="p-2 border-b border-border bg-background flex items-center justify-between">
+      {/* Keep panel contents mounted so collapsing does not discard draft input. */}
+      {isOverlayOpen && <button type="button" tabIndex={-1} aria-label="Dismiss article details" onClick={closeSidebar} className="absolute inset-0 z-40 bg-black/30" />}
+      <aside
+        ref={sidebarRef}
+        id="studio-article-sidebar"
+        aria-label="Article details"
+        hidden={!isSidebarOpen}
+        className={`${isSidebarOpen ? 'flex' : 'hidden'} w-full max-w-96 lg:w-84 xl:w-96 bg-surface flex-col shrink-0 min-h-0 border-l border-border absolute inset-y-0 right-0 z-50 shadow-xl lg:static lg:z-auto lg:shadow-none`}
+        onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); closeSidebar(); } }}
+      >
+          <div className="px-3 py-2 border-b border-border bg-background flex items-center justify-between shrink-0">
+            <h2 className="text-sm font-semibold text-foreground">Article details</h2>
+            <button ref={sidebarCloseRef} type="button" aria-label="Close article details" title="Close article details" onClick={closeSidebar} className="rounded-md p-2 text-foreground-muted hover:bg-surface hover:text-foreground"><X className="w-4 h-4" /></button>
+          </div>
+          {/* Top segmented tab switch */}
+          <div className="p-2 border-b border-border bg-background shrink-0">
             <div className="flex p-0.5 rounded-lg bg-surface border border-border w-full text-xs font-medium">
               <button
                 type="button"
                 onClick={() => setSidebarTab('comments')}
+                aria-pressed={sidebarTab === 'comments'}
                 className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${
                   sidebarTab === 'comments'
                     ? 'bg-background text-foreground shadow-xs font-semibold'
@@ -1302,6 +1351,7 @@ export default function Editor({
               <button
                 type="button"
                 onClick={() => setSidebarTab('metadata')}
+                aria-pressed={sidebarTab === 'metadata'}
                 className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${
                   sidebarTab === 'metadata'
                     ? 'bg-background text-foreground shadow-xs font-semibold'
@@ -1315,13 +1365,13 @@ export default function Editor({
                 citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
                 setEditingCitationIds(null);
                 setSidebarTab('references');
-              }} className="flex-1 py-1.5 rounded-md text-foreground" aria-pressed={sidebarTab === 'references'}>References</button>
+              }} className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${sidebarTab === 'references' ? 'bg-background text-foreground shadow-xs font-semibold' : 'text-foreground-muted hover:text-foreground'}`} aria-pressed={sidebarTab === 'references'}><BookOpen className="w-3.5 h-3.5" /><span>References</span></button>
             </div>
           </div>
 
           {/* Tab 1: Comments Stream (Google Docs style) */}
           {sidebarTab === 'comments' ? (
-            <fieldset disabled={isSaving} className="flex-1 overflow-hidden min-w-0">
+            <fieldset disabled={isSaving} className="flex-1 overflow-hidden min-w-0 min-h-0">
               <CommentsSidebar
                 threads={comments}
                 currentUser={normalizedUser}
@@ -1355,11 +1405,12 @@ export default function Editor({
                 editor.chain().focus().insertContentAt(range, { type: 'citation', attrs: { ids } }).run();
                 citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
                 setEditingCitationIds(null);
+                if (isNarrow) setIsSidebarOpen(false);
               }}
             />
           ) : (
             /* Tab 2: Article Frontmatter Metadata */
-            <fieldset disabled={isSaving} className="p-4 space-y-4 overflow-y-auto flex-1 min-w-0">
+            <fieldset disabled={isSaving} className="p-4 space-y-4 overflow-y-auto overscroll-contain flex-1 min-w-0 min-h-0">
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1">
                   Title
@@ -1625,8 +1676,7 @@ export default function Editor({
               </div>
             </fieldset>
           )}
-        </div>
-      )}
+      </aside>
     </div>
   );
 }

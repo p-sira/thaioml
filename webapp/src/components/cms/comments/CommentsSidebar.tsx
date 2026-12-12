@@ -116,9 +116,9 @@ export default function CommentsSidebar({
   };
 
   return (
-    <div className="flex flex-col h-full bg-surface border-l border-border select-none">
+    <div className="flex flex-col h-full min-h-0 bg-surface">
       {/* Header & Controls */}
-      <div className="p-3 border-b border-border space-y-2.5">
+      <div className="p-3 border-b border-border space-y-2.5 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-amber-500" />
@@ -189,7 +189,7 @@ export default function CommentsSidebar({
       </div>
 
       {/* Comment Cards Stream */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-3">
         {/* Pending New Comment Box */}
         {pendingComment && (
           <div className="rounded-lg p-3.5 bg-background border-2 border-amber-500 shadow-md animate-in fade-in duration-200">
