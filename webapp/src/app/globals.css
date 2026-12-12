@@ -2,6 +2,9 @@
 @plugin "@tailwindcss/typography";
 @import "../../content/docs/stylesheets/custom-theme.css";
 
+/* Dark utilities follow the selected ThaiOML theme, including before hydration. */
+@custom-variant dark (&:where([data-md-color-scheme="darkroom"], [data-md-color-scheme="darkroom"] *));
+
 @theme inline {
   /* Primary surface: page/card background */
   --color-background: var(--md-default-bg-color);

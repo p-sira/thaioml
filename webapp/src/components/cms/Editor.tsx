@@ -1049,10 +1049,10 @@ export default function Editor({
               className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border border-amber-500/30 transition flex items-center gap-1.5 shadow-2xs"
               title="Add Comment on Selection (Ctrl+Alt+M)"
             >
-              <MessageSquarePlus className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <MessageSquarePlus className="w-4 h-4" />
               <span>Comment</span>
               {openCommentsCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-bold">
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-700 text-white dark:bg-amber-300 dark:text-amber-950 text-[10px] font-bold">
                   {openCommentsCount}
                 </span>
               )}
@@ -1238,7 +1238,7 @@ export default function Editor({
               type="button"
               onClick={handleTriggerAddComment}
               disabled={isSaving}
-              className="px-2 py-1 rounded bg-amber-500 text-white font-medium hover:bg-amber-600 transition flex items-center gap-1 shadow-2xs"
+              className="px-2 py-1 rounded bg-amber-700 text-white font-medium hover:bg-amber-800 dark:bg-amber-300 dark:text-amber-950 dark:hover:bg-amber-400 transition flex items-center gap-1 shadow-2xs"
               title="Add Comment (Ctrl+Alt+M)"
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />
@@ -1344,7 +1344,7 @@ export default function Editor({
                 <MessageSquare className="w-3.5 h-3.5 text-amber-500" />
                 <span>Comments</span>
                 {openCommentsCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-bold">
+                  <span className="px-1.5 py-0.2 rounded-full bg-amber-700 text-white dark:bg-amber-300 dark:text-amber-950 text-[10px] font-bold">
                     {openCommentsCount}
                   </span>
                 )}

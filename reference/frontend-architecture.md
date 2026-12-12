@@ -34,6 +34,7 @@ Keep the synchronous path available to anonymous users and avoid introducing a c
 ## Styling
 
 - Use the established CSS variables and theme palette.
+- Tailwind's `dark:` utilities follow the selected `darkroom` theme via `data-md-color-scheme`, rather than the operating-system preference directly.
 - Prefer flat surfaces, restrained borders, and readable typography; avoid glassmorphism.
 - Preserve the 16px root geometry expected by Tailwind.
 - Opacity modifiers can produce invalid `color-mix()` output when a Tailwind color aliases a complex external variable. Use a base color plus the `opacity-*` utility when that mapping is involved.
