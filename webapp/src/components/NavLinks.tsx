@@ -31,10 +31,6 @@ export default function NavLinks() {
       <Link href="/search/" className={getLinkClass('/')}>
         Search
       </Link>
-      <Link href="/chat" className={getLinkClass('/chat')}>
-        <span className="hidden xl:inline">Ask the Library</span>
-        <span className="xl:hidden">Ask</span>
-      </Link>
       <Link href="/contribute/" className={getLinkClass('/contribute')}>
         Contribute
       </Link>
