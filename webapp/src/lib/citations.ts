@@ -1,6 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token';
-import matter from 'gray-matter';
+import { parseArticleDocument } from './article-document';
 
 export interface ArticleReference {
   id: string;
@@ -100,7 +100,7 @@ export function numberReferences(references: ArticleReference[], groups: string[
 }
 
 export function validateCitationDocument(content: string): void {
-  const { data, content: body } = matter(content);
+  const { data, content: body } = parseArticleDocument(content);
   const errors = citationErrors(data.references, citationGroups(body));
   if (errors.length) throw new Error(errors.join('\n'));
 }

@@ -32,15 +32,16 @@ Follow ThaiOML Studio's Auto Link strategy: extract meaningful phrases in contex
 
 ## 3. Store and integrate links
 
-Use YAML frontmatter for automatic links:
+Use the terminal JSON container for automatic links, after the teaching text and any reference container:
 
-```yaml
-snomed_links:
-  Metformin: "372567009 | Metformin"
-  diabetes mellitus: "73211009 | Diabetes mellitus"
+```thaioml-snomed-links
+{
+  "Metformin": "372567009 | Metformin",
+  "diabetes mellitus": "73211009 | Diabetes mellitus"
+}
 ```
 
-- Merge into existing `snomed_links`, following Studio's existing-map precedence. Preserve all valid existing mappings, body bytes, references, unrelated frontmatter and editorial metadata. Correct or remove a demonstrably stale, incorrect or ambiguous mapping when within scope; record the reason. Do not silently overwrite a disputed target.
+- Merge into the existing `thaioml-snomed-links` container, following Studio's existing-map precedence. Preserve all valid existing mappings, teaching text, references, unrelated frontmatter and editorial metadata. Correct or remove a demonstrably stale, incorrect or ambiguous mapping when within scope; record the reason. Do not silently overwrite a disputed target. Do not add a legacy frontmatter mapping.
 - Use explicit `[label](snomed:ID)` links for authored classification trees, hubs, meaningful navigation, headings and intentionally selected occurrences that cannot be represented safely by a global phrase map. Prefer SNOMED links over hardcoded article slugs for coded concepts. Use ordinary internal links for real educational collections without a matching concept; never invent an ID.
 - Let the build resolve coded links to existing article destinations or terminology stubs. A verified concept without an article is a valid stub target; editorial drafts are excluded from the public terminology index. No runtime lookup is required for rendering.
 - Follow the existing editorial revision workflow. Terminology mappings participate in review fingerprints; changes may invalidate prior approvals even when the body is unchanged. Preserve historical confirmations and human credits, and use the editorial revision path for reviewed/published content. Never fabricate or manually restore current review credit or publish without authorization.
@@ -53,6 +54,6 @@ snomed_links:
 
 ## 5. Validate and report
 
-- Parse YAML, verify the `snomed_links` shape, unique article concept IDs, active concept/FSN for all added or changed IDs, and exact phrase matches in renderable text. Check semantic accuracy, overlaps, self-links, explicit links and ordinary internal destinations; distinguish verified stubs from missing or invalid targets.
+- Parse YAML and the terminal JSON containers, verify the mapping shape, unique article concept IDs, active concept/FSN for all added or changed IDs, and exact phrase matches in renderable text. Check semantic accuracy, overlaps, self-links, explicit links and ordinary internal destinations; distinguish verified stubs from missing or invalid targets.
 - Verify that the body and unrelated metadata are unchanged for a mapping-only edit, that citation keys still resolve, and that intended links render using the actual linker. For a corpus-wide pass, check all in-scope articles and hub reachability, including older articles; run the frontend production build from `webapp/` using `npm run build`.
 - Report articles scanned/changed, mappings added/corrected/removed, unresolved or ambiguous candidates, verified stub destinations where relevant, validation results and any remaining editorial review requirement. Do not claim clinical accuracy from structural validation alone.

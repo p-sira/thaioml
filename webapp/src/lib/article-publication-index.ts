@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import matter from 'gray-matter';
+import { parseArticleDocument, parseHistoricalArticleDocument } from './article-document';
 import { articleRevisionFingerprint } from './editorial-review';
 import type { ArticlePublication } from './article-publication';
 
@@ -73,7 +73,7 @@ export function buildArticlePublicationIndex(directory: string, history = public
       const date = timestamp.slice(0, 10);
       const text = blobs.get(oid);
       if (text === undefined) { delete result[file]; continue; }
-      const { data, content } = matter(text, {});
+      const { data, content } = parseHistoricalArticleDocument(text);
       if (data.review_status !== 'published') { delete result[file]; continue; }
       const fingerprint = articleRevisionFingerprint(content, data);
       const prior = state.get(file);
@@ -86,7 +86,7 @@ export function buildArticlePublicationIndex(directory: string, history = public
   }
   // Never label uncommitted substantive content as an already published version.
   for (const file of Object.keys(result)) {
-    const { data, content } = matter(fs.readFileSync(path.join(directory, file), 'utf8'), {});
+    const { data, content } = parseArticleDocument(fs.readFileSync(path.join(directory, file), 'utf8'));
     if (data.review_status !== 'published' || articleRevisionFingerprint(content, data) !== state.get(file)?.fingerprint) delete result[file];
   }
   return result;

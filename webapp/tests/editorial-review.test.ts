@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import type { EditorialActor } from '@/lib/editorial-access';
 import matter from 'gray-matter';
+import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import {
   assertArticlePath, assertExpectedRevision, draftFromPublished, prepareEditorialDocument,
   type ReviewRequest,
@@ -18,8 +19,8 @@ const initial = matter.stringify('# Bacteria\n\nOriginal text.\n', {
 });
 
 function edit(content: string, fields: Record<string, unknown>, body?: string) {
-  const parsed = matter(content, {});
-  return matter.stringify(body ?? parsed.content, { ...parsed.data, ...fields });
+  const parsed = parseArticleDocument(content);
+  return stringifyArticleDocument(body ?? parsed.content, { ...parsed.data, ...fields });
 }
 function save(previous: string | null, proposed: string, actor = editor, request?: ReviewRequest, publishing = false) {
   return prepareEditorialDocument({ previous, proposed, actor, request, publishing, reviewerRoles: roles, now });

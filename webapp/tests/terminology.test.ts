@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildTerminologyIndex } from '@/lib/terminology-index';
 import { terminologyLinks } from '@/lib/terminology';
+import { stringifyArticleDocument } from '@/lib/article-document';
 
 describe('Build-time terminology index', () => {
   let dir: string;
@@ -16,9 +17,9 @@ describe('Build-time terminology index', () => {
   }
 
   it('indexes both ID formats, creates referenced stubs, and excludes editorial drafts', () => {
-    article('articles/legacy.md', '---\nid: "123"\ntitle: Legacy\nsnomed_links:\n  Missing: "456 | Missing concept"\n---\nMissing and [Manual](snomed://789).');
+    article('articles/legacy.md', stringifyArticleDocument('Missing and [Manual](snomed://789).', { id: '123', title: 'Legacy', snomed_links: { Missing: '456 | Missing concept' } }));
     article('articles/current.md', '---\nsnomed_id: "321"\ntitle: Current\n---\nCurrent');
-    article('editorial/draft.md', '---\nsnomed_id: "456"\nsnomed_links:\n  Secret: "999 | Secret"\n---\nSecret');
+    article('editorial/draft.md', stringifyArticleDocument('Secret', { snomed_id: '456', snomed_links: { Secret: '999 | Secret' } }));
     article('guidelines/index.md', '---\ntitle: Guidelines\n---\n[Manual][term]\n\n[term]: snomed:789\n\n`[Code](snomed:999)`');
     const index = buildTerminologyIndex(dir);
     expect(index['123'].article).toBe('/articles/legacy');
@@ -29,7 +30,7 @@ describe('Build-time terminology index', () => {
   });
 
   it('resolves a stub to a subsequently published article without changing referring content', () => {
-    article('articles/source.md', '---\ntitle: Source\nsnomed_links:\n  Target: "456 | Target"\n---\nTarget');
+    article('articles/source.md', stringifyArticleDocument('Target', { title: 'Source', snomed_links: { Target: '456 | Target' } }));
     expect(buildTerminologyIndex(dir)['456'].article).toBeUndefined();
     article('articles/target.md', '---\ntitle: Target\nsnomed_id: "456"\n---\nTarget');
     expect(buildTerminologyIndex(dir)['456'].article).toBe('/articles/target');

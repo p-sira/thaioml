@@ -1,4 +1,4 @@
-import matter from 'gray-matter';
+import { remarkArticleData } from './remark-article-document';
 import type { Plugin } from 'unified';
 import type { Root, Text, PhrasingContent, RootContent, Paragraph, Link } from 'mdast';
 import type { Parent } from 'unist';
@@ -7,7 +7,7 @@ import { citationMarkdown, citationErrors, numberReferences, type ArticleReferen
 /** Produce ordinary static HTML through the MDX AST; reference text is never HTML. */
 export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
   const source = String(file.value);
-  const data = (file.data.frontmatter ?? matter(source).data) as Record<string, unknown>;
+  const data = remarkArticleData(tree, file);
   const groups: string[][] = [];
   const occurrences = new Map<string, string[]>();
   let occurrence = 0;

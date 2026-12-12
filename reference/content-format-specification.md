@@ -31,11 +31,15 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `student_reviewers`, `reviewers` | Server-derived username arrays for valid completed student and qualified reviews of the current revision, respectively. |
 | `review_history` | Array of server-recorded confirmations: `{ reviewer, kind, revision, reviewed_at, recorded_by }`; see below. |
 | `last_medical_review` | Optional server-derived ISO date of the latest valid qualified review of the current revision. No current qualified review means no current review date. |
-| `snomed_links` | Phrase-to-string map, e.g. `Metformin: "372567009 | Metformin"`. |
-| `references` | Optional array of `{ id, text, url? }`; see citations below. |
 | `comments` | Optional array of [CommentThread](../webapp/src/types/editorial.ts) records; see comment anchors below. |
 
-Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id`, `snomed_id`, `references` and `snomed_links` for build plugins, and `type`, the four completed credit arrays and `last_medical_review` for public display. The contributor index reads completed public credits directly during the build. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
+Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id` and `snomed_id` for build plugins, and `type`, the four completed credit arrays and `last_medical_review` for public display. The contributor index reads completed public credits directly during the build. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
+
+### Structured article-body containers
+
+After all teaching text, store optional references and automatic SNOMED mappings in separate root-level fenced JSON containers, in that order. The opening fence language is exactly `thaioml-references` or `thaioml-snomed-links`; close each fence and keep all containers at the end of the document. At most one of each is permitted. The containers are reserved storage, not rendered code. Their payloads are a reference-record array and a phrase-to-string map, respectively.
+
+Studio extracts both containers before loading the rich-text editor. References populate the References panel; SNOMED mappings populate the metadata mapping section and the Auto Link merge. The shared parser reconstructs the logical article for validation, medical review fingerprints, and publication version history. The Markdown compiler removes the containers before generating citations, bibliographies and automatic links. The Studio dashboard index needs only the YAML metadata; neither container is included in it. Do not put `references` or `snomed_links` in frontmatter. Legacy frontmatter is readable only for the one-time migration and immutable historical Git revisions. A storage-only migration preserves existing approvals and publication versions.
 
 ### Publication versions and dates
 
@@ -103,7 +107,14 @@ Comment anchor IDs must match frontmatter threads. A thread has `id`, `createdAt
 
 ### Terminology behavior
 
-Studio's `/term` command and link dialog insert `snomed:` links and support link previews. Auto Link analyzes the full body in one model call, verifies canonical names against active terminology, and merges the returned mappings into `snomed_links` without rewriting the body or replacing existing mappings. Repeated canonical names share a lookup; unresolved terms and conflicting mappings for the same phrase are omitted. Review context-sensitive abbreviations before saving.
+Studio's `/term` command and link dialog insert `snomed:` links and support link previews. Auto Link analyzes the teaching body in one model call, verifies canonical names against active terminology, and merges the returned mappings into the `thaioml-snomed-links` container without rewriting teaching text or replacing existing mappings. Repeated canonical names share a lookup; unresolved terms and conflicting mappings for the same phrase are omitted. Review context-sensitive abbreviations before saving.
+
+```thaioml-snomed-links
+{
+  "Metformin": "372567009 | Metformin",
+  "diabetes mellitus": "73211009 | Diabetes mellitus"
+}
+```
 
 At build time, both `snomed_id` and legacy `id` identify article destinations. Explicit `snomed:ID` links (including legacy `snomed://ID` and reference-style links) and mapped phrases become relative article links, or `/stub/{id}` when no article exists. Automatic phrase matching is case-sensitive and excludes existing links, headings, code, and generated citations/references; self-concept mappings are omitted. Duplicate article concept IDs and invalid mappings fail the build.
 
@@ -117,15 +128,18 @@ Stored syntax does not guarantee identical Studio and public presentation. The c
 
 ## References and citations
 
-```yaml
-references:
-  - id: guideline
-    text: "Complete author-entered Vancouver reference."
-    url: https://example.org/guideline
+```thaioml-references
+[
+  {
+    "id": "guideline",
+    "text": "Complete author-entered Vancouver reference.",
+    "url": "https://example.org/guideline"
+  }
+]
 ```
 
 - IDs are unique and case-sensitive, matching `[A-Za-z0-9][A-Za-z0-9_-]*`. Keep them stable. `text` is nonempty plain text; Markdown/HTML inside it is displayed literally. Optional `url` must be absolute HTTP(S); DOI links use `https://doi.org/{doi}`. Metadata lookup and automatic Vancouver formatting are not provided.
-- Cite one source with `[@guideline]` or several with `[@first; @second]`. Duplicate keys within a group are removed, preserving order. Numbers follow first citation; repeats reuse their number. Uncited sources follow in frontmatter order, and all references are published.
+- Cite one source with `[@guideline]` or several with `[@first; @second]`. Duplicate keys within a group are removed, preserving order. Numbers follow first citation; repeats reuse their number. Uncited sources follow container order, and all references are published.
 - Public rendering adds superscript links, a `References` ordered list, source links and occurrence backlinks. Do not maintain a second bibliography in the body.
 - Escaped syntax (`\[@literal]`), code, existing Markdown links/destinations, image alt text and HTML attributes are excluded from citation recognition.
 - Studio's **References** tab adds/edits sources and inserts selected sources at the saved editor selection. Click or keyboard-activate a citation to edit its group. Remove all uses before deleting a source.

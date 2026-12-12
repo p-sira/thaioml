@@ -3,9 +3,18 @@ import type { Root } from 'mdast';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
 
 const index = { '123': { id: '123', label: 'Target', article: '/articles/target', references: [] } };
-function transform(tree: Root, frontmatter: Record<string, unknown> = {}) {
+function transform(tree: Root, frontmatter: Record<string, unknown> = {}, mappings?: Record<string, string>) {
   const run = remarkThaiOMLLinker.call({} as never, index) as (tree: Root, file: unknown) => void;
-  run(tree, { value: '', data: { frontmatter } });
+  let value = '';
+  if (mappings) {
+    const payload = JSON.stringify(mappings);
+    value = '```thaioml-snomed-links\n' + payload + '\n```';
+    tree.children.push({ type: 'code', lang: 'thaioml-snomed-links', value: payload, position: {
+      start: { line: 1, column: 1, offset: 0 },
+      end: { line: 3, column: 4, offset: value.length },
+    } });
+  }
+  run(tree, { value, data: { frontmatter } });
   return JSON.stringify(tree);
 }
 
@@ -31,12 +40,13 @@ it('matches longest phrases and Unicode boundaries while excluding self, heading
     ] },
     { type: 'paragraph', data: { citationGenerated: true } as never, children: [{ type: 'text', value: 'Target' }] },
   ] };
-  const output = transform(tree, { snomed_id: '789', snomed_links: { Target: '123 | Target', 'Target disease': '456 | Missing', โรคเบาหวาน: '123 | Target', Self: '789 | Self' } });
+  const output = transform(tree, { snomed_id: '789' }, { Target: '123 | Target', 'Target disease': '456 | Missing', โรคเบาหวาน: '123 | Target', Self: '789 | Self' });
   expect(output.match(/\/articles\/target/g)).toHaveLength(2);
   expect(output.match(/\/stub\/456/g)).toHaveLength(1);
   expect(output).not.toContain('/stub/789');
   expect(output).toContain('Targets');
   expect(output).toContain('/existing');
+  expect(output).not.toContain('thaioml-snomed-links');
 });
 
 it('rejects unsafe or malformed authored concept links', () => {

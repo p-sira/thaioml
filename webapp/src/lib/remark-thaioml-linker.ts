@@ -1,4 +1,4 @@
-import matter from 'gray-matter';
+import { remarkArticleData } from './remark-article-document';
 import { visit, SKIP } from 'unist-util-visit';
 import type { Plugin } from 'unified';
 import type { PhrasingContent, Root } from 'mdast';
@@ -10,7 +10,7 @@ export const remarkThaiOMLLinker: Plugin<[TerminologyIndex, string?], Root> = (i
     // Destinations may change while this article's Markdown stays unchanged.
     const compiler = file.data._compiler as { addDependency?: (path: string) => void } | undefined;
     if (manifestPath) compiler?.addDependency?.(manifestPath);
-    const frontmatter = (file.data.frontmatter ?? matter(String(file.value)).data) as Record<string, unknown>;
+    const frontmatter = remarkArticleData(tree, file);
     const ownId = conceptId(String(frontmatter.snomed_id ?? frontmatter.id ?? ''));
     const links = terminologyLinks(frontmatter.snomed_links);
     const terms = Object.keys(links).filter(term => conceptId(links[term].split('|')[0]) !== ownId).sort((a, b) => b.length - a.length);

@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import matter from 'gray-matter';
 import { buildArticlePublicationIndex, publicArticleHistory } from '@/lib/article-publication-index';
 import { articleRevisionDates } from '@/lib/contribution-index';
+import { parseHistoricalArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 
 test('uses main merge dates and counts only substantive published revisions', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'thaioml-publication-'));
@@ -27,15 +28,22 @@ test('uses main merge dates and counts only substantive published revisions', ()
     fs.mkdirSync(directory);
     commit('Original', { review_status: 'drafting' }, '2026-01-01T12:00:00Z');
     git(['checkout', '-b', 'publish/topic']);
-    commit('Original', {}, '2026-01-02T12:00:00Z');
+    commit('Original', { references: [{ id: 'a', text: 'Source' }] }, '2026-01-02T12:00:00Z');
     git(['checkout', 'main']);
     expect(buildArticlePublicationIndex(directory)).toEqual({});
     git(['merge', '--no-ff', 'publish/topic', '-m', 'Publish'], '2026-01-03T12:00:00Z');
+    // A migration of the evidence storage is not a new publication version.
+    const article = path.join(directory, 'topic.md');
+    const old = parseHistoricalArticleDocument(fs.readFileSync(article, 'utf8'));
+    fs.writeFileSync(article, stringifyArticleDocument(old.content, { ...old.data, editors: ['editor'] }));
+    git(['add', 'articles/topic.md']);
+    git(['commit', '-m', 'Migrate evidence and update editor credit'], '2026-01-04T12:00:00Z');
     expect(buildArticlePublicationIndex(directory)['topic.md']).toEqual({ version: 1, first_published: '2026-01-03', last_modified: '2026-01-03' });
-    commit('Original', { editors: ['editor'] }, '2026-01-04T12:00:00Z');
     expect(buildArticlePublicationIndex(directory)['topic.md']?.version).toBe(1);
     git(['checkout', '-b', 'publish/revision']);
-    commit('Updated clinical content', { editors: ['editor'] }, '2026-01-05T12:00:00Z');
+    fs.writeFileSync(article, stringifyArticleDocument('Updated clinical content', { ...old.data, editors: ['editor'] }));
+    git(['add', 'articles/topic.md']);
+    git(['commit', '-m', 'Revise'], '2026-01-05T12:00:00Z');
     git(['checkout', 'main']);
     git(['merge', '--no-ff', 'publish/revision', '-m', 'Publish revision'], '2026-01-08T12:00:00Z');
     const history = publicArticleHistory(directory);

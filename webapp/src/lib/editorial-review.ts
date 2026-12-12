@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import matter from 'gray-matter';
+import { parseArticleDocument, stringifyArticleDocument } from './article-document';
 import MarkdownIt from 'markdown-it';
 import { editorialFolderValues } from './editorial-folders';
 import { canAccessEditorialMetadata, isEditorialRole, name, names, type EditorialActor } from './editorial-access';
@@ -81,13 +81,13 @@ export function assertExpectedRevision(actual: string | null, expected: string |
 }
 
 export function draftFromPublished(content: string) {
-  const { data, content: body } = matter(content, {});
-  return matter.stringify(body, { ...data, review_status: 'drafting' });
+  const { data, content: body } = parseArticleDocument(content);
+  return stringifyArticleDocument(body, { ...data, review_status: 'drafting' });
 }
 
 export function canAccessEditorialDocument(content: string, actor: EditorialActor) {
   if (actor.roles.some(role => role === 'admin' || role === 'editor')) return true;
-  return canAccessEditorialMetadata(matter(content, {}).data, actor);
+  return canAccessEditorialMetadata(parseArticleDocument(content).data, actor);
 }
 
 /** All completed review credits are derived on the server from trusted history.
@@ -107,9 +107,9 @@ export async function prepareEditorialDocument({
 }): Promise<string> {
   if (!actor.username || !actor.roles.some(isEditorialRole)) throw new Error('Forbidden');
   actor = { ...actor, username: actor.username.toLowerCase() };
-  const old = previous ? matter(previous, {}) : null;
+  const old = previous ? parseArticleDocument(previous) : null;
   const before = old?.data ?? {};
-  const { data, content: body } = matter(proposed, {});
+  const { data, content: body } = parseArticleDocument(proposed);
   const editor = actor.roles.some(role => role === 'editor' || role === 'admin');
   const author = actor.roles.includes('author');
   const oldStatus = before.review_status || 'pitch';
@@ -232,5 +232,5 @@ export async function prepareEditorialDocument({
   data.reviewers = [...new Set(formal.map(record => record.reviewer))];
   if (formal.length) data.last_medical_review = formal.map(record => record.reviewed_at).sort().at(-1)!.slice(0, 10);
   else delete data.last_medical_review;
-  return matter.stringify(body, data);
+  return stringifyArticleDocument(body, data);
 }

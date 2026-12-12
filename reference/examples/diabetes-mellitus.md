@@ -1,64 +1,81 @@
 ---
 title: Diabetes mellitus — content-format example
-snomed_id: "73211009"
+snomed_id: '73211009'
 snomed_fsn: Diabetes mellitus (disorder)
 type: disorder
 parents: []
-synonyms: [DM, โรคเบาหวาน]
-specialty: [Endocrinology]
-tags: [example, diagnosis, glycemic-control]
-editorial_division: [Endocrinology]
-editorial_section: [Endocrinology / Diabetes]
+synonyms:
+  - DM
+  - โรคเบาหวาน
+specialty:
+  - Endocrinology
+tags:
+  - example
+  - diagnosis
+  - glycemic-control
+editorial_division:
+  - Endocrinology
+editorial_section:
+  - Endocrinology / Diabetes
 review_status: drafting
-# Publication version and dates are derived from public Git history, not authored.
-abstract: "Internal format example: diagnosis, insulin physiology and complication prevention. Editorial identities are fictional; clinical review is pending."
+abstract: >-
+  Internal format example: diagnosis, insulin physiology and complication
+  prevention. Editorial identities are fictional; clinical review is pending.
 active_author: example-author
 assigned_editor: example-editor
-authors: [example-author]
-editors: [example-editor]
-assigned_student_reviewers: [example-student-reviewer]
-assigned_reviewers: [example-reviewer]
+authors:
+  - example-author
+editors:
+  - example-editor
+assigned_student_reviewers:
+  - example-student-reviewer
+assigned_reviewers:
+  - example-reviewer
 student_reviewers: []
 reviewers: []
 review_history: []
-snomed_links:
-  Diabetes mellitus: "73211009 | Diabetes mellitus"
-  Metformin: "372567009 | Metformin"
-references:
-  - id: thai-cpg-2023
-    text: "Diabetes Association of Thailand. Clinical practice guideline for diabetes 2023, updated February 2024 [Internet]. [cited 2026 Oct 11]."
-    url: https://dmthai.org/new/index.php/activities-and-news/news-pr/naewthang-wech-ptibati-sahrab-rokh-bea-hwan-2566-chbab-prabprung-kph-67
-  - id: niddk-overview
-    text: "National Institute of Diabetes and Digestive and Kidney Diseases. What is diabetes? [Internet]. [cited 2026 Oct 11]."
-    url: https://www.niddk.nih.gov/health-information/diabetes/overview/what-is-diabetes
-  - id: niddk-diagnosis
-    text: "National Institute of Diabetes and Digestive and Kidney Diseases. Diabetes tests & diagnosis [Internet]. [cited 2026 Oct 11]."
-    url: https://www.niddk.nih.gov/health-information/diabetes/overview/tests-diagnosis
-  - id: niddk-management
-    text: "National Institute of Diabetes and Digestive and Kidney Diseases. Managing diabetes [Internet]. [cited 2026 Oct 11]."
-    url: https://www.niddk.nih.gov/health-information/diabetes/overview/managing-diabetes
 comments:
   - id: comment_example_open
-    createdAt: "2026-10-11T12:00:00Z"
-    author: {id: example-reviewer, name: Example Reviewer, username: example-reviewer, role: reviewer}
-    content: "Example review thread: check HbA1c limitations against the cited source before clinical approval."
-    highlightedText: "HbA1c may be unreliable"
+    createdAt: '2026-10-11T12:00:00Z'
+    author:
+      id: example-reviewer
+      name: Example Reviewer
+      username: example-reviewer
+      role: reviewer
+    content: >-
+      Example review thread: check HbA1c limitations against the cited source
+      before clinical approval.
+    highlightedText: HbA1c may be unreliable
     status: open
     resolvedBy: null
     resolvedAt: null
     replies:
       - id: reply_example
-        createdAt: "2026-10-11T12:05:00Z"
-        author: {id: example-author, name: Example Author, username: example-author, role: author}
-        content: "Example reply: the plasma-glucose alternative is included below."
+        createdAt: '2026-10-11T12:05:00Z'
+        author:
+          id: example-author
+          name: Example Author
+          username: example-author
+          role: author
+        content: 'Example reply: the plasma-glucose alternative is included below.'
   - id: comment_example_resolved
-    createdAt: "2026-10-11T12:00:00Z"
-    author: {id: example-editor, name: Example Editor, username: example-editor, role: editor}
-    content: "Example formatting thread: retain the Thai mnemonic inside the relevant bullet."
-    highlightedText: "ตา–ไต–ประสาท"
+    createdAt: '2026-10-11T12:00:00Z'
+    author:
+      id: example-editor
+      name: Example Editor
+      username: example-editor
+      role: editor
+    content: >-
+      Example formatting thread: retain the Thai mnemonic inside the relevant
+      bullet.
+    highlightedText: ตา–ไต–ประสาท
     status: resolved
-    resolvedBy: {id: example-author, name: Example Author, username: example-author, role: author}
-    resolvedAt: "2026-10-11T12:10:00Z"
+    resolvedBy:
+      id: example-author
+      name: Example Author
+      username: example-author
+      role: author
+    resolvedAt: '2026-10-11T12:10:00Z'
     replies: []
 ---
 
@@ -122,3 +139,35 @@ Diagnostic thresholds for **nonpregnant adults**: [@niddk-diagnosis]
   - Thai mnemonic: <mark data-comment-id="comment_example_resolved" data-resolved="true" class="comment-highlight comment-highlight-resolved">ตา–ไต–ประสาท</mark> recalls the major microvascular targets.
   - Coordinate **glucose management, blood-pressure control, lipid management and complication surveillance**. [@niddk-management]
 - Terminology review: [Diabetes mellitus](snomed:73211009) opens a concept preview in Studio and resolves to the library article at build time. Referenced concepts without articles, such as [Metformin](snomed:372567009), receive an article-pending stub without another AI pass.
+
+```thaioml-references
+[
+  {
+    "id": "thai-cpg-2023",
+    "text": "Diabetes Association of Thailand. Clinical practice guideline for diabetes 2023, updated February 2024 [Internet]. [cited 2026 Oct 11].",
+    "url": "https://dmthai.org/new/index.php/activities-and-news/news-pr/naewthang-wech-ptibati-sahrab-rokh-bea-hwan-2566-chbab-prabprung-kph-67"
+  },
+  {
+    "id": "niddk-overview",
+    "text": "National Institute of Diabetes and Digestive and Kidney Diseases. What is diabetes? [Internet]. [cited 2026 Oct 11].",
+    "url": "https://www.niddk.nih.gov/health-information/diabetes/overview/what-is-diabetes"
+  },
+  {
+    "id": "niddk-diagnosis",
+    "text": "National Institute of Diabetes and Digestive and Kidney Diseases. Diabetes tests & diagnosis [Internet]. [cited 2026 Oct 11].",
+    "url": "https://www.niddk.nih.gov/health-information/diabetes/overview/tests-diagnosis"
+  },
+  {
+    "id": "niddk-management",
+    "text": "National Institute of Diabetes and Digestive and Kidney Diseases. Managing diabetes [Internet]. [cited 2026 Oct 11].",
+    "url": "https://www.niddk.nih.gov/health-information/diabetes/overview/managing-diabetes"
+  }
+]
+```
+
+```thaioml-snomed-links
+{
+  "Diabetes mellitus": "73211009 | Diabetes mellitus",
+  "Metformin": "372567009 | Metformin"
+}
+```

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import matter from 'gray-matter';
+import { parseArticleDocument } from './article-document';
 import MarkdownIt from 'markdown-it';
 import { conceptId, snomedLinkId, terminologyLinks, type TerminologyIndex } from './terminology';
 
@@ -21,7 +21,7 @@ export function buildTerminologyIndex(contentDir: string): TerminologyIndex {
   collect(contentDir);
 
   for (const file of files) {
-    const { data, content } = matter(fs.readFileSync(file, 'utf8'));
+    const { data, content } = parseArticleDocument(fs.readFileSync(file, 'utf8'));
     const relative = path.relative(contentDir, file).replace(/\\/g, '/').replace(/\.mdx?$/, '');
     const url = `/${relative.replace(/(^|\/)index$/, '')}`.replace(/\/$/, '') || '/';
     const title = String(data.title || relative);

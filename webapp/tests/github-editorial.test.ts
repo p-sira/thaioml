@@ -2,6 +2,7 @@
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { Octokit } from 'octokit';
 import matter from 'gray-matter';
+import { stringifyArticleDocument } from '@/lib/article-document';
 import { getMarkdownFile, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia } from '@/app/actions/github';
 import { GET } from '@/app/api/studio/articles/route';
 import type { EditorialBatch } from '@/lib/editorial';
@@ -163,7 +164,7 @@ describe('Editorial server actions', () => {
       if (query.includes('qualifiedName')) return treeResult(entries);
       blobRequests++;
       const blobs = Array.from(query.matchAll(/a(\d+):object\(oid:"([a-f0-9]+)"\)/g), ([, alias, oid]) => [`a${alias}`, {
-        text: matter.stringify('# Draft\n', { title: `Article ${parseInt(oid, 16)}`, active_author: 'sira', review_status: 'drafting', references: [] }),
+        text: stringifyArticleDocument('# Draft\n', { title: `Article ${parseInt(oid, 16)}`, active_author: 'sira', review_status: 'drafting', references: [] }),
         isTruncated: false,
       }]);
       expect(blobs).toHaveLength(Math.min(10, count - (blobRequests - 1) * 10));

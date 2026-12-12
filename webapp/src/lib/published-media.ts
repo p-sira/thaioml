@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import matter from 'gray-matter';
+import { parseArticleDocument } from './article-document';
 import { mediaInventory, mediaPath, publicMediaPath, referencedMedia } from './article-media';
 import { verifiedImage } from './image-bytes';
 
@@ -11,7 +11,7 @@ export function buildPublishedMediaIndex(directory: string, publicDirectory: str
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     if (!entry.isFile() || !/^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/.test(entry.name)) continue;
     const slug = entry.name.slice(0, -3);
-    const { data, content } = matter(fs.readFileSync(path.join(directory, entry.name), 'utf8'));
+    const { data, content } = parseArticleDocument(fs.readFileSync(path.join(directory, entry.name), 'utf8'));
     if (data.review_status !== 'published') continue;
     const inventory = mediaInventory(data.media_inventory);
     for (const id of referencedMedia(content, slug, false)) {

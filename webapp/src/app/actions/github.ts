@@ -2,7 +2,7 @@
 
 import { Octokit } from 'octokit';
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
-import matter from 'gray-matter';
+import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
@@ -64,15 +64,15 @@ async function readEditorialSource(octokit: Octokit, repository: Repository, fil
 }
 
 function withMediaInventory(content: string, inventory: MediaInventory) {
-  const parsed = matter(content, {});
+  const parsed = parseArticleDocument(content);
   if (Object.keys(inventory).length) parsed.data.media_inventory = inventory;
   else delete parsed.data.media_inventory;
-  return matter.stringify(parsed.content, parsed.data);
+  return stringifyArticleDocument(parsed.content, parsed.data);
 }
 
 function trustedMediaDocument(previous: string | null, proposed: string, filePath: string) {
-  const inventory = mediaInventory(previous ? matter(previous, {}).data.media_inventory : undefined);
-  const parsed = matter(proposed, {});
+  const inventory = mediaInventory(previous ? parseArticleDocument(previous).data.media_inventory : undefined);
+  const parsed = parseArticleDocument(proposed);
   validateArticleMedia(parsed.content, articleSlug(filePath), inventory);
   return withMediaInventory(proposed, inventory);
 }
@@ -92,7 +92,7 @@ async function editableMediaDraft(filePath: string, expectedSha: string) {
   const draft = await readFile(octokit, repository, filePath, head);
   if (!draft) throw new Error('Save the editorial draft before managing images.');
   assertExpectedRevision(draft.sha, expectedSha);
-  const { data, content: body } = matter(draft.content, {});
+  const { data, content: body } = parseArticleDocument(draft.content);
   const editor = actor.roles.some(role => role === 'admin' || role === 'editor');
   const author = actor.roles.includes('author') && typeof data.active_author === 'string' && data.active_author.toLowerCase() === actor.username.toLowerCase();
   if ((!editor && !author) || !['accepted', 'drafting', 'in_review', 'approved'].includes(data.review_status)) {
@@ -148,7 +148,7 @@ export async function readArticleMedia(slug: string, id: string) {
   const { repository, sha: head } = await getEditorialStore(octokit);
   const draft = await readFile(octokit, repository, path, head);
   if (!draft || !canAccessEditorialDocument(draft.content, actor)) return null;
-  const state = mediaInventory(matter(draft.content, {}).data.media_inventory)[id];
+  const state = mediaInventory(parseArticleDocument(draft.content).data.media_inventory)[id];
   if (!state) return null;
   return await readGitImage(octokit, repository, privateMediaFile(slug, id), head, id)
     ?? (state === 'retained' ? await readGitImage(octokit, publicRepository, publicMediaFile(slug, id), 'main', id) : null);
@@ -213,8 +213,8 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   content = trustedMediaDocument(draft.content, content, oldPath);
   content = await prepareEditorialDocument({ previous: draft.content, proposed: content, actor, publishing: true, reviewerRoles });
   const slug = articleSlug(oldPath);
-  const inventory = mediaInventory(matter(draft.content, {}).data.media_inventory);
-  const publishedInventory = publicationMedia(matter(content, {}).content, slug, inventory);
+  const inventory = mediaInventory(parseArticleDocument(draft.content).data.media_inventory);
+  const publishedInventory = publicationMedia(parseArticleDocument(content).content, slug, inventory);
   content = withMediaInventory(content, publishedInventory);
   const identity = commitIdentity(user);
 

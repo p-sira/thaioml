@@ -13,7 +13,7 @@ import { importImageUrl } from '@/lib/import-image';
 import { EDITORIAL_DIVISIONS, EDITORIAL_SECTIONS, editorialFolderValues } from '@/lib/editorial-folders';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
-import matter from 'gray-matter';
+import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion } from '@/app/actions/medical';
 import { SlashCommand, getSuggestionOptions } from './extensions/SlashCommand';
@@ -131,42 +131,21 @@ export default function Editor({
     };
   }, [currentUser, isEditor]);
 
-  // Parse initial content once lazily
-  const [initialBody] = useState(() => {
-    try {
-      return matter(initialContent).content || '';
-    } catch {
-      console.warn('gray-matter parse error, falling back to raw content');
-      return initialContent;
-    }
-  });
+  // Parse containers outside TipTap; malformed storage must never enter the editor.
+  const [initialDocument] = useState(() => parseArticleDocument(initialContent));
+  const initialBody = initialDocument.content;
 
   // Frontmatter state
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [frontmatter, setFrontmatter] = useState<Record<string, any>>(() => {
-    try {
-      const data = matter(initialContent).data || {};
-      return data;
-    } catch {
-      return {};
-    }
-  });
+  const [frontmatter, setFrontmatter] = useState<Record<string, any>>(() => initialDocument.data);
+  const savedDocument = useMemo(() => parseArticleDocument(savedContent), [savedContent]);
 
   const canEditContent = isEditor || (isAuthor && usernames(frontmatter.active_author).includes(normalizedUser.username));
   const canEditBody = canEditContent && frontmatter.review_status !== 'pitch' && !isSaving;
 
   // Comments state initialized from frontmatter
-  const [comments, setComments] = useState<CommentThread[]>(() => {
-    try {
-      const data = matter(initialContent).data || {};
-      if (Array.isArray(data.comments)) {
-        return data.comments as CommentThread[];
-      }
-      return [];
-    } catch {
-      return [];
-    }
-  });
+  const [comments, setComments] = useState<CommentThread[]>(() =>
+    Array.isArray(initialDocument.data.comments) ? initialDocument.data.comments : []);
 
   // Active / Selected comment in sidebar
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
@@ -348,7 +327,6 @@ export default function Editor({
   // Markdown serializer cannot round-trip every supported article construct.
   // @ts-expect-error tiptap-markdown extends storage dynamically
   const editorMarkdown: string = editor.storage.markdown.getMarkdown();
-  const savedDocument = matter(savedContent);
   const bodyChanged = savedEditorMarkdown !== null && editorMarkdown !== savedEditorMarkdown;
   const hasUnsavedChanges = bodyChanged
     || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
@@ -580,7 +558,7 @@ export default function Editor({
 
       // The server records reviews against the already persisted document, not
       // a reserialization of it or a new version bundled with a review.
-      const fileContent = reviewRequest ? savedContent : matter.stringify(
+      const fileContent = reviewRequest ? savedContent : stringifyArticleDocument(
         markdown === savedEditorMarkdown ? savedDocument.content : markdown,
         dataToSave,
       );
@@ -608,7 +586,7 @@ export default function Editor({
         );
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
-        setFrontmatter(matter(result.content).data);
+        setFrontmatter(parseArticleDocument(result.content).data);
         alert(
           'Publication PR created. An editor must merge it before the article is published.'
         );
@@ -621,7 +599,7 @@ export default function Editor({
           savedSha,
           reviewRequest,
         );
-        const canonical = matter(result.content);
+        const canonical = parseArticleDocument(result.content);
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
         setIsStaged(true);
@@ -656,7 +634,7 @@ export default function Editor({
       if (!response.ok) throw new Error(result.error || 'Image upload failed.');
       setSavedContent(result.content);
       setSavedSha(result.sha);
-      setFrontmatter(matter(result.content).data);
+      setFrontmatter(parseArticleDocument(result.content).data);
       return result.src as string;
     } finally {
       setIsSaving(false);
@@ -670,7 +648,7 @@ export default function Editor({
       const result = await removeArticleMedia(filePath, savedSha, id);
       setSavedContent(result.content);
       setSavedSha(result.sha);
-      setFrontmatter(matter(result.content).data);
+      setFrontmatter(parseArticleDocument(result.content).data);
     } finally {
       setIsSaving(false);
     }
@@ -1446,6 +1424,20 @@ export default function Editor({
                 />
               </div>
 
+              <details className="border-t border-border pt-3 text-xs">
+                <summary className="cursor-pointer font-semibold text-foreground">
+                  SNOMED mappings ({Object.keys(terminologyLinks(frontmatter.snomed_links)).length})
+                </summary>
+                <p className="mt-2 text-foreground-muted">Automatic terminology links apply to matching article text. Use Auto Link to discover additional mappings.</p>
+                <dl className="mt-2 space-y-2 break-words">
+                  {Object.entries(terminologyLinks(frontmatter.snomed_links)).map(([phrase, target]) => (
+                    <div key={phrase}>
+                      <dt className="font-medium text-foreground">{phrase}</dt>
+                      <dd className="text-foreground-muted">{target}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
               <div className="space-y-3 border-t border-border pt-3">
                 <h3 className="text-xs font-semibold text-foreground">Virtual folders</h3>
                 {([

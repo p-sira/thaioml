@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import matter from 'gray-matter';
+import { stringifyArticleDocument } from '@/lib/article-document';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import MarkdownIt from 'markdown-it';
@@ -116,7 +117,7 @@ describe('Studio Markdown tables', () => {
   });
 
   it('renders a table in the full Studio and preserves table source on metadata-only saves', async () => {
-    const initial = matter.stringify(source, {
+    const initial = stringifyArticleDocument(source, {
       title: 'Tables', review_status: 'drafting', references: [{ id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
     });
     render(<Editor initialContent={initial} filePath="webapp/content/docs/editorial/table.md" isEditor />);
