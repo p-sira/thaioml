@@ -5,6 +5,7 @@ import { buildPublishedMediaIndex } from './src/lib/published-media';
 import { articleRevisionDates, buildContributionIndex, writeContributionAssets } from './src/lib/contribution-index';
 import { CONTRIBUTION_ASSET_DIRECTORY } from './src/lib/contributions';
 import { buildArticlePublicationIndex, publicArticleHistory } from './src/lib/article-publication-index';
+import { buildPublishedArticleCatalog } from './src/lib/published-article-catalog';
 import { defineDocs, defineConfig } from 'fumadocs-mdx/config';
 import { remarkThaiOMLLinker } from './src/lib/remark-thaioml-linker';
 import { remarkCitations } from './src/lib/remark-citations';
@@ -14,6 +15,11 @@ import { z } from 'zod';
 const terminology = buildTerminologyIndex(path.resolve('content/docs'));
 fs.mkdirSync('.source', { recursive: true });
 const articleDirectory = path.resolve('content/docs/articles');
+const studioCatalogPath = path.resolve('public/studio-articles.json');
+const studioCatalog = JSON.stringify(buildPublishedArticleCatalog(articleDirectory));
+if (!fs.existsSync(studioCatalogPath) || fs.readFileSync(studioCatalogPath, 'utf8') !== studioCatalog) {
+  fs.writeFileSync(studioCatalogPath, studioCatalog);
+}
 const articleHistory = publicArticleHistory(articleDirectory);
 const publicationIndexPath = path.resolve('.source/article-publications.json');
 const publications = JSON.stringify(buildArticlePublicationIndex(articleDirectory, articleHistory));

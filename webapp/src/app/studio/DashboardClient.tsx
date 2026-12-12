@@ -3,13 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen } from 'lucide-react';
-import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, isArticleAssignedTo, usernames, type EditorialArticle } from '@/lib/editorial';
+import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, editorialConcept, isArticleAssignedTo, usernames, type EditorialArticle } from '@/lib/editorial';
 import { fieldStyles } from '@/components/ui/FormField';
 import { classNames } from '@/lib/classNames';
 import { ALL_ARTICLES, buildEditorialFolders, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
 
 export interface DashboardClientProps {
   articles: EditorialArticle[];
+  publishedArticles?: EditorialArticle[];
+  publishedLoading?: boolean;
+  publishedError?: boolean;
   currentUser: string;
   isAdmin: boolean;
   isEditor: boolean;
@@ -20,8 +23,12 @@ export interface DashboardClientProps {
   pagination?: { hasMore: boolean; loading: boolean; error: boolean; loadMore: () => void };
 }
 
+const isPublished = (article: EditorialArticle) => article.path.startsWith('webapp/content/docs/articles/');
+const revisionPath = (article: EditorialArticle) => article.path.replace('webapp/content/docs/articles/', 'webapp/content/docs/editorial/');
+
 function ArticleCard({ article, currentUser }: { article: EditorialArticle; currentUser: string }) {
   const { data } = article;
+  const published = isPublished(article);
 
   return (
     <article className="bg-background rounded-xl border border-border shadow-sm p-4 flex flex-col gap-3">
@@ -32,14 +39,14 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
             Status: {data.review_status || 'unknown'}
           </span>
         </div>
-        <div className="flex items-center gap-2 mb-2">
+        {!published && <div className="flex items-center gap-2 mb-2">
           <span className={classNames(
             'text-xs px-2 py-1 rounded font-medium',
             usernames(data.active_author).includes(currentUser.toLowerCase()) ? 'bg-green-100 text-green-700' : 'bg-surface text-foreground-muted',
           )}>
             Author: @{data.active_author || 'none'}
           </span>
-        </div>
+        </div>}
         <p className="text-xs text-foreground-muted mt-1 truncate">{article.path.split('/').pop()}</p>
       </div>
 
@@ -65,12 +72,12 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
 
       <div className="mt-auto pt-3 border-t border-border">
         <Link
-          href={`/studio/${article.path}`}
+          href={`/studio/${revisionPath(article)}${published ? '?revise=1' : ''}`}
           prefetch={false}
           className="flex items-center justify-center gap-2 text-sm font-medium text-accent hover:opacity-80 bg-surface py-2 rounded-md transition w-full"
         >
           <Edit2 className="w-4 h-4" />
-          View / Edit
+          {published ? 'Revise' : 'View / Edit'}
         </Link>
       </div>
     </article>
@@ -101,27 +108,32 @@ function FolderNavigation({ folder, selected, onSelect, depth = 0 }: {
   );
 }
 
-export default function DashboardClient({ articles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination }: DashboardClientProps) {
+export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination }: DashboardClientProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
   const [visibleCount, setVisibleCount] = useState(EDITORIAL_DISPLAY_SIZE);
   const [folderId, setFolderId] = useState(ALL_ARTICLES);
   const roles = { isEditor, isAuthor, isReviewer, isStudentReviewer };
-  const isAssigned = (article: EditorialArticle) => isArticleAssignedTo(article, currentUser, roles);
-  const [revisionSlug, setRevisionSlug] = useState('');
-  const validRevisionSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.md)?$/.test(revisionSlug.trim());
+  const isAssigned = (article: EditorialArticle) => !isPublished(article) && isArticleAssignedTo(article, currentUser, roles);
 
   // 1. Filter by permissions / related to you
-  const visibleArticles = useMemo(() => articles.filter(article =>
-    isAdmin || isEditor || isArticleAssignedTo(article, currentUser, { isEditor, isAuthor, isReviewer, isStudentReviewer })
-  ), [articles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer]);
+  const visibleArticles = useMemo(() => {
+    const drafts = articles.filter(article =>
+      isAdmin || isEditor || isArticleAssignedTo(article, currentUser, { isEditor, isAuthor, isReviewer, isStudentReviewer })
+    );
+    if (!isEditor || !publishedArticles) return drafts;
+    const draftPaths = new Set(drafts.map(article => article.path));
+    return [...drafts, ...publishedArticles.filter(article => !draftPaths.has(revisionPath(article)))];
+  }, [articles, publishedArticles, currentUser, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer]);
   const folders = useMemo(() => buildEditorialFolders(visibleArticles), [visibleArticles]);
   const selectedFolder = findEditorialFolder(folders, folderId) || folders;
 
   // 2. Filter by search and status
+  const query = searchQuery.trim().toLowerCase();
   const filteredArticles = visibleArticles.filter(article => {
-    const matchesSearch = (article.data.title || '').toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesSearch = [article.data.title || '', article.path.split('/').pop() || '', editorialConcept(article.data)]
+      .some(value => value.toLowerCase().includes(query));
     const matchesStatus = statusFilter === 'all' || article.data.review_status === statusFilter;
     return selectedFolder.articles.has(article.path) && matchesSearch && matchesStatus;
   });
@@ -129,7 +141,9 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
   // 3. Group into My Active vs Archived/Others
   const myActiveArticles = filteredArticles.filter(isAssigned);
   const archivedArticles = filteredArticles.filter(article => !isAssigned(article));
-  const displayedArticles = activeTab === 'active' ? myActiveArticles : archivedArticles;
+  const searching = Boolean(query) || statusFilter === 'published';
+  const displayedArticles = searching ? filteredArticles : activeTab === 'active' ? myActiveArticles : archivedArticles;
+  const showPublishedState = isEditor && (searching || activeTab === 'archived');
   const pageArticles = displayedArticles.slice(0, visibleCount);
   const canReveal = displayedArticles.length > visibleCount;
   const shouldRefill = displayedArticles.length <= visibleCount + EDITORIAL_DISPLAY_SIZE;
@@ -197,14 +211,6 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
 
       <main className="flex-1 p-8 w-full max-w-7xl mx-auto flex flex-col gap-6">
 
-      {isEditor && <div className="flex flex-wrap items-end gap-2">
-        <div>
-          <label htmlFor="revision-slug" className="block text-xs font-medium mb-1">Revise a published article</label>
-          <input id="revision-slug" className={fieldStyles} value={revisionSlug} onChange={event => setRevisionSlug(event.target.value)} placeholder="Article filename or slug" />
-        </div>
-        {validRevisionSlug && <Link className="text-sm text-accent py-2" href={`/studio/webapp/content/docs/editorial/${revisionSlug.trim().replace(/\.md$/, '')}.md?revise=1`}>Open revision</Link>}
-      </div>}
-
       <div className="flex flex-col md:flex-row gap-6 items-start">
       <nav aria-label="Article folders" className="w-full md:w-64 shrink-0 rounded-lg border border-border p-2 max-h-[40vh] md:max-h-[75vh] overflow-y-auto">
         <h2 className="px-2 py-1 font-semibold text-sm">Folders</h2>
@@ -213,7 +219,7 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
         </ul>
       </nav>
       <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
-      <div className="border-b border-border">
+      {searching ? <h2 className="font-semibold text-foreground-strong">{query ? 'Search results' : 'Published articles'}</h2> : <div className="border-b border-border">
         <nav className="-mb-px flex space-x-8">
           <button
             onClick={() => { setActiveTab('active'); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
@@ -244,16 +250,18 @@ export default function DashboardClient({ articles, currentUser, isAdmin, isEdit
             </span>
           </button>
         </nav>
-      </div>
+      </div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-        {displayedArticles.length === 0 && !hasMore && !error && <p className="text-sm text-foreground-muted italic col-span-full">No articles found.</p>}
+        {displayedArticles.length === 0 && !hasMore && !error && !(showPublishedState && (publishedLoading || publishedError)) && <p className="text-sm text-foreground-muted italic col-span-full">No articles found.</p>}
         {pageArticles.map(article => <ArticleCard key={article.path} article={article} currentUser={currentUser} />)}
       </div>
       <div ref={sentinel} className="flex flex-col items-center gap-2 text-sm text-foreground-muted" aria-live="polite">
         {hasMore && <span>Folder and search counts reflect loaded articles.</span>}
         {displayedArticles.length > 0 && <span>Showing {pageArticles.length} of {displayedArticles.length}{hasMore ? '+' : ''} articles</span>}
         {loading && <span>Loading more articles…</span>}
+        {showPublishedState && publishedLoading && <span>Loading published articles…</span>}
+        {showPublishedState && publishedError && <span>Unable to load published articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
         {error && <span>Unable to load articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
         {(canReveal || (hasMore && !loading && !error)) && <button type="button" className="rounded-md border border-border px-3 py-2" onClick={revealMore}>Load more</button>}
       </div>

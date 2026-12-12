@@ -1,0 +1,25 @@
+/** @jest-environment node */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildPublishedArticleCatalog } from '@/lib/published-article-catalog';
+
+test('catalog includes only revisable published articles and omits editorial assignments and bodies', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'thaioml-published-'));
+  try {
+    fs.writeFileSync(path.join(directory, 'asthma.md'), [
+      '---', 'title: Asthma', 'review_status: published', 'snomed_id: "195967001"',
+      'assigned_editor: editor', 'active_author: author', 'authors: [contributor]',
+      'specialty: [Pulmonology]', '---', 'Article body',
+    ].join('\n'));
+    fs.writeFileSync(path.join(directory, 'draft.md'), '---\ntitle: Draft\nreview_status: drafting\n---\n');
+    fs.writeFileSync(path.join(directory, 'index.mdx'), '---\ntitle: Index\nreview_status: published\n---\n');
+    expect(buildPublishedArticleCatalog(directory)).toEqual([{
+      path: 'webapp/content/docs/articles/asthma.md',
+      data: { title: 'Asthma', review_status: 'published', snomed_id: '195967001', authors: ['contributor'], specialty: ['Pulmonology'] },
+    }]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

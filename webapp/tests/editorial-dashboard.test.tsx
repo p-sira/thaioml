@@ -3,11 +3,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DashboardClient from '@/app/studio/DashboardClient';
 import DashboardLoader from '@/app/studio/DashboardLoader';
 const fetchBatch = jest.fn();
+const fetchPublished = jest.fn();
 const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
   fetchBatch.mockReset();
-  globalThis.fetch = fetchBatch;
+  fetchPublished.mockReset().mockResolvedValue(json([]));
+  globalThis.fetch = (input, init) => input === '/studio-articles.json' ? fetchPublished(input, init) : fetchBatch(input);
 });
 
 afterEach(() => {
@@ -17,6 +19,39 @@ afterEach(() => {
 const json = (data: unknown) => ({ ok: true, json: async () => data });
 
 describe('Editorial dashboard', () => {
+  const published = [
+    { path: 'webapp/content/docs/articles/asthma.md', data: { title: 'Asthma', review_status: 'published', snomed_id: '195967001' } },
+    { path: 'webapp/content/docs/articles/glaucoma.md', data: { title: 'Glaucoma', review_status: 'published' } },
+  ];
+  const draft = { path: 'webapp/content/docs/editorial/glaucoma.md', data: { title: 'Glaucoma', review_status: 'drafting', active_author: 'psira' } };
+
+  it('searches both sources, prefers an existing draft, and opens published revisions', async () => {
+    fetchPublished.mockResolvedValue(json(published));
+    fetchBatch.mockResolvedValue(json({ articles: [draft], hubs: [], nextCursor: null }));
+    render(<DashboardLoader currentUser="psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    await screen.findByRole('heading', { name: 'Glaucoma' });
+    expect(screen.queryByPlaceholderText('Article filename or slug')).not.toBeInTheDocument();
+    const search = screen.getByPlaceholderText('Search articles...');
+    fireEvent.change(search, { target: { value: '195967001' } });
+    expect(await screen.findByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Revise' })).toHaveAttribute('href', '/studio/webapp/content/docs/editorial/asthma.md?revise=1');
+    fireEvent.change(search, { target: { value: 'glaucoma.md' } });
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'View / Edit' })).toHaveAttribute('href', '/studio/webapp/content/docs/editorial/glaucoma.md');
+    fireEvent.change(search, { target: { value: '' } });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'published' } });
+    expect(screen.getByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Glaucoma' })).not.toBeInTheDocument();
+  });
+
+  it('does not load published revision entries for non-editors', async () => {
+    fetchBatch.mockResolvedValue(json({ articles: [draft], hubs: [], nextCursor: null }));
+    render(<DashboardLoader currentUser="psira" isAdmin={false} isEditor={false} isAuthor isReviewer={false} isStudentReviewer={false} />);
+    await screen.findByRole('heading', { name: 'Glaucoma' });
+    expect(fetchPublished).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Revise' })).not.toBeInTheDocument();
+  });
+
   it('loads an initial batch, reveals 10 cards and refills the buffer using the next cursor', async () => {
     const articles = Array.from({ length: 40 }, (_, index) => ({
       path: `webapp/content/docs/editorial/topic-${index}.md`,

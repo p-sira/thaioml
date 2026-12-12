@@ -41,6 +41,7 @@ yarn-error.log*
 next-env.d.ts
 /.source/
 /public/contribution-index/
+/public/studio-articles.json
 /.open-next/
 .wrangler/
 
