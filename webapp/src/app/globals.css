@@ -13,7 +13,7 @@
   --color-foreground-muted: var(--md-default-fg-color--light);
   /* Headings and high-emphasis text */
   --color-foreground-strong: var(--md-default-fg-color--dark);
-  /* Interactive accent (links, active states) */
+  /* Interactive accent (active states and UI controls) */
   --color-accent: var(--md-accent-fg-color);
   /* Dividers and input borders */
   --color-border: color-mix(in srgb, var(--md-default-fg-color) 12%, transparent);
@@ -67,7 +67,7 @@ body {
   --tw-prose-body: var(--md-default-fg-color);
   --tw-prose-headings: var(--md-default-fg-color--dark);
   --tw-prose-lead: var(--md-default-fg-color--light);
-  --tw-prose-links: var(--md-accent-fg-color);
+  --tw-prose-links: var(--md-link-fg-color);
   --tw-prose-bold: var(--md-default-fg-color--dark);
   --tw-prose-counters: var(--md-default-fg-color--light);
   --tw-prose-bullets: var(--md-default-fg-color--light);
@@ -84,21 +84,21 @@ body {
   --tw-prose-td-borders: var(--color-border);
 }
 
-/* Editorial link styling in editor */
+/* Shared content link styling for the library and Studio. */
 .prose a {
-  color: var(--md-accent-fg-color);
+  color: var(--md-link-fg-color);
+  font-weight: inherit;
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--md-link-fg-color) 55%, transparent);
   text-underline-offset: 3px;
-  text-decoration-thickness: 1.5px;
+  text-decoration-thickness: 1px;
   cursor: pointer;
-  border-radius: 2px;
-  padding: 0 1.5px;
-  transition: all 0.15s ease-in-out;
+  transition: text-decoration-color 0.15s ease-in-out;
 }
 
-.prose a:hover {
-  text-decoration-color: var(--md-accent-fg-color);
-  background-color: var(--md-accent-fg-color--transparent, rgba(100, 116, 139, 0.12));
+.prose a:hover,
+.prose a:focus-visible {
+  text-decoration-color: var(--md-link-fg-color);
 }
 
 /* =========================================================================
