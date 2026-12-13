@@ -80,6 +80,14 @@ describe('Citation editor integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Insert term' }));
     expect(dom.querySelector('a[href="snomed:38341003"]')).toHaveTextContent('Hypertension');
     expect(dom.textContent).not.toContain('/term');
+    fireEvent.click(screen.getByText('SNOMED mappings (1)'));
+    expect(screen.getByText('Explicit links')).toBeInTheDocument();
+    expect(screen.getByText('38341003')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
+    const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]);
+    expect(saved.content).toContain('[Hypertension](snomed:38341003)');
+    expect(saved.data.snomed_links).toBeUndefined();
   });
 
   it('groups consecutive reference shortcuts without duplicates or crossing text boundaries', async () => {

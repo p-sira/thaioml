@@ -100,11 +100,14 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     const view = EditorView.findFromDOM(raw)!;
     expect(view.state.doc.toString()).toBe(body);
     expect(raw.querySelector('.cm-line span')).not.toBeNull();
-    const edited = body.replace('A **bold** claim', 'An **updated** claim');
+    const edited = body.replace('A **bold** claim', 'An **updated** [drug](snomed:387005008) claim');
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: edited } }));
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByText('updated')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    fireEvent.click(screen.getByText('SNOMED mappings (2)'));
+    expect(screen.getByText('387005008')).toBeInTheDocument();
     fireEvent.click(toggle);
     expect(EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!.state.doc.toString()).toBe(edited);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));

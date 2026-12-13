@@ -116,7 +116,7 @@ Comment anchor IDs must match frontmatter threads. A thread has `id`, `createdAt
 
 ### Terminology behavior
 
-Studio's `/term` command and link dialog insert `snomed:` links and support link previews. SNOMED suggestion searches active concepts and descriptions with an active fully specified name; when several concepts match, select the intended concept using its fully specified name and ID. Auto Link analyzes the teaching body in one model call, verifies canonical names against active terminology, and merges the returned mappings into the `thaioml-snomed-links` container without rewriting teaching text or replacing existing mappings. Repeated canonical names share a lookup; unresolved terms and conflicting mappings for the same phrase are omitted. Use the **Synonyms and abbreviations** field to maintain aliases of the article's own concept. Define abbreviations on first use and review context-sensitive abbreviations before saving. The **SNOMED mappings** panel allows an active author or editor to correct a target through terminology search or remove a mapping. Use explicit links where a phrase has multiple meanings within the article. Alias and mapping changes participate in the medical review fingerprint.
+Studio's `/term` command and link dialog insert `snomed:` links and support link previews. SNOMED suggestion searches active concepts and descriptions with an active fully specified name; when several concepts match, select the intended concept using its fully specified name and ID. Auto Link analyzes the teaching body in one model call, verifies canonical names against active terminology, and merges the returned mappings into the `thaioml-snomed-links` container without rewriting teaching text or replacing existing mappings. Repeated canonical names share a lookup; unresolved terms and conflicting mappings for the same phrase are omitted. Use the **Synonyms and abbreviations** field to maintain aliases of the article's own concept. Prefer established abbreviations when a verified SNOMED link previews the full expansion; otherwise define them on first use. Review context-sensitive abbreviations before saving. The **SNOMED mappings** panel allows an active author or editor to correct a target through terminology search or remove a mapping. Use explicit links where a phrase has multiple meanings within the article. Alias and mapping changes participate in the medical review fingerprint.
 
 ```thaioml-snomed-links
 {
@@ -124,6 +124,8 @@ Studio's `/term` command and link dialog insert `snomed:` links and support link
   "diabetes mellitus": "73211009 | Diabetes mellitus"
 }
 ```
+
+The SNOMED mappings panel also lists explicit links from the current Markdown body, grouped separately from automatic mappings. Repeated explicit links with the same label and concept ID appear once. Edit explicit links directly in the article; listing them does not create automatic mappings or modify stored metadata.
 
 At build time, both `snomed_id` and legacy `id` identify article destinations. Explicit `snomed:ID` links (including legacy `snomed://ID` and reference-style links) and mapped phrases become relative article links, or `/stub/{id}` when no article exists. Automatic phrase matching is case-sensitive and excludes existing links, headings, code, and generated citations/references; self-concept mappings are omitted. Duplicate article concept IDs and invalid mappings fail the build.
 

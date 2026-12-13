@@ -36,6 +36,7 @@ import TermSearchDialog from './TermSearchDialog';
 import SynonymEditor from './SynonymEditor';
 import { articleSynonyms, validateArticleSynonyms } from '@/lib/article-synonyms';
 import { terminologyLinks } from '@/lib/terminology';
+import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
 import { contributorIds, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
 import type { ArticlePublication } from '@/lib/article-publication';
@@ -424,6 +425,8 @@ export default function Editor({
   const richBodyChanged = bodySnapshot !== null && editorMarkdown !== bodySnapshot.editorMarkdown;
   const richBody = richBodyChanged ? editorMarkdown : bodySnapshot?.body ?? initialBody;
   const body = rawMarkdown ?? richBody;
+  const automaticMappings = Object.entries(terminologyLinks(frontmatter.snomed_links));
+  const explicitMappings = explicitSnomedLinks(body);
   const bodyChanged = body !== savedDocument.content;
   const hasUnsavedChanges = bodyChanged
     || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
@@ -1664,11 +1667,12 @@ export default function Editor({
                   })} />
                 <details className="rounded-md border border-border p-3">
                   <summary className="cursor-pointer font-semibold text-foreground">
-                    SNOMED mappings ({Object.keys(terminologyLinks(frontmatter.snomed_links)).length})
+                    SNOMED mappings ({automaticMappings.length + explicitMappings.length})
                   </summary>
                   <p className="mt-2 text-foreground-muted">Automatic terminology links apply to every eligible occurrence of the exact phrase. Correct or remove a mapping if the meaning is ambiguous. Use explicit links for individual occurrences.</p>
+                  {automaticMappings.length > 0 && <h4 className="mt-3 font-medium text-foreground">Automatic mappings</h4>}
                   <dl className="mt-2 space-y-2 break-words">
-                    {Object.entries(terminologyLinks(frontmatter.snomed_links)).map(([phrase, target]) => (
+                    {automaticMappings.map(([phrase, target]) => (
                       <div key={phrase}>
                         <dt className="font-medium text-foreground">{phrase}</dt>
                         <dd className="text-foreground-muted">{target}</dd>
@@ -1686,6 +1690,18 @@ export default function Editor({
                       </div>
                     ))}
                   </dl>
+                  {explicitMappings.length > 0 && <>
+                    <h4 className="mt-3 font-medium text-foreground">Explicit links</h4>
+                    <p className="mt-1 text-foreground-muted">Edit these links directly in the article.</p>
+                    <dl className="mt-2 space-y-2 break-words">
+                      {explicitMappings.map(({ id, label }) => (
+                        <div key={JSON.stringify([id, label])}>
+                          <dt className="font-medium text-foreground">{label || 'SNOMED CT link'}</dt>
+                          <dd className="text-foreground-muted">{id}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>}
                 </details>
               </section>
               <section className="space-y-3 py-4 first:pt-0 last:pb-0">

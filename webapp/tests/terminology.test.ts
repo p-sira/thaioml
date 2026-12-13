@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildTerminologyIndex } from '@/lib/terminology-index';
 import { terminologyLinks } from '@/lib/terminology';
+import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { stringifyArticleDocument } from '@/lib/article-document';
 
 describe('Build-time terminology index', () => {
@@ -15,6 +16,14 @@ describe('Build-time terminology index', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, body);
   }
+
+  it('lists authored links by label and target without counting repeats or code', () => {
+    expect(explicitSnomedLinks('## [**Drug**](snomed:123)\n\n[Drug](snomed://123), [Drug](snomed:456), [Alias][term], `[Code](snomed:999)`\n\n[term]: snomed:123')).toEqual([
+      { id: '123', label: 'Drug' },
+      { id: '456', label: 'Drug' },
+      { id: '123', label: 'Alias' },
+    ]);
+  });
 
   it('indexes both ID formats, creates referenced stubs, and excludes editorial drafts', () => {
     article('articles/legacy.md', stringifyArticleDocument('Missing and [Manual](snomed://789).', { id: '123', title: 'Legacy', snomed_links: { Missing: '456 | Missing concept' } }));

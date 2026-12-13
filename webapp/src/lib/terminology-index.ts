@@ -1,13 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArticleDocument } from './article-document';
-import MarkdownIt from 'markdown-it';
-import { conceptId, snomedLinkId, terminologyLinks, type TerminologyIndex } from './terminology';
+import { explicitSnomedLinks } from './explicit-snomed-links';
+import { conceptId, terminologyLinks, type TerminologyIndex } from './terminology';
 
 /** Build-only: never shipped as a filesystem dependency of public pages. */
 export function buildTerminologyIndex(contentDir: string): TerminologyIndex {
   const index: TerminologyIndex = Object.create(null);
-  const parser = new MarkdownIt();
   const files: string[] = [];
   const collect = (dir: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -42,20 +41,7 @@ export function buildTerminologyIndex(contentDir: string): TerminologyIndex {
       const [rawId, ...label] = target.split('|');
       addReference(conceptId(rawId)!, label.join('|').trim() || phrase);
     }
-    for (const block of parser.parse(content, {})) {
-      const tokens = block.children ?? [];
-      for (let i = 0; i < tokens.length; i++) {
-        const token = tokens[i];
-        if (token.type !== 'link_open') continue;
-        const id = snomedLinkId(token.attrGet('href') ?? '');
-        if (!id) continue;
-        let label = '';
-        for (let j = i + 1; j < tokens.length && tokens[j].type !== 'link_close'; j++) {
-          if (tokens[j].type === 'text' || tokens[j].type === 'code_inline') label += tokens[j].content;
-        }
-        addReference(id, label);
-      }
-    }
+    for (const { id, label } of explicitSnomedLinks(content)) addReference(id, label);
   }
   return index;
 }
