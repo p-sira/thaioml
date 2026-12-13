@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { buildEditorialDashboards, buildEditorialIndex, scopedDashboardPath, type DraftTree } from '../src/lib/editorial-index-build';
 import { EDITORIAL_BATCH_SIZE } from '../src/lib/editorial';
 import { assignedDashboardDirectory, assignedDashboardPath, dashboardPath, draftFilename, editorialDirectory, indexDirectory, indexJson, manifestPath, parseManifest, parseShard, scopedDashboardDirectory, scopedDashboardFields, shardPath, type IndexEntry } from '../src/lib/editorial-index';
-import { gitBlobSha } from '../src/lib/github-media';
+import { gitBlobSha } from '../src/lib/git-blob';
 
 async function main() {
   const checkout = process.argv[2];

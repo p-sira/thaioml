@@ -10,7 +10,7 @@ import {
 } from './editorial-index';
 import { draftSummary } from './editorial-summary';
 import { editorialCollectionMembership } from './editorial-collections';
-import { gitBlobSha } from './github-media';
+import { gitBlobSha } from './git-blob';
 
 export interface DraftTree {
   oid: string | null;

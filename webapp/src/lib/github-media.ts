@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { gitBlobSha } from './git-blob';
 import type { Octokit } from 'octokit';
 import { maxImageBytes, mediaIdPattern } from './article-media';
 import { verifiedImage } from './image-bytes';
@@ -17,9 +17,7 @@ export class EditorialBranchChangedError extends Error {
   }
 }
 
-export function gitBlobSha(bytes: Buffer) {
-  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-}
+export { gitBlobSha } from './git-blob';
 function missing(error: unknown) {
   return typeof error === 'object' && error !== null && 'status' in error && error.status === 404;
 }
