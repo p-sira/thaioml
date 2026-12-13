@@ -24,6 +24,25 @@ export function terminologyLinks(value: unknown): Record<string, string> {
   return links;
 }
 
+/** Compile once per mapping change; both Studio and publication match exact text nodes. */
+export function terminologyMatcher(value: unknown, ownConcept: unknown) {
+  const links = terminologyLinks(value);
+  const ownId = conceptId(String(ownConcept ?? ''));
+  const terms = Object.keys(links).filter(term => conceptId(links[term].split('|')[0]) !== ownId).sort((a, b) => b.length - a.length);
+  if (!terms.length) return undefined;
+  const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])(${terms.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'gu');
+  const targets = new Map(terms.map(phrase => {
+    const [rawId, ...labelParts] = links[phrase].split('|');
+    return [phrase, { id: conceptId(rawId)!, label: labelParts.join('|').trim() }];
+  }));
+  return function* (text: string) {
+    for (const match of text.matchAll(pattern)) {
+      yield { phrase: match[0], start: match.index!, ...targets.get(match[0])! };
+    }
+  };
+}
+
 export interface TerminologyConcept {
   id: string;
   label: string;
