@@ -47,6 +47,7 @@ import {
   Info,
   Loader2,
   Sparkles,
+  ExternalLink,
   MessageSquare,
   Bold,
   Italic,
@@ -1446,86 +1447,95 @@ export default function Editor({
             />
           ) : (
             /* Article frontmatter metadata */
-            <fieldset disabled={isSaving} className="p-4 space-y-4 overflow-y-auto overscroll-contain flex-1 min-w-0 min-h-0 text-sm">
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">
-                  Title
-                </label>
-                <input
-                  type="text"
-                  value={frontmatter.title || ''}
-                  disabled={!canEditContent}
-                  onChange={e => handleFrontmatterChange('title', e.target.value)}
-                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
-                  placeholder="Article title"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">
-                  SNOMED Concept ID
-                </label>
-                <div className="flex items-center space-x-2">
+            <fieldset disabled={isSaving} className="p-4 divide-y divide-border overflow-y-auto overscroll-contain flex-1 min-w-0 min-h-0 text-sm">
+              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+                <h3 className="text-sm font-semibold text-foreground">Article information</h3>
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    Title
+                  </label>
                   <input
                     type="text"
-                    value={frontmatter.snomed_id || ''}
+                    value={frontmatter.title || ''}
+                    disabled={!canEditContent}
+                    onChange={e => handleFrontmatterChange('title', e.target.value)}
+                    className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
+                    placeholder="Article title"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1">
+                    <label htmlFor="studio-snomed-id" className="text-sm font-medium text-foreground">
+                      SNOMED Concept ID
+                    </label>
+                    <a href="https://browser.ihtsdotools.org/" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-accent hover:underline" aria-label="SNOMED Browser (opens in a new tab)">
+                      SNOMED Browser <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <input
+                      id="studio-snomed-id"
+                      type="text"
+                      value={frontmatter.snomed_id || ''}
+                      disabled={!canEditContent}
+                      onChange={e =>
+                        handleFrontmatterChange('snomed_id', e.target.value)
+                      }
+                      className="flex-1 px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
+                      placeholder="e.g. 123456789"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAutoSuggestSnomed}
+                      disabled={!canEditContent || isSuggesting}
+                      title="Auto-suggest SNOMED ID based on Title"
+                      className="p-1.5 bg-surface text-foreground-muted rounded-md hover:bg-border transition disabled:opacity-50"
+                    >
+                      {isSuggesting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                  <p className="text-xs text-foreground-muted mt-1">
+                    Click the ✨ to auto-suggest based on the title.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    Abstract
+                  </label>
+                  <textarea
+                    value={frontmatter.abstract || ''}
                     disabled={!canEditContent}
                     onChange={e =>
-                      handleFrontmatterChange('snomed_id', e.target.value)
+                      handleFrontmatterChange('abstract', e.target.value)
                     }
-                    className="flex-1 px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
-                    placeholder="e.g. 123456789"
+                    className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
+                    placeholder="Short list of key clinical points..."
+                    rows={3}
                   />
-                  <button
-                    type="button"
-                    onClick={handleAutoSuggestSnomed}
-                    disabled={!canEditContent || isSuggesting}
-                    title="Auto-suggest SNOMED ID based on Title"
-                    className="p-1.5 bg-surface text-foreground-muted rounded-md hover:bg-border transition disabled:opacity-50"
-                  >
-                    {isSuggesting ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-4 h-4" />
-                    )}
-                  </button>
                 </div>
-                <p className="text-xs text-foreground-muted mt-1">
-                  Click the ✨ to auto-suggest based on the title.
-                </p>
-              </div>
 
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">
-                  Abstract / Pitch Summary
-                </label>
-                <textarea
-                  value={frontmatter.abstract || ''}
-                  disabled={!canEditContent}
-                  onChange={e =>
-                    handleFrontmatterChange('abstract', e.target.value)
-                  }
-                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
-                  placeholder="Short list of key clinical points..."
-                  rows={3}
-                />
-              </div>
-
-              <details className="border-t border-border pt-3">
-                <summary className="cursor-pointer font-semibold text-foreground">
-                  SNOMED mappings ({Object.keys(terminologyLinks(frontmatter.snomed_links)).length})
-                </summary>
-                <p className="mt-2 text-foreground-muted">Automatic terminology links apply to matching article text. Use Auto Link to discover additional mappings.</p>
-                <dl className="mt-2 space-y-2 break-words">
-                  {Object.entries(terminologyLinks(frontmatter.snomed_links)).map(([phrase, target]) => (
-                    <div key={phrase}>
-                      <dt className="font-medium text-foreground">{phrase}</dt>
-                      <dd className="text-foreground-muted">{target}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </details>
-              <div className="space-y-3 border-t border-border pt-3">
+                <details className="rounded-md border border-border p-3">
+                  <summary className="cursor-pointer font-semibold text-foreground">
+                    SNOMED mappings ({Object.keys(terminologyLinks(frontmatter.snomed_links)).length})
+                  </summary>
+                  <p className="mt-2 text-foreground-muted">Automatic terminology links apply to matching article text. Use Auto Link to discover additional mappings.</p>
+                  <dl className="mt-2 space-y-2 break-words">
+                    {Object.entries(terminologyLinks(frontmatter.snomed_links)).map(([phrase, target]) => (
+                      <div key={phrase}>
+                        <dt className="font-medium text-foreground">{phrase}</dt>
+                        <dd className="text-foreground-muted">{target}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              </section>
+              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
                 <h3 className="text-sm font-semibold text-foreground">Specialties</h3>
                 <div className="flex flex-wrap gap-1 empty:hidden">
                   <EditorialFolderLabels labels={standaloneDivisions} disabled={isSaving}
@@ -1536,9 +1546,9 @@ export default function Editor({
                     onRemove={canEditContent ? removeEditorialSection : undefined} />
                 </div>
                 {canEditContent && <EditorialFolderMenu disabled={isSaving} onSelect={addEditorialFolder} />}
-              </div>
-
-              <div className="mb-3">
+              </section>
+              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+                <h3 className="text-sm font-semibold text-foreground">Assignments</h3>
                 <UserAutocomplete {...contributorPicker}
                   label="Active Author"
                   value={frontmatter.active_author || ''}
@@ -1546,9 +1556,6 @@ export default function Editor({
                   disabled={!isEditor || isSaving}
                   placeholder="Search ThaiOML users"
                 />
-              </div>
-
-              <div className="mb-3">
                 <UserAutocomplete {...contributorPicker}
                   label="Assigned Editor"
                   value={frontmatter.assigned_editor || ''}
@@ -1558,9 +1565,6 @@ export default function Editor({
                   disabled={!isEditor || isSaving}
                   placeholder="Search ThaiOML users"
                 />
-              </div>
-
-              <div className="mb-3">
                 <UserAutocomplete {...contributorPicker}
                   label="Assigned Student Reviewers"
                   requiredRole="student_reviewer"
@@ -1570,9 +1574,6 @@ export default function Editor({
                   multiple
                   placeholder="Search ThaiOML users"
                 />
-              </div>
-
-              <div className="mb-3">
                 <UserAutocomplete {...contributorPicker}
                   label="Assigned Reviewers"
                   requiredRole="reviewer"
@@ -1584,9 +1585,8 @@ export default function Editor({
                   multiple={true}
                   placeholder="Search ThaiOML users"
                 />
-              </div>
-
-              <div className="space-y-3 border-t border-border pt-3">
+              </section>
+              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
                 <h3 className="text-sm font-semibold text-foreground">Article credits</h3>
                 <p className="text-xs text-foreground-muted">Saved author and editor credits are retained across revisions.</p>
                 {(['authors', 'editors'] as const).map(field => (
@@ -1603,6 +1603,30 @@ export default function Editor({
                   value={contributorIds(frontmatter.student_reviewers)} multiple disabled />
                 <UserAutocomplete {...contributorPicker} label="Reviewers (current saved revision)"
                   value={contributorIds(frontmatter.reviewers)} multiple disabled />
+                {hasUnsavedChanges && <p className="text-xs text-foreground-muted">Credits are for the saved revision. Save changes to update them.</p>}
+              </section>
+              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+                <h3 className="text-sm font-semibold text-foreground">Review and publication</h3>
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    Review Status
+                  </label>
+                  <select
+                    value={frontmatter.review_status || 'pitch'}
+                    onChange={e =>
+                      handleFrontmatterChange('review_status', e.target.value)
+                    }
+                    disabled={!canEditContent}
+                    className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <option value="pitch" disabled={!isEditor}>Pitch</option>
+                    <option value="accepted" disabled={!isEditor}>Accepted</option>
+                    <option value="drafting" disabled={!isEditor && !['accepted', 'drafting', 'in_review'].includes(savedDocument.data.review_status)}>Drafting</option>
+                    <option value="in_review" disabled={!contributorIds(frontmatter.authors).includes(contributorIds(frontmatter.active_author)[0]) || (!isEditor && !['drafting', 'in_review'].includes(savedDocument.data.review_status))}>In Review</option>
+                    <option value="approved" disabled={savedDocument.data.review_status !== 'approved' && (!isEditor || !isStaged || !savedSha || savedDocument.data.review_status !== 'in_review' || hasUnsavedChanges && frontmatter.review_status !== 'approved')}>Approved</option>
+                    <option value="published" disabled={!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || hasUnsavedChanges && frontmatter.review_status !== 'published'}>Published</option>
+                  </select>
+                </div>
                 <dl className="space-y-2">
                   {publication && <>
                     <div><dt className="font-semibold">Published version (deployed library)</dt><dd>{publication.version}</dd></div>
@@ -1611,7 +1635,6 @@ export default function Editor({
                   </>}
                   <div><dt className="font-semibold">Last medical review</dt><dd>{frontmatter.last_medical_review ? String(frontmatter.last_medical_review) : 'None'}</dd></div>
                 </dl>
-                {hasUnsavedChanges && <p className="text-xs text-foreground-muted">Credits are for the saved revision. Save changes to update them.</p>}
                 {(studentCandidates.length > 0 || professionalCandidates.length > 0) && (
                   <div className="space-y-2 rounded-md border border-border p-3">
                     <h4 className="text-sm font-semibold">Record completed review</h4>
@@ -1638,8 +1661,8 @@ export default function Editor({
                     <button type="button" disabled={!canRecordReview} onClick={() => handleSave({ kind: effectiveReviewKind, reviewer: selectedReviewer, confirmed: true })} className="w-full rounded-md bg-foreground text-background px-3 py-2 text-sm font-semibold disabled:opacity-50">Record review</button>
                   </div>
                 )}
-                <details>
-                  <summary className="font-semibold cursor-pointer">Review history ({Array.isArray(frontmatter.review_history) ? frontmatter.review_history.length : 0})</summary>
+                <details className="rounded-md border border-border p-3">
+                  <summary className="cursor-pointer font-semibold text-foreground">Review history ({Array.isArray(frontmatter.review_history) ? frontmatter.review_history.length : 0})</summary>
                   <ul className="mt-2 space-y-2">
                     {(Array.isArray(frontmatter.review_history) ? frontmatter.review_history as ReviewRecord[] : []).map((record, index) => (
                       <li key={`${record.revision}-${record.kind}-${record.reviewer}-${index}`} className="border-b border-border pb-2">
@@ -1650,36 +1673,10 @@ export default function Editor({
                     ))}
                   </ul>
                 </details>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">
-                  Review Status
-                </label>
-                <select
-                  value={frontmatter.review_status || 'pitch'}
-                  onChange={e =>
-                    handleFrontmatterChange('review_status', e.target.value)
-                  }
-                  disabled={!canEditContent}
-                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
-                >
-                  <option value="pitch" disabled={!isEditor}>Pitch</option>
-                  <option value="accepted" disabled={!isEditor}>Accepted</option>
-                  <option value="drafting" disabled={!isEditor && !['accepted', 'drafting', 'in_review'].includes(savedDocument.data.review_status)}>Drafting</option>
-                  <option value="in_review" disabled={!contributorIds(frontmatter.authors).includes(contributorIds(frontmatter.active_author)[0]) || (!isEditor && !['drafting', 'in_review'].includes(savedDocument.data.review_status))}>In Review</option>
-                  <option value="approved" disabled={savedDocument.data.review_status !== 'approved' && (!isEditor || !isStaged || !savedSha || savedDocument.data.review_status !== 'in_review' || hasUnsavedChanges && frontmatter.review_status !== 'approved')}>Approved</option>
-                  <option value="published" disabled={!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || hasUnsavedChanges && frontmatter.review_status !== 'published'}>Published</option>
-                </select>
-              </div>
-
-              <hr className="border-border my-3" />
-
-              <div className="text-xs text-foreground-muted space-y-1.5">
-                <p className="font-semibold text-foreground">
-                  Editor Shortcuts:
-                </p>
-                <ul className="list-disc pl-4 space-y-1">
+              </section>
+              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+                <h3 className="text-sm font-semibold text-foreground">Editor shortcuts</h3>
+                <ul className="list-disc pl-4 space-y-1 text-xs text-foreground-muted">
                   <li>
                     <kbd className="bg-border px-1 rounded">Ctrl+Alt+M</kbd> Add
                     comment to selection
@@ -1692,7 +1689,7 @@ export default function Editor({
                     Use <b>Auto Link</b> for automatic entity linking
                   </li>
                 </ul>
-              </div>
+              </section>
             </fieldset>
           )}
       </aside>
