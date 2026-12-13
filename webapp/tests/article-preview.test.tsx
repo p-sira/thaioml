@@ -70,4 +70,15 @@ describe('Article abstract previews', () => {
     expect(citation).toHaveAttribute('href', '#reference-study');
     view.unmount();
   });
+
+  it('shows the contextual expansion for a terminology stub without an abstract', async () => {
+    const view = render(<ArticleAbstractPreviews>
+      <a href="/stub/123" data-terminology-label="Mitral stenosis">MS</a>
+    </ArticleAbstractPreviews>);
+    const link = screen.getByRole('link', { name: 'MS' });
+    act(() => link.focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Mitral stenosis');
+    expect(link).toHaveAttribute('href', '/stub/123');
+    view.unmount();
+  });
 });

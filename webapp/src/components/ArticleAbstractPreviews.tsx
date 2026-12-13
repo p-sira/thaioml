@@ -17,7 +17,7 @@ export default function ArticleAbstractPreviews({ children, className }: {
     if (!container.current) return;
     let active: Instance | undefined;
     const previews = delegate(container.current, {
-      target: 'a[data-article-abstract], a[data-reference-preview]',
+      target: 'a[data-article-abstract], a[data-reference-preview], a[data-terminology-label]',
       theme: 'article-abstract',
       trigger: 'mouseenter focus',
       touch: false,
@@ -34,11 +34,12 @@ export default function ArticleAbstractPreviews({ children, className }: {
         const content = document.createElement('div');
         const title = document.createElement('strong');
         title.className = 'article-preview-title';
-        title.textContent = reference.getAttribute('data-reference-label') ?? reference.getAttribute('data-article-title') ?? '';
+        title.textContent = reference.getAttribute('data-reference-label') ?? reference.getAttribute('data-terminology-label') ?? reference.getAttribute('data-article-title') ?? '';
         const abstract = document.createElement('p');
         abstract.className = 'article-preview-abstract';
         abstract.textContent = reference.getAttribute('data-reference-preview') ?? reference.getAttribute('data-article-abstract') ?? '';
-        content.append(title, abstract);
+        content.append(title);
+        if (abstract.textContent) content.append(abstract);
         return content;
       },
       onShow(instance) {

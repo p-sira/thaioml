@@ -20,7 +20,8 @@ import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia } from '@/app/actions/github';
-import { autoLinkContent, getSnomedSuggestion } from '@/app/actions/medical';
+import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
+import SnomedCandidateList from './SnomedCandidateList';
 import { SlashCommand, updateSlashCommandStorage } from './extensions/SlashCommand';
 import { CommentMark } from './extensions/CommentMark';
 import UserAutocomplete from './UserAutocomplete';
@@ -32,6 +33,8 @@ import { TextColorMark, TextColor } from './extensions/TextColorMark';
 import { Citation, editorCitationGroups } from './extensions/Citation';
 import ReferencesPanel from './ReferencesPanel';
 import TermSearchDialog from './TermSearchDialog';
+import SynonymEditor from './SynonymEditor';
+import { articleSynonyms, validateArticleSynonyms } from '@/lib/article-synonyms';
 import { terminologyLinks } from '@/lib/terminology';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
 import { contributorIds, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
@@ -124,7 +127,9 @@ export default function Editor({
   const [mediaOpen, setMediaOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isLinking, setIsLinking] = useState(false);
+  const [mappingToCorrect, setMappingToCorrect] = useState<string | null>(null);
   const [isSuggesting, setIsSuggesting] = useState(false);
+  const [snomedCandidates, setSnomedCandidates] = useState<SnomedCandidate[]>([]);
   const [savedContent, setSavedContent] = useState(initialContent);
   const [savedSha, setSavedSha] = useState(initialSha);
   const [isStaged, setIsStaged] = useState(initialIsStaged);
@@ -680,6 +685,7 @@ export default function Editor({
         validateMarkdownImageRoundTrip(editor, body);
       }
       validateCitationDocument(fileContent);
+      if (!validateArticleSynonyms(dataToSave.synonyms)) throw new Error('Synonyms must be a list of nonempty strings.');
       terminologyLinks(dataToSave.snomed_links);
 
       if (
@@ -827,10 +833,13 @@ export default function Editor({
       return;
     }
     setIsSuggesting(true);
+    setSnomedCandidates([]);
     try {
       const data = await getSnomedSuggestion(frontmatter.title as string);
-      if (data && data.id) {
-        handleFrontmatterChange('snomed_id', data.id);
+      if (data.candidates.length === 1) {
+        handleFrontmatterChange('snomed_id', data.candidates[0].id);
+      } else if (data.candidates.length > 1) {
+        setSnomedCandidates(data.candidates);
       } else {
         alert(
           'No specific SNOMED concept could be confidently matched for this title.'
@@ -1427,6 +1436,18 @@ export default function Editor({
             }}
           />
         )}
+        {mappingToCorrect !== null && (
+          <TermSearchDialog
+            onClose={() => setMappingToCorrect(null)}
+            onInsert={(id, term) => {
+              if (canEditBody && !isLinking) setFrontmatter(previous => ({
+                ...previous,
+                snomed_links: { ...terminologyLinks(previous.snomed_links), [mappingToCorrect]: `${id} | ${term}` },
+              }));
+              setMappingToCorrect(null);
+            }}
+          />
+        )}
 
         {/* Status bar */}
         <div className="bg-surface border-t border-border px-3 py-2 text-xs text-foreground-muted flex flex-wrap items-center justify-between gap-x-4 gap-y-1 shrink-0">
@@ -1559,8 +1580,11 @@ export default function Editor({
                   <input
                     type="text"
                     value={frontmatter.title || ''}
-                    disabled={!canEditContent}
-                    onChange={e => handleFrontmatterChange('title', e.target.value)}
+                    disabled={!canEditContent || isSuggesting}
+                    onChange={e => {
+                      setSnomedCandidates([]);
+                      handleFrontmatterChange('title', e.target.value);
+                    }}
                     className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
                     placeholder="Article title"
                   />
@@ -1580,10 +1604,11 @@ export default function Editor({
                       id="studio-snomed-id"
                       type="text"
                       value={frontmatter.snomed_id || ''}
-                      disabled={!canEditContent}
-                      onChange={e =>
-                        handleFrontmatterChange('snomed_id', e.target.value)
-                      }
+                      disabled={!canEditContent || isSuggesting}
+                      onChange={e => {
+                        setSnomedCandidates([]);
+                        handleFrontmatterChange('snomed_id', e.target.value);
+                      }}
                       className="flex-1 px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
                       placeholder="e.g. 123456789"
                     />
@@ -1604,6 +1629,13 @@ export default function Editor({
                   <p className="text-xs text-foreground-muted mt-1">
                     Click the ✨ to auto-suggest based on the title.
                   </p>
+                  {canEditContent && snomedCandidates.length > 1 && <div className="mt-2 space-y-2 text-sm">
+                    <p>Select the intended SNOMED CT concept.</p>
+                    <SnomedCandidateList candidates={snomedCandidates} onSelect={candidate => {
+                      handleFrontmatterChange('snomed_id', candidate.id);
+                      setSnomedCandidates([]);
+                    }} />
+                  </div>}
                 </div>
 
                 <div>
@@ -1622,16 +1654,35 @@ export default function Editor({
                   />
                 </div>
 
+                <SynonymEditor values={articleSynonyms(frontmatter.synonyms)}
+                  disabled={!canEditContent || isSaving}
+                  onChange={values => setFrontmatter(previous => {
+                    const next = { ...previous };
+                    if (values.length) next.synonyms = values;
+                    else delete next.synonyms;
+                    return next;
+                  })} />
                 <details className="rounded-md border border-border p-3">
                   <summary className="cursor-pointer font-semibold text-foreground">
                     SNOMED mappings ({Object.keys(terminologyLinks(frontmatter.snomed_links)).length})
                   </summary>
-                  <p className="mt-2 text-foreground-muted">Automatic terminology links apply to matching article text. Use Auto Link to discover additional mappings.</p>
+                  <p className="mt-2 text-foreground-muted">Automatic terminology links apply to every eligible occurrence of the exact phrase. Correct or remove a mapping if the meaning is ambiguous. Use explicit links for individual occurrences.</p>
                   <dl className="mt-2 space-y-2 break-words">
                     {Object.entries(terminologyLinks(frontmatter.snomed_links)).map(([phrase, target]) => (
                       <div key={phrase}>
                         <dt className="font-medium text-foreground">{phrase}</dt>
                         <dd className="text-foreground-muted">{target}</dd>
+                        {canEditBody && <div className="flex gap-2 mt-1 text-xs">
+                          <button type="button" disabled={isLinking} aria-label={`Correct mapping ${phrase}`} onClick={() => setMappingToCorrect(phrase)} className="rounded border border-border px-2 py-1 disabled:opacity-50">Correct</button>
+                          <button type="button" disabled={isLinking} aria-label={`Remove mapping ${phrase}`} onClick={() => setFrontmatter(previous => {
+                            const links = terminologyLinks(previous.snomed_links);
+                            delete links[phrase];
+                            const next = { ...previous };
+                            if (Object.keys(links).length) next.snomed_links = links;
+                            else delete next.snomed_links;
+                            return next;
+                          })} className="rounded border border-border px-2 py-1 disabled:opacity-50">Remove</button>
+                        </div>}
                       </div>
                     ))}
                   </dl>

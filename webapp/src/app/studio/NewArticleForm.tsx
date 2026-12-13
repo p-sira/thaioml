@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { getSnomedSuggestion } from '@/app/actions/medical';
+import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
+import SnomedCandidateList from '@/components/cms/SnomedCandidateList';
 import { Loader2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { FormField, fieldStyles } from '@/components/ui/FormField';
@@ -12,26 +13,27 @@ export default function NewArticleForm() {
   const [isOpen, setIsOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [candidates, setCandidates] = useState<SnomedCandidate[]>([]);
+
+  const createArticle = (candidate: SnomedCandidate) => {
+    const kebabTitle = candidate.term.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+    const slug = `${kebabTitle || 'article'}-${candidate.id}.md`;
+    const articleTitle = candidates.length > 1 ? candidate.term : title.trim();
+    router.push(`/studio/editorial/${slug}?title=${encodeURIComponent(articleTitle)}&snomed_id=${candidate.id}`);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     
     setIsCreating(true);
+    setCandidates([]);
     try {
       const data = await getSnomedSuggestion(title);
-      if (data && data.id) {
-        // Generate kebab-case slug
-        const kebabTitle = title
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/(^-|-$)+/g, '');
-        
-        const slug = `${kebabTitle || `article-${data.id}`}.md`;
-        
-        // Use encodeURIComponent to safely pass the suggested SNOMED ID and Title as query params
-        // So the new editor can pick them up to populate the frontmatter
-        router.push(`/studio/editorial/${slug}?title=${encodeURIComponent(title)}&snomed_id=${data.id}`);
+      if (data.candidates.length === 1) {
+        createArticle(data.candidates[0]);
+      } else if (data.candidates.length > 1) {
+        setCandidates(data.candidates);
       } else {
         alert("Failed to find a confident SNOMED CT concept for this title. Article creation is blocked to maintain strictness.");
       }
@@ -61,7 +63,7 @@ export default function NewArticleForm() {
         <div className="px-6 py-4 border-b border-border">
           <h2 id="new-article-title" className="text-xl font-bold text-foreground-strong">Create New Article</h2>
           <p className="text-sm text-foreground-muted mt-1">
-            Enter a descriptive title. We will automatically resolve a SNOMED CT concept to strictly categorize it.
+            Enter a descriptive title and choose the intended SNOMED CT concept if several meanings match.
           </p>
         </div>
         
@@ -72,16 +74,21 @@ export default function NewArticleForm() {
               type="text"
               autoFocus
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              disabled={isCreating}
+              onChange={(e) => { setTitle(e.target.value); setCandidates([]); }}
               className={fieldStyles}
               placeholder="e.g. Myocardial Infarction"
               required
             />
           </FormField>
+          {candidates.length > 1 && <div className="mb-6 space-y-2 text-sm">
+            <p>Select the intended SNOMED CT concept to create the article.</p>
+            <SnomedCandidateList candidates={candidates} onSelect={createArticle} />
+          </div>}
           
           <div className="flex justify-end gap-3">
             <Button
-              onClick={() => setIsOpen(false)}
+              onClick={() => { setIsOpen(false); setCandidates([]); }}
               disabled={isCreating}
               variant="ghost"
             >
@@ -89,7 +96,7 @@ export default function NewArticleForm() {
             </Button>
             <Button
               type="submit"
-              disabled={isCreating || !title.trim()}
+              disabled={isCreating || !title.trim() || candidates.length > 1}
             >
               {isCreating ? (
                 <>

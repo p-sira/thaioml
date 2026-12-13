@@ -17,6 +17,7 @@ export interface ArticleData {
   type?: string
   tags?: string[]
   parents?: string[]
+  synonyms?: string[]
   editorial_division?: string | string[]
   editorial_section?: string | string[]
   review_status?: string

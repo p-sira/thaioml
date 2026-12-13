@@ -1,6 +1,19 @@
 'use server';
 
 import { auth } from '@clerk/nextjs/server';
+import { conceptId } from '@/lib/terminology';
+
+export interface SnomedCandidate {
+  id: string;
+  term: string;
+  fsn: string;
+}
+
+export interface SnomedSuggestion {
+  candidates: SnomedCandidate[];
+  id?: string;
+  term?: string;
+}
 
 const getBaseUrl = () => {
   return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
@@ -16,7 +29,7 @@ const getHeaders = async () => {
   };
 };
 
-export async function getSnomedSuggestion(query: string) {
+export async function getSnomedSuggestion(query: string): Promise<SnomedSuggestion> {
   try {
     const headers = await getHeaders();
     const res = await fetch(`${getBaseUrl()}/snomed-suggest`, {
@@ -30,7 +43,22 @@ export async function getSnomedSuggestion(query: string) {
       throw new Error(errorData.detail || `Failed to fetch SNOMED suggestion: ${res.statusText}`);
     }
 
-    return await res.json();
+    const data = await res.json();
+    if (!Array.isArray(data?.candidates)) {
+      throw new Error('SNOMED suggestion response is invalid.');
+    }
+    const candidates = new Map<string, SnomedCandidate>();
+    for (const candidate of data.candidates) {
+      const id = conceptId(candidate?.id);
+      if (!id || typeof candidate?.term !== 'string' || !candidate.term.trim()
+          || typeof candidate?.fsn !== 'string' || !candidate.fsn.trim()) {
+        throw new Error('SNOMED suggestion contains an invalid candidate.');
+      }
+      candidates.set(id, { id, term: candidate.term, fsn: candidate.fsn });
+    }
+    const verified = [...candidates.values()];
+    const selected = verified.length === 1 ? verified[0] : undefined;
+    return selected ? { candidates: verified, id: selected.id, term: selected.term } : { candidates: verified };
   } catch (error) {
     console.error('SNOMED Suggestion Error:', error);
     throw error;

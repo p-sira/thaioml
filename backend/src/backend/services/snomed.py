@@ -1,94 +1,92 @@
 import json
-import urllib.parse
-import urllib.request
+import re
+from dataclasses import dataclass
 
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from backend.core.config import settings
-from backend.models.snomed import SnomedDescription
+from backend.models.snomed import SnomedConcept, SnomedDescription
+
+FSN_TYPE_ID = 900000000000003001
+
+
+@dataclass(frozen=True)
+class SnomedCandidate:
+    id: str
+    term: str
+    fsn: str
 
 
 def _strip_semantic_tag(text: str) -> str:
-    import re
-
     return re.sub(r"\s*\([^)]*\)$", "", text).strip()
 
 
 def _search_snomed_term(
     term: str, db: Session, exact: bool = False
-) -> tuple[str, str] | None:
-    result = None
-    db_error = False
-    try:
-        if exact:
-            stmt = (
-                select(SnomedDescription)
-                .where(SnomedDescription.active == True)
-                .where(
-                    or_(
-                        func.lower(SnomedDescription.term) == func.lower(term),
-                        func.lower(SnomedDescription.term).like(
-                            func.lower(term) + " (%)"
-                        ),
-                    )
-                )
-                .limit(1)
+) -> list[SnomedCandidate]:
+    """Search the installed RF2 release, with one result per verified concept."""
+    term = term.strip()
+    if not term:
+        return []
+
+    fsn = aliased(SnomedDescription)
+    description = SnomedDescription
+    stmt = (
+        select(description.concept_id, func.min(fsn.term).label("fsn"))
+        .join(SnomedConcept, SnomedConcept.concept_id == description.concept_id)
+        .join(fsn, fsn.concept_id == description.concept_id)
+        .where(
+            description.active.is_(True),
+            SnomedConcept.active.is_(True),
+            fsn.active.is_(True),
+            fsn.type_id == FSN_TYPE_ID,
+        )
+        .group_by(description.concept_id)
+    )
+    if exact:
+        normalized = func.lower(description.term)
+        # Escape literal LIKE metacharacters in the query. Only FSNs may
+        # match after stripping the final semantic tag.
+        escaped = (
+            term.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        stmt = stmt.where(
+            or_(
+                normalized == term.lower(),
+                (description.type_id == FSN_TYPE_ID)
+                & normalized.like(escaped + " (%)", escape="\\")
+                & (
+                    func.regexp_replace(normalized, r"\s*\([^)]*\)$", "")
+                    == term.lower()
+                ),
             )
-        else:
-            stmt = (
-                select(SnomedDescription)
-                .where(SnomedDescription.active == True)
-                .where(SnomedDescription.term.op("<->")(term) < 0.3)
-                .order_by(SnomedDescription.term.op("<->")(term))
-                .limit(1)
-            )
-        result = db.execute(stmt).scalars().first()
-    except Exception as e:  # noqa: BLE001
-        print(f"Warning: Local DB query failed ({e}). Falling back to CSIRO API.")
-        db_error = True
+        ).order_by(description.concept_id)
+    else:
+        distance = description.term.op("<->")(term)
+        stmt = (
+            stmt.where(distance < 0.3)
+            .order_by(func.min(distance), description.concept_id)
+            .limit(10)
+        )
 
-    if not db_error and result:
-        return str(result.concept_id), _strip_semantic_tag(str(result.term))
-
-    print(f"Local DB miss for '{term}'. Falling back to CSIRO API.")
-    encoded_term = urllib.parse.quote(term)
-    url = f"https://tx.ontoserver.csiro.au/fhir/ValueSet/$expand?url=http://snomed.info/sct?fhir_vs&filter={encoded_term}&count=10"
-
-    try:
-        req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-
-        expansion = data.get("expansion", {})
-        contains = expansion.get("contains", [])
-
-        for concept in contains:
-            if concept.get("inactive") is True:
-                continue
-
-            display_clean = _strip_semantic_tag(concept["display"])
-
-            if exact:
-                if display_clean.lower() == term.lower():
-                    return str(concept["code"]), display_clean
-            else:
-                return str(concept["code"]), display_clean
-    except Exception as e:  # noqa: BLE001
-        print(f"CSIRO API error for '{term}': {e}")
-
-    return None
+    return [
+        SnomedCandidate(str(concept_id), _strip_semantic_tag(name), name)
+        for concept_id, name in db.execute(stmt)
+    ]
 
 
-def suggest_snomed_term(query: str, db: Session) -> tuple[str, str, str]:
+def suggest_snomed_term(query: str, db: Session) -> tuple[list[SnomedCandidate], str]:
     query = query.strip()
+    if not query:
+        raise ValueError("No SNOMED term supplied.")
 
-    # 1. Direct search (DB -> CSIRO)
+    # 1. Direct search of all distinct, active RF2 concepts.
     match = _search_snomed_term(query, db, exact=True)
     if match:
-        return match[0], match[1], "direct"
+        return match, "direct"
 
     # 2. AI Translation
     if not settings.openrouter_api_key_lookup:
@@ -101,36 +99,31 @@ def suggest_snomed_term(query: str, db: Session) -> tuple[str, str, str]:
         temperature=0.0,
     )
 
-    prompt_text = f"""You are a medical terminology translator. Translate the following user query into the exact, canonical English SNOMED CT term name.
+    prompt_text = f"""You are a medical terminology translator. Translate the following user query into exact, canonical English SNOMED CT term names.
 Query: '{query}'
-Respond ONLY with the exact English term enclosed in <term> tags. For example: <term>Myocardial infarction</term>."""
+If the query has several plausible clinical meanings, return each distinct meaning. Include the semantic tag when known.
+Respond ONLY with the exact English terms, each enclosed in <term> tags. For example: <term>Myocardial infarction (disorder)</term>."""
 
     response = snomed_llm.invoke(prompt_text)
     content = str(response.content).strip()
 
-    import re
+    names = re.findall(r"<term>(.*?)</term>", content, re.IGNORECASE | re.DOTALL)
+    if not names:
+        names = [content.split("\n")[-1]]
 
-    match_tag = re.search(r"<term>(.*?)</term>", content, re.IGNORECASE | re.DOTALL)
-    if match_tag:
-        canonical_term = match_tag.group(1).strip()
-    else:
-        # Fallback if tags are missing, take the last line which is usually the answer in reasoning models
-        canonical_term = content.split("\n")[-1].strip()
+    candidates: dict[str, SnomedCandidate] = {}
+    for name in dict.fromkeys(name.strip().strip("'\"") for name in names):
+        if not name:
+            continue
+        matches = _search_snomed_term(name, db, exact=True)
+        if not matches:
+            matches = _search_snomed_term(name, db, exact=False)
+        for candidate in matches:
+            candidates.setdefault(candidate.id, candidate)
+    if candidates:
+        return list(candidates.values()), "llm"
 
-    # Strip quotes if the LLM adds them
-    if canonical_term.startswith('"') and canonical_term.endswith('"'):
-        canonical_term = canonical_term[1:-1]
-    if canonical_term.startswith("'") and canonical_term.endswith("'"):
-        canonical_term = canonical_term[1:-1]
-
-    # 3. AI Search (DB -> CSIRO)
-    match = _search_snomed_term(canonical_term, db, exact=False)
-    if match:
-        return match[0], match[1], "llm"
-
-    raise ValueError(
-        f"No active SNOMED concept found for term: {query} (AI canonical: {canonical_term})"
-    )
+    raise ValueError(f"No active SNOMED concept found for term: {query}")
 
 
 def auto_link_terms(
@@ -150,7 +143,9 @@ def auto_link_terms(
 Analyze the following markdown text and extract clinically significant terms (abbreviations, diseases, drugs, procedures). 
 For each extracted term, predict the exact, canonical English SNOMED CT term name.
 Article title: {title or "Not supplied"}
-Skip already linked terms and ambiguous abbreviations whose meaning is unclear.
+Skip already linked terms. A phrase mapping applies to all eligible occurrences of the exact phrase.
+If a phrase has several meanings in this article or an unresolved occurrence, omit it entirely.
+Include the semantic tag in canonical terms when known.
 Output ONLY a valid JSON array of objects with keys "original_text" and "canonical_snomed_term".
 Do not wrap in markdown blocks, just return raw JSON.
 
@@ -160,8 +155,6 @@ Text:
 
     response = snomed_llm.invoke(prompt_text)
     content = str(response.content).strip()
-
-    import re
 
     json_match = re.search(
         r"```(?:json)?\s*(\[\s*{.*?}\s*\])\s*```", content, re.DOTALL | re.IGNORECASE
@@ -186,38 +179,40 @@ Text:
         raise ValueError("Terminology extraction returned invalid term records.")
 
     final_links = {}
-    resolved_terms: dict[str, tuple[str, str] | None] = {}
+    resolved_terms: dict[str, list[SnomedCandidate]] = {}
     ambiguous_phrases: set[str] = set()
 
     for item in extracted_terms:
         orig = item.get("original_text", "").strip()
         canon = item.get("canonical_snomed_term", "").strip()
-        if not orig or not canon or orig not in body or orig in ambiguous_phrases:
+        if not orig or orig not in body or orig in ambiguous_phrases:
             continue
 
-        try:
-            if canon not in resolved_terms:
-                resolved_terms[canon] = _search_snomed_term(canon, db, exact=True)
-            match = resolved_terms[canon]
-            if match:
-                concept_id, display_term = match
-
-                # Prevent self-linking
-                if snomed_id and str(concept_id) == str(snomed_id):
-                    continue
-                if title and orig.lower() == title.lower():
-                    continue
-
-                if not str(concept_id).isdigit():
-                    continue
-                target = f"{concept_id} | {display_term}"
-                if orig in final_links and final_links[orig] != target:
-                    final_links.pop(orig)
-                    ambiguous_phrases.add(orig)
-                    continue
-                final_links[orig] = target
-        except Exception as e:  # noqa: BLE001
-            print(f"Error resolving {canon}: {e}")
+        key = canon.lower()
+        if key not in resolved_terms:
+            resolved_terms[key] = (
+                _search_snomed_term(canon, db, exact=True) if canon else []
+            )
+        matches = resolved_terms[key]
+        candidate = matches[0] if len(matches) == 1 else None
+        # One unresolved, ambiguous or self-concept occurrence invalidates
+        # the whole phrase mapping, even if another occurrence was resolved.
+        if (
+            candidate is None
+            or candidate.id == str(snomed_id)
+            or (title and orig.lower() == title.lower())
+            or not candidate.id.isascii()
+            or not candidate.id.isdecimal()
+        ):
+            final_links.pop(orig, None)
+            ambiguous_phrases.add(orig)
+            continue
+        target = f"{candidate.id} | {candidate.term}"
+        if orig in final_links and final_links[orig] != target:
+            final_links.pop(orig)
+            ambiguous_phrases.add(orig)
+            continue
+        final_links[orig] = target
 
     # The compiler inserts links through the Markdown AST, preserving the body.
     return body, final_links

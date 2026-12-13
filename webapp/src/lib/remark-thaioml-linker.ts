@@ -1,11 +1,18 @@
 import { remarkArticleData } from './remark-article-document';
 import { visit, SKIP } from 'unist-util-visit';
 import type { Plugin } from 'unified';
-import type { PhrasingContent, Root } from 'mdast';
+import type { Link, LinkReference, PhrasingContent, Root } from 'mdast';
 import { conceptId, snomedLinkId, terminologyLinks, type TerminologyIndex } from './terminology';
 
 export const remarkThaiOMLLinker: Plugin<[TerminologyIndex, string?], Root> = (index, manifestPath) => {
   const destination = (id: string) => index[id]?.article ?? `/stub/${id}`;
+  function annotate(link: Link | LinkReference, label: string | undefined) {
+    if (!label) return;
+    let visible = '';
+    visit(link, 'text', node => { visible += node.value; });
+    if (!visible.trim() || visible.trim().toLowerCase() === label.toLowerCase()) return;
+    link.data = { ...link.data, hProperties: { ...link.data?.hProperties, 'data-terminology-label': label } };
+  }
   return (tree, file) => {
     // Destinations may change while this article's Markdown stays unchanged.
     const compiler = file.data._compiler as { addDependency?: (path: string) => void } | undefined;
@@ -19,12 +26,19 @@ export const remarkThaiOMLLinker: Plugin<[TerminologyIndex, string?], Root> = (i
     const pattern = terms.length ? new RegExp(`(?<![\\p{L}\\p{N}_])(${terms.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'gu') : undefined;
 
     // Resolve authored links even inside headings; exclusions below apply to auto-linking.
+    const definitionLabels = new Map<string, string>();
     visit(tree, current => {
       if (current.type !== 'link' && current.type !== 'definition') return;
       const id = snomedLinkId(current.url);
-      if (id) current.url = destination(id);
+      if (id) {
+        current.url = destination(id);
+        const label = index[id]?.label;
+        if (current.type === 'link') annotate(current, label);
+        else if (label && !definitionLabels.has(current.identifier)) definitionLabels.set(current.identifier, label);
+      }
       else if (/^snomed:/i.test(current.url)) throw new Error(`Invalid SNOMED link: ${current.url}.`);
     });
+    visit(tree, 'linkReference', current => annotate(current, definitionLabels.get(current.identifier)));
     visit(tree, (current, position, parent) => {
       if (['link', 'linkReference', 'heading', 'code', 'inlineCode', 'image', 'html'].includes(current.type) || current.data && 'citationGenerated' in current.data) return SKIP;
       if (current.type !== 'text' || !parent || position === undefined || !pattern) return;
@@ -35,7 +49,11 @@ export const remarkThaiOMLLinker: Plugin<[TerminologyIndex, string?], Root> = (i
       for (const match of matches) {
         const start = match.index!;
         if (start > end) children.push({ type: 'text', value: current.value.slice(end, start) });
-        children.push({ type: 'link', url: destination(conceptId(links[match[0]].split('|')[0])!), children: [{ type: 'text', value: match[0] }] });
+        const [rawId, ...labelParts] = links[match[0]].split('|');
+        const id = conceptId(rawId)!;
+        const link: Link = { type: 'link', url: destination(id), children: [{ type: 'text', value: match[0] }] };
+        annotate(link, labelParts.join('|').trim() || index[id]?.label);
+        children.push(link);
         end = start + match[0].length;
       }
       if (end < current.value.length) children.push({ type: 'text', value: current.value.slice(end) });

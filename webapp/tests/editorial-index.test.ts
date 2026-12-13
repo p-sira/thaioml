@@ -1,6 +1,8 @@
 /** @jest-environment node */
 import { buildEditorialDashboards, buildEditorialIndex, type DraftTree } from '@/lib/editorial-index-build';
-import { assignedDashboardPath, editorialDirectory, manifestPath, parseManifest, shardPath } from '@/lib/editorial-index';
+import { assignedDashboardPath, editorialDirectory, indexVersion, manifestPath, parseManifest, parseShard, shardPath } from '@/lib/editorial-index';
+import { editorialSearchCandidates, normalizeEditorialSearch } from '@/lib/editorial-search';
+import { validateArticleSynonyms } from '@/lib/article-synonyms';
 import { gitBlobSha } from '@/lib/github-media';
 
 it('updates changed metadata, reuses unchanged shards, and removes a shard after publication', async () => {
@@ -55,4 +57,33 @@ it('precomputes unique assigned articles for each matching role combination', ()
   expect(JSON.parse(files.get(assignedDashboardPath('user_alice', 7))!).articles).toEqual([authorDraft, studentDraft, both]);
   expect(JSON.parse(files.get(assignedDashboardPath('user_bob', 7))!).articles).toEqual([both]);
   expect(assignedDashboards.user_bob[1]).toBeUndefined();
+});
+
+it('rebuilds older shards and indexes normalized aliases without coercing invalid metadata', async () => {
+  const tree: DraftTree = { oid: 'a'.repeat(40), files: [{ name: 'topic.md', oid: 'b'.repeat(40) }] };
+  const previous = {
+    tree,
+    manifest: { version: indexVersion - 1, tree: tree.oid, count: 1, shards: ['c'.repeat(40)], concepts: [[]], search: [] },
+    readShards: jest.fn(async () => new Map<number, string>()),
+  };
+  const readDrafts = jest.fn(async () => ['---\ntitle: Topic\nsynonyms: [" Uncommon-alias ", 123, "", "Uncommon-alias"]\n---\n']);
+  expect(parseManifest(JSON.stringify(previous.manifest))).toBeNull();
+  const changes = await buildEditorialIndex(tree, readDrafts, previous);
+  expect(readDrafts).toHaveBeenCalledWith(tree.files);
+  expect(previous.readShards).not.toHaveBeenCalled();
+  const manifest = parseManifest(changes.find(change => change.path === manifestPath)!.content!)!;
+  expect(editorialSearchCandidates(manifest.search!, normalizeEditorialSearch('Uncommon alias'), 0)).toEqual([0]);
+  const entries = parseShard(changes.find(change => change.path === shardPath(0))!.content!, 1)!;
+  expect(entries[0].data.synonyms).toEqual(['Uncommon-alias']);
+  expect(parseShard(JSON.stringify([{ ...entries[0], data: { ...entries[0].data, synonyms: [123] } }]), 1)).toBeNull();
+});
+
+it('requires nonblank string entries when writing synonym metadata', () => {
+  expect(validateArticleSynonyms(undefined)).toBe(true);
+  expect(validateArticleSynonyms([])).toBe(true);
+  expect(validateArticleSynonyms(['Mixed Case', 'XYZ'])).toBe(true);
+  expect(validateArticleSynonyms('XYZ')).toBe(false);
+  expect(validateArticleSynonyms(['XYZ', 123])).toBe(false);
+  expect(validateArticleSynonyms([' '])).toBe(false);
+  expect(validateArticleSynonyms(null)).toBe(false);
 });

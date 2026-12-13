@@ -1,0 +1,125 @@
+import re
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import Session
+
+from backend.models.snomed import SnomedConcept, SnomedDescription
+from backend.services.snomed import (
+    FSN_TYPE_ID,
+    SnomedCandidate,
+    _search_snomed_term,
+    suggest_snomed_term,
+)
+
+
+@pytest.fixture
+def terminology():
+    # Use the actual SQLAlchemy joins and filters on a disposable local database.
+    engine = create_engine("sqlite://")
+
+    @event.listens_for(engine, "connect")
+    def functions(connection, _record):
+        connection.create_function(
+            "regexp_replace",
+            3,
+            lambda value, pattern, replacement: re.sub(pattern, replacement, value),
+        )
+
+    SnomedConcept.__table__.create(engine)
+    SnomedDescription.__table__.create(engine)
+    with Session(engine) as session:
+        session.add_all(
+            SnomedConcept(concept_id=id, active=active)
+            for id, active in [
+                (1, True),
+                (2, True),
+                (3, False),
+                (4, True),
+                (5, True),
+                (6, True),
+                (7, True),
+            ]
+        )
+        rows = [
+            (1, "DM", True, False),
+            (1, "dm", True, False),
+            (1, "Diabetes mellitus (disorder)", True, True),
+            (2, "DM", True, False),
+            (2, "Dermatomyositis (disorder)", True, True),
+            (3, "DM", True, False),
+            (3, "Retired (disorder)", True, True),
+            (4, "DM", True, False),
+            (4, "Inactive FSN (disorder)", False, True),
+            (5, "DM", False, False),
+            (5, "Inactive synonym (disorder)", True, True),
+            (6, "DM (not a tag) extra (disorder)", True, True),
+            (7, "D_M (disorder)", True, True),
+        ]
+        session.add_all(
+            SnomedDescription(
+                id=index,
+                concept_id=concept_id,
+                term=term,
+                active=active,
+                type_id=FSN_TYPE_ID if fsn else 900000000000013009,
+            )
+            for index, (concept_id, term, active, fsn) in enumerate(rows, 1)
+        )
+        session.commit()
+        yield session
+    engine.dispose()
+
+
+def test_exact_search_returns_distinct_active_concepts_with_active_fsn(terminology):
+    assert _search_snomed_term("DM", terminology, exact=True) == [
+        SnomedCandidate("1", "Diabetes mellitus", "Diabetes mellitus (disorder)"),
+        SnomedCandidate("2", "Dermatomyositis", "Dermatomyositis (disorder)"),
+    ]
+
+
+def test_exact_search_supports_full_and_stripped_fsn_and_literal_metacharacters(
+    terminology,
+):
+    candidate = SnomedCandidate(
+        "1", "Diabetes mellitus", "Diabetes mellitus (disorder)"
+    )
+    assert _search_snomed_term("diabetes mellitus", terminology, exact=True) == [
+        candidate
+    ]
+    assert _search_snomed_term(
+        "Diabetes mellitus (disorder)", terminology, exact=True
+    ) == [candidate]
+    assert _search_snomed_term("D_M", terminology, exact=True) == [
+        SnomedCandidate("7", "D_M", "D_M (disorder)")
+    ]
+    assert not _search_snomed_term("D%", terminology, exact=True)
+
+
+def test_direct_ambiguous_search_does_not_use_llm(terminology):
+    with patch("backend.services.snomed.ChatOpenAI") as model:
+        candidates, match_type = suggest_snomed_term("DM", terminology)
+    assert [candidate.id for candidate in candidates] == ["1", "2"]
+    assert match_type == "direct"
+    model.assert_not_called()
+
+
+def test_translation_preserves_multiple_meanings_and_prefers_exact_lookup():
+    first = SnomedCandidate("1", "Diabetes mellitus", "Diabetes mellitus (disorder)")
+    second = SnomedCandidate("2", "Dermatomyositis", "Dermatomyositis (disorder)")
+    with (
+        patch("backend.services.snomed.settings") as settings,
+        patch("backend.services.snomed.ChatOpenAI") as model,
+        patch("backend.services.snomed._search_snomed_term") as search,
+    ):
+        settings.openrouter_api_key_lookup = "test"
+        model.return_value.invoke.return_value = SimpleNamespace(
+            content="<term>Diabetes mellitus</term><term>Dermatomyositis</term>"
+        )
+        search.side_effect = [[], [first], [first, second]]
+        candidates, match_type = suggest_snomed_term("translated DM", MagicMock())
+    assert candidates == [first, second]
+    assert match_type == "llm"
+    assert all(call.kwargs["exact"] for call in search.call_args_list)

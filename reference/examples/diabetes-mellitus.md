@@ -142,7 +142,7 @@ Diagnostic thresholds for **nonpregnant adults**: [@niddk-diagnosis]
 - Chronic hyperglycemia increases risk of **eye, kidney, nerve and cardiovascular disease**. [@niddk-overview; @niddk-management]
   - Thai mnemonic: <mark data-comment-id="comment_example_resolved" data-resolved="true" class="comment-highlight comment-highlight-resolved">ตา–ไต–ประสาท</mark> recalls the major microvascular targets.
   - Coordinate **glucose management, blood-pressure control, lipid management and complication surveillance**. [@niddk-management]
-- Terminology review: [Diabetes mellitus](snomed:73211009) opens a concept preview in Studio and resolves to the library article at build time. Referenced concepts without articles, such as [Metformin](snomed:372567009), receive an article-pending stub without another AI pass.
+- Terminology review: [Diabetes mellitus](snomed:73211009) opens a concept preview in Studio and resolves to the library article at build time. DM is an alias of this article's concept and is defined on first use; the alias is searchable. Referenced concepts without articles, such as [Metformin](snomed:372567009), receive an article-pending stub without another AI pass. When linked wording differs from its saved concept label, the public link preview shows the label.
 
 ```thaioml-references
 [

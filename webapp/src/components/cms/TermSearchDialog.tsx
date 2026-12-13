@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { getSnomedSuggestion } from '@/app/actions/medical';
-import { conceptId } from '@/lib/terminology';
+import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
+import SnomedCandidateList from './SnomedCandidateList';
 
 export default function TermSearchDialog({ onInsert, onClose }: {
   onInsert: (id: string, term: string) => void;
@@ -10,7 +10,9 @@ export default function TermSearchDialog({ onInsert, onClose }: {
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const [result, setResult] = useState<{ id: string; term: string } | null>(null);
+  const [candidates, setCandidates] = useState<SnomedCandidate[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const result = candidates.find(candidate => candidate.id === selectedId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -20,15 +22,16 @@ export default function TermSearchDialog({ onInsert, onClose }: {
     event.preventDefault();
     if (busy || !query.trim()) return;
     setBusy(true);
-    setResult(null);
+    setCandidates([]);
+    setSelectedId(null);
     setError('');
     try {
       const data = await getSnomedSuggestion(query.trim());
-      const id = conceptId(data?.id);
-      if (!id || typeof data?.term !== 'string' || !data.term.trim()) {
+      if (!data.candidates.length) {
         setError('No matching SNOMED CT concept found.');
       } else {
-        setResult({ id, term: data.term });
+        setCandidates(data.candidates);
+        if (data.candidates.length === 1) setSelectedId(data.candidates[0].id);
       }
     } catch {
       setError('SNOMED CT search failed. Try another term or try again later.');
@@ -48,16 +51,15 @@ export default function TermSearchDialog({ onInsert, onClose }: {
           <label htmlFor="term-search-input" className="block text-xs font-medium">Medical term</label>
           <div className="flex gap-2">
             <input id="term-search-input" ref={inputRef} value={query} disabled={busy}
-              onChange={event => { setQuery(event.target.value); setResult(null); setError(''); }}
+              onChange={event => { setQuery(event.target.value); setCandidates([]); setSelectedId(null); setError(''); }}
               className="min-w-0 flex-1 rounded border border-border bg-background p-2" />
             <button type="submit" disabled={busy || !query.trim()} className="rounded bg-foreground text-background px-3 disabled:opacity-50">{busy ? 'Searching…' : 'Search'}</button>
           </div>
         </form>
         {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
-        {result && <div className="rounded border border-border p-3 space-y-1">
-          <p className="font-medium">{result.term}</p>
-          <p className="text-xs text-foreground-muted">SNOMED CT {result.id}</p>
-        </div>}
+        {candidates.length > 1 && <p>Select the intended SNOMED CT concept.</p>}
+        {candidates.length > 0 && <SnomedCandidateList candidates={candidates}
+          selectedId={selectedId} onSelect={candidate => setSelectedId(candidate.id)} />}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded px-3 py-2 hover:bg-border/60">Cancel</button>
           <button type="button" disabled={!result || busy} onClick={() => { if (result) onInsert(result.id, result.term); }} className="rounded bg-foreground text-background px-3 py-2 disabled:opacity-50">Insert term</button>

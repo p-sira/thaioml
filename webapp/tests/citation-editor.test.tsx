@@ -65,7 +65,9 @@ describe('Citation editor integration', () => {
   });
 
   it('opens SNOMED search from /term and inserts a confirmed concept as a link', async () => {
-    jest.mocked(getSnomedSuggestion).mockResolvedValue({ id: '38341003', term: 'Hypertension' });
+    jest.mocked(getSnomedSuggestion).mockResolvedValue({
+      candidates: [{ id: '38341003', term: 'Hypertension', fsn: 'Hypertension (disorder)' }],
+    });
     render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);
     await waitFor(() => expect(document.querySelector('.tiptap')).toBeInTheDocument());
     const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
@@ -184,6 +186,30 @@ describe('Citation editor integration', () => {
     expect(input).not.toContain('thaioml-references');
     expect(input).not.toContain('123 | Claim');
     alert.mockRestore();
+  });
+
+  it('edits aliases and corrects or removes terminology mappings without changing the teaching body', async () => {
+    const original = parseArticleDocument(source);
+    const stored = stringifyArticleDocument(original.content, { ...original.data, synonyms: ['Old'], snomed_links: { Claim: '123 | Wrong', Repeat: '456 | Repeat' } });
+    jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [{ id: '789', term: 'Correct term', fsn: 'Correct term (finding)' }] });
+    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove synonym Old' }));
+    fireEvent.change(screen.getByLabelText('Synonyms and abbreviations'), { target: { value: 'NEW' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add synonym' }));
+    fireEvent.click(screen.getByText('SNOMED mappings (2)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove mapping Repeat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Correct mapping Claim' }));
+    fireEvent.change(screen.getByLabelText('Medical term'), { target: { value: 'Correct term' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Insert term' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Insert term' }));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
+    const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]);
+    expect(saved.data.synonyms).toEqual(['NEW']);
+    expect(saved.data.snomed_links).toEqual({ Claim: '789 | Correct term' });
+    expect(saved.content).toBe(original.content);
+    expect(saved.data.references).toEqual(original.data.references);
   });
 
   it('blocks saving a missing citation and locks reference controls during pitch', async () => {

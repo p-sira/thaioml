@@ -70,6 +70,16 @@ describe('Editorial dashboard', () => {
     expect(screen.queryByRole('link', { name: 'Revise' })).not.toBeInTheDocument();
   });
 
+  it('returns distinct concepts with a shared synonym from draft and published sources', () => {
+    render(<DashboardClient articles={[{ ...draft, data: { ...draft.data, synonyms: ['Shared alias'] } }]}
+      publishedArticles={[{ ...published[0], data: { ...published[0].data, synonyms: ['shared-alias'] } }]}
+      currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: ' SHARED ALIAS ' } });
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: 'Glaucoma' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
+  });
+
   it('refreshes search results and replaces a published match when its draft loads', async () => {
     fetchPublished.mockResolvedValue(json(published));
     const nextCursor = { tree: 'a'.repeat(40), offset: 20 };

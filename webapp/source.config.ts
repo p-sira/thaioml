@@ -54,6 +54,7 @@ export const { docs, meta } = defineDocs({
       snomed_id: z.string().optional(),
       type: z.string().optional(),
       abstract: z.string().optional(),
+      synonyms: z.array(z.string().trim().min(1)).optional(),
       authors: creditedUsers,
       student_reviewers: creditedUsers,
       reviewers: creditedUsers,

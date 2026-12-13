@@ -53,3 +53,17 @@ it('rejects unsafe or malformed authored concept links', () => {
   const tree: Root = { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'link', url: 'snomed:../../secret', children: [] }] }] };
   expect(() => transform(tree)).toThrow('Invalid SNOMED link');
 });
+
+it('provides contextual canonical labels for abbreviated links without changing visible text', () => {
+  const tree: Root = { type: 'root', children: [
+    { type: 'paragraph', children: [{ type: 'text', value: 'MS and ' }, { type: 'link', url: 'snomed:123', children: [{ type: 'text', value: 'T' }] }] },
+    { type: 'paragraph', children: [{ type: 'linkReference', identifier: 'short', referenceType: 'full', children: [{ type: 'text', value: 'T' }] }] },
+    { type: 'definition', identifier: 'short', url: 'snomed:123' },
+  ] };
+  transform(tree, {}, { MS: '456 | Multiple sclerosis' });
+  const first = tree.children[0];
+  if (first.type !== 'paragraph') throw new Error('Expected paragraph');
+  expect(first.children[0]).toMatchObject({ type: 'link', url: '/stub/456', children: [{ type: 'text', value: 'MS' }], data: { hProperties: { 'data-terminology-label': 'Multiple sclerosis' } } });
+  expect(first.children[2]).toMatchObject({ data: { hProperties: { 'data-terminology-label': 'Target' } } });
+  expect(tree.children[1]).toMatchObject({ children: [{ data: { hProperties: { 'data-terminology-label': 'Target' } } }] });
+});

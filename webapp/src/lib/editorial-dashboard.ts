@@ -1,7 +1,7 @@
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
 import { assignmentRoleMask, canAccessEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
 import { editorialSearchCandidates } from './editorial-search';
-import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexManifest } from './editorial-index';
+import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, indexVersion, manifestPath, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexManifest } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
@@ -149,8 +149,9 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
     assertPrivateBranch(indexed);
     if (cursor && cursor.tree !== indexed.object?.oid) return null;
     const treeOid = indexed.object?.oid ?? null;
-    const manifest = parseManifest(blobText(indexed.manifest));
+    const manifest = parseManifest(blobText(indexed.manifest), true);
     if (manifest && manifest.tree === treeOid) {
+      if (search && manifest.version !== indexVersion) return { refreshing: true };
       if (offset >= manifest.count) return { articles: [], hubs: [], nextCursor: null };
       if (!cursor && !search && !paged) {
         if (!allDrafts && isScopedEditor(actor.roles)) {

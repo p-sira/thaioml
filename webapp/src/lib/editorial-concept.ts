@@ -28,7 +28,7 @@ export async function findEditorialConcept(id: string, actor: EditorialActor): P
   });
   if (result.visibility !== 'PRIVATE' || !result.ref) throw new Error('Private editorial branch unavailable.');
   if (!result.object) return undefined;
-  const manifest = parseManifest(blobText(result.manifest));
+  const manifest = parseManifest(blobText(result.manifest), true);
   if (!manifest || manifest.tree !== result.object.oid) throw new Error('Editorial index is being refreshed.');
 
   // Older manifests remain readable until the next index rebuild. New ones

@@ -22,7 +22,7 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `title`, `review_status` | Required strings: title and workflow state. Preserve legacy statuses when editing older articles. |
 | `snomed_id`, legacy `id` | Verified concept ID stored as a string. New Studio drafts use `snomed_id`; do not normalize unrelated legacy files. |
 | `snomed_fsn`, `type` | Optional strings: SNOMED fully specified name and category (`disorder`, `drug`, `substance`, `procedure`, `anatomy`). |
-| `parents`, `synonyms`, `tags` | Optional string arrays. Terminology IDs remain strings. |
+| `parents`, `synonyms`, `tags` | Optional string arrays. `synonyms` contains nonblank alternative names and abbreviations for the article's own concept; Studio and public library search index these aliases, including aliases shared by multiple concepts. Terminology IDs remain strings. |
 | `editorial_division`, `editorial_section` | Optional string arrays for overlapping Studio virtual folders. New section labels use the full `Division / Section` path. Existing scalar and custom labels are supported. |
 | `abstract` | String: concise, reader-facing article summary (also used for editorial pitches and published article-link previews). |
 | `active_author`, `assigned_editor` | Clerk user ID strings identifying current workflow assignments. |
@@ -34,7 +34,7 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `last_medical_review` | Optional server-derived ISO date of the latest valid qualified review of the current revision. No current qualified review means no current review date. |
 | `comments` | Optional array of [CommentThread](../webapp/src/types/editorial.ts) records; see comment anchors below. |
 
-Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id` and `snomed_id` for build plugins, and `type`, the four completed credit arrays, `contributor_names` and `last_medical_review` for public display. The contributor index reads completed public credits directly during the build. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
+Unknown frontmatter is preserved by Studio saves. The Fumadocs schema explicitly retains `id` and `snomed_id` for build plugins, `synonyms` for search, and `type`, the four completed credit arrays, `contributor_names` and `last_medical_review` for public display. The contributor index reads completed public credits directly during the build. Assignments and review history remain editorial metadata. Other custom fields are not automatically exposed by the public content loader. Implementation: [source configuration](../webapp/source.config.ts).
 
 ### Structured article-body containers
 
@@ -49,6 +49,8 @@ Publication metadata is derived at build time from the first-parent history of t
 The article footer shows the version, first publication date, latest substantive modification date and available credits and medical review date. Studio's individual article editor shows the publication information from the deployed library build, which may lag recent publication commits. Uncommitted articles or substantively modified working copies do not receive publication dates or versions. Full content Git history is needed for accurate historical version counts; article paths are treated as stable identities. Do not invent dates or manually add derived publication fields.
 
 ### Studio virtual folders
+
+New article filenames use the selected canonical concept name in kebab case followed by its SNOMED CT ID, so distinct concepts sharing an abbreviation receive distinct filenames.
 
 Article storage and slugs remain flat. Studio builds overlapping folders from explicit editorial divisions and sections, selected concept parents and tags, and classification links in recognized educational hubs. For example, an article may appear in both Microbiology / Bacteria and Infectious Diseases / Microbiology / Bacteria. Folder counts deduplicate articles within each folder; All articles includes every accessible draft. Search, workflow status and assignment tabs filter the selected folder. Uncategorized contains drafts without a folder.
 
@@ -114,7 +116,7 @@ Comment anchor IDs must match frontmatter threads. A thread has `id`, `createdAt
 
 ### Terminology behavior
 
-Studio's `/term` command and link dialog insert `snomed:` links and support link previews. Auto Link analyzes the teaching body in one model call, verifies canonical names against active terminology, and merges the returned mappings into the `thaioml-snomed-links` container without rewriting teaching text or replacing existing mappings. Repeated canonical names share a lookup; unresolved terms and conflicting mappings for the same phrase are omitted. Review context-sensitive abbreviations before saving.
+Studio's `/term` command and link dialog insert `snomed:` links and support link previews. SNOMED suggestion searches active concepts and descriptions with an active fully specified name; when several concepts match, select the intended concept using its fully specified name and ID. Auto Link analyzes the teaching body in one model call, verifies canonical names against active terminology, and merges the returned mappings into the `thaioml-snomed-links` container without rewriting teaching text or replacing existing mappings. Repeated canonical names share a lookup; unresolved terms and conflicting mappings for the same phrase are omitted. Use the **Synonyms and abbreviations** field to maintain aliases of the article's own concept. Define abbreviations on first use and review context-sensitive abbreviations before saving. The **SNOMED mappings** panel allows an active author or editor to correct a target through terminology search or remove a mapping. Use explicit links where a phrase has multiple meanings within the article. Alias and mapping changes participate in the medical review fingerprint.
 
 ```thaioml-snomed-links
 {
@@ -125,11 +127,13 @@ Studio's `/term` command and link dialog insert `snomed:` links and support link
 
 At build time, both `snomed_id` and legacy `id` identify article destinations. Explicit `snomed:ID` links (including legacy `snomed://ID` and reference-style links) and mapped phrases become relative article links, or `/stub/{id}` when no article exists. Automatic phrase matching is case-sensitive and excludes existing links, headings, code, and generated citations/references; self-concept mappings are omitted. Duplicate article concept IDs and invalid mappings fail the build.
 
+Terminology suggestions use the imported SNOMED CT RF2 database as the authority for active concepts and descriptions. When local terminology is unavailable, lookup fails rather than selecting an unverified external result. Rebuild the private editorial index to version 4 before deploying synonym search.
+
 In Studio, opening a SNOMED link resolves its exact concept ID against the current private editorial index and opens an accessible draft when one exists. Otherwise it opens the published article or its public stub, if available. The private index lists concept IDs per shard so normal lookups read only the relevant metadata. Draft access remains subject to the same editorial permissions as opening a draft directly.
 
 A build-generated terminology index supplies stub content from Git metadata with the saved concept label, an article-pending notice, and referring library pages. Editorial drafts are excluded. Stubs are excluded from search-engine indexing; unknown IDs return 404. Publishing an article updates destinations on the next build, and previously shared stub URLs redirect to the article. No model, backend or database call is needed during publishing or reading.
 
-Published article links in rendered library documents display the target article's saved abstract and title on hover or keyboard focus. Only existing destinations under `/articles/` with a nonempty abstract are eligible. Numbered citation anchors preview the corresponding full reference text while retaining their bibliography links. Self-links, external links and terminology stubs keep their normal behavior. Previews use the active ThaiOML palette and plain text; no network request or generated summary is needed at hover time.
+Published article links in rendered library documents display the target article's saved abstract and title on hover or keyboard focus. Existing destinations under `/articles/` with a nonempty abstract are eligible for abstract previews. A resolved SNOMED link whose visible wording differs from its saved concept label also previews that label (including abbreviation expansions and stubs without abstracts); the link text and destination stay unchanged. Mapped phrases use their saved target labels, and explicit links use the terminology index. Unlinked abbreviations still need definitions in prose; no expansion is inferred from a global abbreviation dictionary. Numbered citation anchors preview the corresponding full reference text while retaining their bibliography links. Previews use the active ThaiOML palette and plain text; no network request or generated summary is needed at hover time.
 
 ### Current rendering boundaries
 

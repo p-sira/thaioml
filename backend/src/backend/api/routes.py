@@ -1,14 +1,19 @@
 import os
 from typing import Annotated
 
-from backend.core.auth import require_role
-from backend.core.db import get_db
-from backend.services.rag import rag_service
-from backend.services.snomed import auto_link_terms, suggest_snomed_term
 from fastapi import APIRouter, Depends, HTTPException
 from posthog import Posthog
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+
+from backend.core.auth import require_role
+from backend.core.db import get_db
+from backend.services.rag import rag_service
+from backend.services.snomed import (
+    SnomedCandidate,
+    auto_link_terms,
+    suggest_snomed_term,
+)
 
 router = APIRouter()
 posthog = Posthog(
@@ -120,11 +125,16 @@ class SnomedSuggestRequest(BaseModel):
 
 
 class SnomedSuggestResponse(BaseModel):
-    id: str
-    term: str
+    candidates: list[SnomedCandidate]
+    id: str | None = None
+    term: str | None = None
 
 
-@router.post("/snomed-suggest", response_model=SnomedSuggestResponse)
+@router.post(
+    "/snomed-suggest",
+    response_model=SnomedSuggestResponse,
+    response_model_exclude_none=True,
+)
 def snomed_suggest(
     request: SnomedSuggestRequest,
     db: Annotated[Session, Depends(get_db)],
@@ -133,17 +143,23 @@ def snomed_suggest(
     ],
 ):
     try:
-        concept_id, display_term, match_type = suggest_snomed_term(request.query, db)
+        candidates, match_type = suggest_snomed_term(request.query, db)
+        selected = candidates[0] if len(candidates) == 1 else None
         posthog.capture(
             distinct_id=user_data.get("sub", "anonymous"),
             event="title_check_performed",
             properties={
                 "query": request.query,
-                "found_concept_id": concept_id,
+                "found_concept_id": selected.id if selected else None,
+                "candidate_count": len(candidates),
                 "match_type": match_type,
             },
         )
-        return SnomedSuggestResponse(id=concept_id, term=display_term)
+        return SnomedSuggestResponse(
+            candidates=candidates,
+            id=selected.id if selected else None,
+            term=selected.term if selected else None,
+        )
     except ValueError as e:
         if "missing" in str(e).lower():
             raise HTTPException(status_code=500, detail=str(e))

@@ -2,6 +2,7 @@ import { EDITORIAL_BATCH_SIZE, editorialConcept, type EditorialBatch } from './e
 import { assignmentRoles, canAccessEditorialMetadata, name, names } from './editorial-access';
 import { editorialFolderValues } from './editorial-folders';
 import { editorialSearchFilter } from './editorial-search';
+import { articleSynonyms } from './article-synonyms';
 import { conceptId } from './terminology';
 import {
   assignedDashboardPath, dashboardMetadata, dashboardPath, editorialDirectory, indexJson, indexVersion, manifestPath, parseShard, shardPath,
@@ -90,7 +91,7 @@ export async function buildEditorialIndex(
   const changes: IndexChange[] = [];
   const changedPages: { page: number; files: DraftTree['files'] }[] = [];
   const priorPages = new Set<number>();
-  const reusable = previous && previous.manifest.tree === previous.tree.oid && previous.manifest.count === previous.tree.files.length
+  const reusable = previous && previous.manifest.version === indexVersion && previous.manifest.tree === previous.tree.oid && previous.manifest.count === previous.tree.files.length
     ? previous : undefined;
   const oldPositions = new Map(reusable?.tree.files.map((file, offset) => [file.name, { oid: file.oid, offset }]));
 
@@ -148,7 +149,7 @@ export async function buildEditorialIndex(
       return entry;
     });
     const terms = entries.flatMap(({ path, data }) => [
-      data.title ?? '', path.slice(editorialDirectory.length + 1), editorialConcept(data),
+      data.title ?? '', path.slice(editorialDirectory.length + 1), editorialConcept(data), ...articleSynonyms(data.synonyms),
     ]);
     search[page] = editorialSearchFilter(terms, entries.some(entry => entry.collection !== undefined));
     const content = indexJson(entries);

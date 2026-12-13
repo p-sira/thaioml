@@ -1,6 +1,8 @@
 import { ArticleInputError } from './article-input-error';
 import { createHash } from 'node:crypto';
 import { parseArticleDocument, stringifyArticleDocument } from './article-document';
+import { validateArticleSynonyms } from './article-synonyms';
+import { terminologyLinks } from './terminology';
 import MarkdownIt from 'markdown-it';
 import { editorialFolderValues } from './editorial-folders';
 import { editorialDivisions, editorialSectionDivisions } from './editorial-taxonomy';
@@ -112,6 +114,8 @@ export async function prepareEditorialDocument({
   const old = previous ? parseArticleDocument(previous) : null;
   const before = old?.data ?? {};
   const { data, content: body } = parseArticleDocument(proposed);
+  if (!validateArticleSynonyms(data.synonyms)) throw new ArticleInputError('Synonyms must be a list of nonempty strings.');
+  terminologyLinks(data.snomed_links);
   const editor = canEditEditorialMetadata(old ? before : data, actor);
   if (!editor && canEditEditorialMetadata(data, actor)) {
     throw new ArticleInputError('You cannot use a label change to gain editorial access to this article.');

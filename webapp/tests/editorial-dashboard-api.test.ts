@@ -124,6 +124,16 @@ it('falls back to the first verified shard when the dashboard blob is unavailabl
   expect(query).toHaveBeenCalledTimes(1);
 });
 
+it('requests an index refresh instead of searching obsolete alias metadata', async () => {
+  query.mockResolvedValueOnce({
+    ...indexed,
+    manifest: { text: JSON.stringify({ version: 3, tree, count: 1, shards: [shard] }) },
+  });
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author'] }, null, 'alias'))
+    .toEqual({ refreshing: true });
+  expect(query).toHaveBeenCalledTimes(1);
+});
+
 it('skips unrelated shards for a search and authorizes the selected shard', async () => {
   const { editorialSearchFilter } = await import('@/lib/editorial-search');
   const match = { ...article, path: 'editorial/gram-stain.md', data: { title: 'Gram stain', active_author: 'user_viewer' } };

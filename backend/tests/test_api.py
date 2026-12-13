@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from backend.core.auth import get_current_user
 from backend.core.db import get_db
 from backend.main import app
+from backend.services.snomed import SnomedCandidate
 
 
 def override_get_current_user():
@@ -42,13 +43,41 @@ def test_query_endpoint(mock_rag_service, client):
 
 @patch("backend.api.routes.suggest_snomed_term")
 def test_snomed_suggest_endpoint(mock_suggest, client):
-    mock_suggest.return_value = ("123456", "Hypertension (disorder)", "exact")
+    candidate = {
+        "id": "123456",
+        "term": "Hypertension",
+        "fsn": "Hypertension (disorder)",
+    }
+    mock_suggest.return_value = ([SnomedCandidate(**candidate)], "direct")
 
     response = client.post("/snomed-suggest", json={"query": "hypertension"})
 
     assert response.status_code == 200
-    assert response.json() == {"id": "123456", "term": "Hypertension (disorder)"}
+    assert response.json() == {
+        "id": "123456",
+        "term": "Hypertension",
+        "candidates": [candidate],
+    }
     mock_suggest.assert_called_once_with("hypertension", "mocked_db_session")
+
+
+@patch("backend.api.routes.suggest_snomed_term")
+def test_ambiguous_snomed_suggestion_has_no_implicit_selection(mock_suggest, client):
+    candidates = [
+        {
+            "id": "123",
+            "term": "Diabetes mellitus",
+            "fsn": "Diabetes mellitus (disorder)",
+        },
+        {"id": "456", "term": "Dermatomyositis", "fsn": "Dermatomyositis (disorder)"},
+    ]
+    mock_suggest.return_value = (
+        [SnomedCandidate(**item) for item in candidates],
+        "direct",
+    )
+    response = client.post("/snomed-suggest", json={"query": "DM"})
+    assert response.status_code == 200
+    assert response.json() == {"candidates": candidates}
 
 
 @patch("backend.api.routes.auto_link_terms")

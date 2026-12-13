@@ -1,6 +1,7 @@
 import { EDITORIAL_BATCH_SIZE, type ArticleData, type EditorialArticle, type EditorialCollectionMembership } from './editorial';
 import { validEditorialSearchFilter } from './editorial-search';
 import { editorialUserId } from './editorial-access';
+import { articleSynonyms, validateArticleSynonyms } from './article-synonyms';
 
 export const editorialDirectory = 'editorial';
 export const indexDirectory = 'index';
@@ -11,7 +12,7 @@ export const scopedDashboardFields = ['editorial_division', 'editorial_section']
 export type ScopedDashboardField = typeof scopedDashboardFields[number];
 export const assignedDashboardDirectory = `${indexDirectory}/assigned`;
 export const assignedDashboardPath = (userId: string, mask: number) => `${assignedDashboardDirectory}/${userId}/${mask}.json`;
-export const indexVersion = 3;
+export const indexVersion = 4;
 export const gitOid = /^[a-f0-9]{40}$/;
 export const draftFilename = /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/;
 export const isEditorialDraftPath = (path: string) =>
@@ -30,6 +31,8 @@ export function dashboardMetadata(data: Record<string, unknown>) {
   for (const key of dashboardFields) {
     if (Object.hasOwn(data, key)) metadata[key] = data[key];
   }
+  const synonyms = articleSynonyms(data.synonyms);
+  if (synonyms.length) metadata.synonyms = synonyms;
   return metadata as ArticleData & Record<string, unknown>;
 }
 
@@ -65,11 +68,11 @@ function validScopedDashboards(value: NonNullable<IndexManifest['scopedDashboard
   });
 }
 
-export function parseManifest(text: string | null): IndexManifest | null {
+export function parseManifest(text: string | null, allowLegacy = false): IndexManifest | null {
   if (text === null) return null;
   try {
     const manifest = JSON.parse(text) as IndexManifest;
-    if (manifest?.version !== indexVersion || (manifest.tree !== null && (typeof manifest.tree !== 'string' || !gitOid.test(manifest.tree))) ||
+    if (!manifest || (manifest.version !== indexVersion && !(allowLegacy && manifest.version === 3)) || (manifest.tree !== null && (typeof manifest.tree !== 'string' || !gitOid.test(manifest.tree))) ||
       !Number.isSafeInteger(manifest.count) || manifest.count < 0 || !Array.isArray(manifest.shards) ||
       manifest.shards.length !== Math.ceil(manifest.count / EDITORIAL_BATCH_SIZE) ||
       !manifest.shards.every(oid => typeof oid === 'string' && gitOid.test(oid)) ||
@@ -95,6 +98,7 @@ export function parseShard(text: string, expectedCount: number): IndexEntry[] | 
       !entries.every(entry => entry && typeof entry.path === 'string' &&
         isEditorialDraftPath(entry.path) &&
         entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data) &&
+        validateArticleSynonyms(entry.data.synonyms) &&
         (entry.collection === undefined || entry.collection?.hubPath === entry.path &&
           strings(entry.collection.collection?.path) && strings(entry.collection.collection?.type) &&
           strings(entry.collection.targets)))) return null;

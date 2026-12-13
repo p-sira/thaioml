@@ -2,6 +2,7 @@ import '@testing-library/jest-dom';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
+import { getSnomedSuggestion } from '@/app/actions/medical';
 import { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
@@ -22,7 +23,9 @@ jest.mock('@/app/actions/github', () => ({
 // Mock medical actions
 jest.mock('@/app/actions/medical', () => ({
   autoLinkContent: jest.fn().mockResolvedValue('Updated markdown'),
-  getSnomedSuggestion: jest.fn().mockResolvedValue({ id: '38341003', name: 'Hypertension' }),
+  getSnomedSuggestion: jest.fn().mockResolvedValue({
+    candidates: [{ id: '38341003', term: 'Hypertension', fsn: 'Hypertension (disorder)' }],
+  }),
 }));
 
 describe('Editor Component Integration', () => {
@@ -60,6 +63,24 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     avatar: 'https://example.com/avatar.jpg',
     role: 'editor',
   };
+
+  it('keeps the current concept until an ambiguous metadata suggestion is selected', async () => {
+    jest.mocked(getSnomedSuggestion).mockResolvedValueOnce({
+      candidates: [
+        { id: '123', term: 'First', fsn: 'First (disorder)' },
+        { id: '456', term: 'Second', fsn: 'Second (procedure)' },
+      ],
+    });
+    render(<Editor initialContent={sampleMarkdown} filePath="editorial/hypertension.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
+    const input = screen.getByLabelText('SNOMED Concept ID');
+    fireEvent.click(screen.getByTitle('Auto-suggest SNOMED ID based on Title'));
+    const second = await screen.findByRole('button', { name: /Second \(procedure\)/ });
+    expect(input).toHaveValue('38341003');
+    fireEvent.click(second);
+    expect(input).toHaveValue('456');
+    expect(second).not.toBeInTheDocument();
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();

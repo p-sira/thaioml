@@ -29,6 +29,13 @@ const studentRequest: ReviewRequest = { kind: 'student', reviewer: 'user_kk', co
 const professorRequest: ReviewRequest = { kind: 'professional', reviewer: 'user_prof', confirmed: true };
 
 describe('Editorial credits and review custody', () => {
+  it('validates terminology metadata and invalidates approvals after alias or mapping changes', async () => {
+    const approved = await save(initial, initial, kk, studentRequest);
+    await expect(save(approved, edit(approved, { synonyms: ['Valid', 123] }))).rejects.toThrow('Synonyms');
+    await expect(save(approved, edit(approved, { snomed_links: { Invalid: 'bad' } }))).rejects.toThrow('Invalid terminology mapping');
+    const changed = await save(approved, edit(approved, { synonyms: ['ABC'], snomed_links: { ABC: '123 | A concept' } }));
+    expect(matter(changed).data).toMatchObject({ review_status: 'drafting', student_reviewers: [], review_history: [{ reviewer: 'user_kk' }] });
+  });
   it('uses saved section labels to authorize editorial decisions on an existing draft', async () => {
     const actor = {
       userId: 'user_sira', roles: ['section_editor', 'author'],
