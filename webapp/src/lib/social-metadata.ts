@@ -70,3 +70,32 @@ export function articleSocialMetadata(data: { title: string; abstract?: string; 
     || `Read ${data.title} in the Open Medical Library of Thailand.`;
   return socialMetadata({ title: data.title, description, path, article: true, publication, imagePath: articleSocialImagePath(path, data) });
 }
+
+/** Accept only the fields already displayed on the public profile. */
+export function profileSocialMetadata({ userId, name, bio, imageUrl, total }: {
+  userId: string;
+  name: string;
+  bio: string;
+  imageUrl?: string;
+  total: number;
+}): Metadata {
+  const title = `${name} | ThaiOML`;
+  const summary = bio.trim().replace(/\s+/g, ' ');
+  const contributions = total > 0 ? `Contributed to ${total} published ${total === 1 ? 'article' : 'articles'} on ThaiOML.` : 'Public profile on ThaiOML.';
+  const description = `${contributions}${summary ? ` ${summary}` : ''}`;
+  const url = new URL(`/user/${encodeURIComponent(userId)}`, siteOrigin);
+  let photo: URL | undefined;
+  try {
+    const candidate = new URL(imageUrl ?? '');
+    if (candidate.protocol === 'https:' && !candidate.username && !candidate.password) photo = candidate;
+  } catch { /* No usable public photo; use the branded card. */ }
+  const images = photo ? [{ url: photo, alt: name }] : [image];
+  const shared = { title, description, images };
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { ...shared, url, siteName, type: 'profile' },
+    twitter: { ...shared, card: photo ? 'summary' : 'summary_large_image' },
+  };
+}

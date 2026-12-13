@@ -1,4 +1,6 @@
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
+import { cache } from 'react';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { Building2, Mail, ExternalLink, Pencil } from 'lucide-react';
@@ -11,9 +13,10 @@ import { buttonStyles } from '@/components/ui/Button';
 import CredentialSettings from '@/components/profile/CredentialSettings';
 import ProfileBadges from './ProfileBadges';
 import ProfileContributions from './ProfileContributions';
+import ShareLink from '@/components/ShareLink';
+import { profileSocialMetadata } from '@/lib/social-metadata';
 
-export default async function UserProfilePage({ params }: { params: Promise<{ userId: string }> }) {
-  const { userId } = await params;
+const getProfile = cache(async (userId: string) => {
   if (!editorialUserId.test(userId)) notFound();
 
   const client = await clerkClient();
@@ -23,14 +26,27 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
   });
   const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username || 'Unknown';
   const profile = readPublicProfile(user.privateMetadata);
+  const total = (contributionCounts as Record<string, number>)[user.id] ?? 0;
+  return { user, name, profile, total };
+});
+
+type ProfilePageProps = { params: Promise<{ userId: string }> };
+
+export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
+  const { userId } = await params;
+  const { user, name, profile, total } = await getProfile(userId);
+  return profileSocialMetadata({ userId: user.id, name, bio: profile.bio, total, imageUrl: user.hasImage ? user.imageUrl : undefined });
+}
+
+export default async function UserProfilePage({ params }: ProfilePageProps) {
+  const { userId } = await params;
+  const { user, name, profile, total } = await getProfile(userId);
   const credentials = readProfileCredentials(user.privateMetadata);
   const roles = getUserRoles(user);
   const viewer = await currentUser();
   const isOwner = viewer?.id === user.id;
   const canManageCredentials = viewer && !isOwner && canManageEditorialUsers(getUserRoles(viewer));
   const hasDetails = profile.bio || profile.affiliations.length > 0 || profile.links.length > 0 || profile.contactEmails.length > 0;
-  
-  const total = (contributionCounts as Record<string, number>)[user.id] ?? 0;
   
   return (
     <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
@@ -63,6 +79,9 @@ export default async function UserProfilePage({ params }: { params: Promise<{ us
                 <Pencil size={14} aria-hidden="true" /> Edit profile
               </Link>
             )}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <ShareLink title={`${name} | ThaiOML`} path={`/user/${user.id}`} mode="profile" />
+            </div>
 
             {hasDetails && (
               <div className="mt-5 pt-5 border-t border-border space-y-5 text-sm leading-relaxed">

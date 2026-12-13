@@ -1,7 +1,7 @@
 import { source } from '@/lib/source';
 import { notFound } from 'next/navigation';
 import ArticleCredits from '@/components/ArticleCredits';
-import ArticleShare from '@/components/ArticleShare';
+import ShareLink from '@/components/ShareLink';
 import ArticleTools from '@/components/ArticleTools';
 import ArticleContents from '@/components/ArticleContents';
 import { getArticleCredits } from '@/lib/article-credits';
@@ -32,7 +32,7 @@ export default async function Page(props: {
     return <>
       <h1 {...props} />
       <ArticleCredits metadata={page!.data} publication={publication} compact actions={<ArticleTools title={page!.data.title} path={page!.url} citation={citation} version={publication?.version} />}>
-        <ArticleShare title={page!.data.title} path={page!.url} />
+        <ShareLink title={page!.data.title} path={page!.url} />
       </ArticleCredits>
       <ArticleContents items={toc} mobile />
     </>;
@@ -41,7 +41,7 @@ export default async function Page(props: {
     const Heading = `h${level}` as const;
     return <Heading {...props} className={[props.className, 'article-section-heading'].filter(Boolean).join(' ')}>
       {children}
-      {props.id && <ArticleShare title={page!.data.title} path={`${page!.url}#${encodeURIComponent(props.id)}`} mode="section" />}
+      {props.id && <ShareLink title={page!.data.title} path={`${page!.url}#${encodeURIComponent(props.id)}`} mode="section" />}
     </Heading>;
   }
   function ArticleLink(props: ComponentPropsWithoutRef<'a'>) {

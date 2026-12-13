@@ -1,4 +1,4 @@
-import { articleSocialImagePath, articleSocialMetadata, homeMetadata } from '@/lib/social-metadata';
+import { articleSocialImagePath, articleSocialMetadata, homeMetadata, profileSocialMetadata } from '@/lib/social-metadata';
 
 describe('public social previews', () => {
   it('uses the canonical homepage and a large branded image', () => {
@@ -32,5 +32,19 @@ describe('public social previews', () => {
     expect(articleSocialImagePath('/articles/gram-stain', { ...data, abstract: 'Updated abstract.' })).not.toBe(path);
     expect(articleSocialImagePath('/articles/another-article', data)).not.toBe(path);
     expect(articleSocialImagePath('/studio/private', data)).toBeUndefined();
+  });
+
+  it('uses the public profile identity, bio and contribution count with a square photo card', () => {
+    const metadata = profileSocialMetadata({ userId: 'user_example', name: 'Example Author', bio: '  Medical\nstudent. ', imageUrl: 'https://img.clerk.com/example', total: 1 });
+    expect(metadata.alternates?.canonical?.toString()).toBe('https://thaioml.org/user/user_example');
+    expect(metadata.openGraph).toMatchObject({ type: 'profile', title: 'Example Author | ThaiOML', description: 'Contributed to 1 published article on ThaiOML. Medical student.', images: [{ url: new URL('https://img.clerk.com/example'), alt: 'Example Author' }] });
+    expect(metadata.twitter).toMatchObject({ card: 'summary' });
+  });
+
+  it.each([undefined, 'http://example.org/photo.png', 'https://user:secret@example.org/photo.png', 'javascript:alert(1)'])('uses the branded fallback for unavailable or unsuitable photo %s', imageUrl => {
+    const metadata = profileSocialMetadata({ userId: 'user_example', name: 'Example Reader', bio: '', imageUrl, total: 0 });
+    expect(metadata.description).toBe('Public profile on ThaiOML.');
+    expect(metadata.openGraph).toMatchObject({ type: 'profile', images: [{ url: new URL('https://thaioml.org/social-preview.png') }] });
+    expect(metadata.twitter).toMatchObject({ card: 'summary_large_image' });
   });
 });

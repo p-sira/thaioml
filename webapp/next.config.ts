@@ -9,6 +9,9 @@ const nextConfig: NextConfig = {
   deploymentId: process.env.NEXT_DEPLOYMENT_ID || getDeploymentId(),
   outputFileTracingRoot: path.resolve(__dirname),
   skipTrailingSlashRedirect: true,
+  // Preserve Next 16's HTML-limited crawler defaults and include LINE previews,
+  // which need asynchronous profile metadata in the initial document head.
+  htmlLimitedBots: /[\w-]+-Google|Google-[\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight|\bLine(?:\/|Bot)/i,
   async headers() {
     return [
       {
