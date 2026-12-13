@@ -31,10 +31,11 @@ function editingAccess(editable: boolean) {
   return [EditorState.readOnly.of(!editable), EditorView.editable.of(editable)];
 }
 
-export default function RawMarkdownEditor({ value, editable, onChange }: {
+export default function RawMarkdownEditor({ value, editable, onChange, hidden = false }: {
   value: string;
   editable: boolean;
   onChange: (value: string) => void;
+  hidden?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -75,5 +76,5 @@ export default function RawMarkdownEditor({ value, editable, onChange }: {
     view.current?.dispatch({ effects: access.current.reconfigure(editingAccess(editable)) });
   }, [editable]);
 
-  return <div ref={host} className="flex-1 min-h-0 min-w-0 overflow-hidden [--studio-markdown-heading:var(--color-blue-700)] [--studio-markdown-link:var(--color-violet-700)] [--studio-markdown-code:var(--color-emerald-700)] dark:[--studio-markdown-heading:var(--color-blue-300)] dark:[--studio-markdown-link:var(--color-violet-300)] dark:[--studio-markdown-code:var(--color-emerald-300)]" />;
+  return <div ref={host} hidden={hidden} className="flex-1 min-h-0 min-w-0 overflow-hidden [--studio-markdown-heading:var(--color-blue-700)] [--studio-markdown-link:var(--color-violet-700)] [--studio-markdown-code:var(--color-emerald-700)] dark:[--studio-markdown-heading:var(--color-blue-300)] dark:[--studio-markdown-link:var(--color-violet-300)] dark:[--studio-markdown-code:var(--color-emerald-300)]" />;
 }

@@ -3,6 +3,7 @@ import { Editor as TiptapEditor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
 import matter from 'gray-matter';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { Citation, editorCitationGroups } from '@/components/cms/extensions/Citation';
@@ -39,6 +40,29 @@ describe('Citation editor integration', () => {
     else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
   });
   beforeEach(() => jest.clearAllMocks());
+
+  it('previews unsaved Markdown and restores the source editor without changing its content', async () => {
+    const original = parseArticleDocument(source);
+    const stored = stringifyArticleDocument(original.content, { ...original.data, snomed_links: { Claim: '123 | Clinical claim' } });
+    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    const revised = '# Draft preview\n\n' + original.content + '\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<img src=x onerror=alert(1)>\n';
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: revised } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const article = await screen.findByRole('article', {}, { timeout: 10000 });
+    expect(article.querySelector('h1')).toHaveTextContent('Draft preview');
+    expect(article.querySelector('table')).toBeInTheDocument();
+    expect(article.querySelector('sup a')).toHaveTextContent('1');
+    expect(article.querySelector('a[data-reference-preview]')).toHaveAttribute('data-reference-preview', 'Second source');
+    expect(article.querySelector('a[data-terminology-label]')).toHaveAttribute('data-terminology-label', 'Clinical claim');
+    expect(article.querySelector('img')).toBeNull();
+    expect(saveMarkdownFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to editor' }));
+    expect(screen.getByLabelText('Article Markdown')).toBeVisible();
+    expect(view.state.doc.toString()).toBe(revised);
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+  }, 15000);
 
   it('opens the reference form via /ref and cites the newly added reference via @id', async () => {
     render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);

@@ -17,7 +17,7 @@ import { editorialSectionDivisions } from '@/lib/editorial-taxonomy';
 import { EditorialFolderLabels } from './EditorialFolderPicker';
 import EditorialFolderMenu from './EditorialFolderMenu';
 import { useRouter } from 'next/navigation';
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
@@ -80,7 +80,10 @@ import {
   Save,
   ImagePlus,
   Check,
+  Eye,
 } from 'lucide-react';
+
+const ArticlePreview = lazy(() => import('./ArticlePreview'));
 
 // Match Tailwind's lg breakpoint: below it the panel overlays the workspace.
 const narrowWorkspace = '(width < 64rem)';
@@ -137,6 +140,8 @@ export default function Editor({
   const [bodySnapshot, setBodySnapshot] = useState<{ body: string; editorMarkdown: string } | null>(null);
   const [rawMarkdown, setRawMarkdown] = useState<string | null>(null);
   const rawMode = rawMarkdown !== null;
+  const [previewMode, setPreviewMode] = useState(false);
+  const richMode = !rawMode && !previewMode;
   const [reviewKind, setReviewKind] = useState<ReviewKind>('professional');
   const [reviewer, setReviewer] = useState('');
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
@@ -211,7 +216,7 @@ export default function Editor({
   const isNarrow = useSyncExternalStore(subscribeToWorkspace, isNarrowWorkspace, serverWorkspace);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const isSidebarOpen = !rawMode && (isNarrow ? mobileSidebarOpen : desktopSidebarOpen);
+  const isSidebarOpen = richMode && (isNarrow ? mobileSidebarOpen : desktopSidebarOpen);
   const setIsSidebarOpen = isNarrow ? setMobileSidebarOpen : setDesktopSidebarOpen;
   const isOverlayOpen = isNarrow && isSidebarOpen;
   const sidebarRef = useRef<HTMLElement>(null);
@@ -331,8 +336,8 @@ export default function Editor({
   }
 
   useEffect(() => {
-    editor?.setEditable(canEditBody && !rawMode, false);
-  }, [editor, canEditBody, rawMode]);
+    editor?.setEditable(canEditBody && richMode, false);
+  }, [editor, canEditBody, richMode]);
 
   // Count open comments
   const openCommentsCount = useMemo(
@@ -388,7 +393,7 @@ export default function Editor({
 
   // Trigger creating a comment from current selection
   const handleTriggerAddComment = useCallback(() => {
-    if (!editor || isSaving || rawMode) return;
+    if (!editor || isSaving || !richMode) return;
     const { from, to } = editor.state.selection;
     if (from === to) {
       alert('Please select text in the article first to add a comment.');
@@ -399,12 +404,12 @@ export default function Editor({
     setPendingComment({ highlightedText: selectedText });
     setSidebarTab('comments');
     setIsSidebarOpen(true);
-  }, [editor, isSaving, rawMode, setIsSidebarOpen]);
+  }, [editor, isSaving, richMode, setIsSidebarOpen]);
 
   // Keyboard shortcut Ctrl/Cmd+Alt+M to add comment on selection
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!rawMode && (e.ctrlKey || e.metaKey) && e.altKey && (e.key === 'm' || e.key === 'M')) {
+      if (richMode && (e.ctrlKey || e.metaKey) && e.altKey && (e.key === 'm' || e.key === 'M')) {
         e.preventDefault();
         handleTriggerAddComment();
       }
@@ -412,7 +417,7 @@ export default function Editor({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleTriggerAddComment, rawMode]);
+  }, [handleTriggerAddComment, richMode]);
 
   if (!editor) {
     return null;
@@ -933,7 +938,7 @@ export default function Editor({
         <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
           {/* Formatting tools */}
           <div className="flex items-center flex-wrap gap-1">
-            {!rawMode && <>
+            {richMode && <>
             <fieldset disabled={!canEditBody} className="flex items-center flex-wrap gap-1 disabled:opacity-50">
             {/* History */}
             <div className="flex items-center border-r border-border pr-1 mr-1">
@@ -1179,7 +1184,7 @@ export default function Editor({
             </>}
 
             {/* Medical Auto Link */}
-            <div className="flex items-center space-x-1 ml-1 group relative">
+            {!previewMode && <div className="flex items-center space-x-1 ml-1 group relative">
               <button
                 type="button"
                 onClick={handleAutoLink}
@@ -1200,12 +1205,12 @@ export default function Editor({
               >
                 <Info size={14} />
               </div>
-            </div>
+            </div>}
           </div>
 
           {/* Right Toolbar: Actions & Panels */}
           <div className="flex items-center gap-2 ml-auto">
-            <button
+            {!previewMode && <button
               type="button"
               onClick={toggleMarkdownMode}
               aria-pressed={rawMode}
@@ -1215,9 +1220,20 @@ export default function Editor({
             >
               <Code className="w-4 h-4" />
               <span>Markdown</span>
+            </button>}
+            <button
+              type="button"
+              onClick={() => { setMediaOpen(false); setPreviewMode(open => !open); }}
+              aria-pressed={previewMode}
+              disabled={!previewMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingToCorrect !== null)}
+              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${previewMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
+              title={previewMode ? 'Return to editor' : 'Preview article'}
+            >
+              <Eye className="w-4 h-4" />
+              <span>{previewMode ? 'Back to editor' : 'Preview'}</span>
             </button>
             {/* Sidebar toggle button */}
-            {!rawMode && <button
+            {richMode && <button
               type="button"
               ref={sidebarToggleRef}
               onMouseDown={event => event.preventDefault()}
@@ -1279,7 +1295,7 @@ export default function Editor({
           )}
 
         {/* Floating Bubble Menu on text selection */}
-        {editor && !rawMode && (
+        {editor && richMode && (
           <BubbleMenu
             editor={editor}
             className="flex items-center gap-1 bg-surface border border-border rounded-lg p-1 shadow-xl text-foreground text-xs z-30 animate-in fade-in zoom-in-95 duration-150"
@@ -1394,17 +1410,20 @@ export default function Editor({
         ) : (
           <div
             ref={editorContainerRef}
-            hidden={rawMode}
+            hidden={!richMode}
             className="flex-1 bg-background focus:outline-none [&>div]:min-h-full"
           >
             <EditorContent editor={editor} />
           </div>
         )}
-        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown} editable={canEditBody} onChange={setRawMarkdown} />}
+        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown} hidden={previewMode} editable={canEditBody && !previewMode} onChange={setRawMarkdown} />}
+        {previewMode && <Suspense fallback={<p role="status" className="p-4 text-sm text-foreground-muted">Loading preview…</p>}>
+          <ArticlePreview body={body} metadata={frontmatter} filePath={filePath} />
+        </Suspense>}
         </div>
 
         {/* Link Hover Preview and Quick Actions Popup */}
-        {!rawMode && <LinkHoverPopup
+        {richMode && <LinkHoverPopup
           editor={editor}
           containerRef={editorContainerRef}
           onEditLink={handleEditLinkFromHover}
