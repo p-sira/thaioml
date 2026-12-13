@@ -53,9 +53,25 @@ export default function ArticleAbstractPreviews({ children, className }: {
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === 'Escape') active?.hide();
     };
+    const closedDetails = new Set<HTMLDetailsElement>();
+    const beforePrint = () => {
+      active?.hide();
+      container.current?.querySelectorAll<HTMLDetailsElement>('li.article-disclosure > details:not([open])').forEach(details => {
+        closedDetails.add(details);
+        details.open = true;
+      });
+    };
+    const afterPrint = () => {
+      closedDetails.forEach(details => { details.open = false; });
+      closedDetails.clear();
+    };
     document.addEventListener('keydown', dismiss);
+    window.addEventListener('beforeprint', beforePrint);
+    window.addEventListener('afterprint', afterPrint);
     return () => {
       document.removeEventListener('keydown', dismiss);
+      window.removeEventListener('beforeprint', beforePrint);
+      window.removeEventListener('afterprint', afterPrint);
       previews.destroy();
     };
   }, []);

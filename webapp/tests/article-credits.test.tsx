@@ -3,6 +3,12 @@ import { render, screen, within } from '@testing-library/react';
 import ArticleCredits from '@/components/ArticleCredits';
 
 describe('Public article credits', () => {
+  it('shows compact article actions even without publication metadata or credits', () => {
+    render(<ArticleCredits metadata={{}} compact><button>Share</button></ArticleCredits>);
+    expect(screen.getByRole('button', { name: 'Share' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Article details' })).not.toBeInTheDocument();
+  });
+
   it('shows a compact publication summary with the same full credits available in a popover', () => {
     const metadata = { authors: ['user_Sira'], contributor_names: { user_Sira: 'Sira' } };
     const publication = { version: 2, first_published: '2026-10-15', last_modified: '2026-12-01' };

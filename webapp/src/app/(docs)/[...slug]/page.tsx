@@ -1,6 +1,10 @@
 import { source } from '@/lib/source';
 import { notFound } from 'next/navigation';
 import ArticleCredits from '@/components/ArticleCredits';
+import ArticleShare from '@/components/ArticleShare';
+import ArticleTools from '@/components/ArticleTools';
+import ArticleContents from '@/components/ArticleContents';
+import { getArticleCredits } from '@/lib/article-credits';
 import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
@@ -20,11 +24,24 @@ export default async function Page(props: {
   const MDX = page.data.body;
   const isArticle = params.slug[0] === 'articles';
   const publication = isArticle ? (publications as Record<string, ArticlePublication>)[page.path.replace(/^articles\//, '')] : undefined;
+  const toc = isArticle ? page.data.toc.filter(item => item.depth > 1) : [];
+  const authors = isArticle ? getArticleCredits(page.data).authors.map(id => page.data.contributor_names?.[id]).filter(Boolean) : [];
+  const citation = `${authors.length ? `${authors.join(', ')}. ` : ''}${page.data.title}. ThaiOML [Internet]${publication ? `. Version ${publication.version}. Updated ${publication.last_modified}` : ''}`;
   function ArticleHeading(props: ComponentPropsWithoutRef<'h1'>) {
     return <>
       <h1 {...props} />
-      <ArticleCredits metadata={page!.data} publication={publication} compact />
+      <ArticleCredits metadata={page!.data} publication={publication} compact actions={<ArticleTools title={page!.data.title} path={page!.url} citation={citation} version={publication?.version} />}>
+        <ArticleShare title={page!.data.title} path={page!.url} />
+      </ArticleCredits>
+      <ArticleContents items={toc} mobile />
     </>;
+  }
+  function SectionHeading({ level, children, ...props }: ComponentPropsWithoutRef<'h2'> & { level: 2 | 3 | 4 | 5 | 6 }) {
+    const Heading = `h${level}` as const;
+    return <Heading {...props} className={[props.className, 'article-section-heading'].filter(Boolean).join(' ')}>
+      {children}
+      {props.id && <ArticleShare title={page!.data.title} path={`${page!.url}#${encodeURIComponent(props.id)}`} mode="section" />}
+    </Heading>;
   }
   function ArticleLink(props: ComponentPropsWithoutRef<'a'>) {
     const attributes = articlePreviewAttributes(props.href, page!.url, path => {
@@ -55,7 +72,8 @@ export default async function Page(props: {
   }
 
   return (
-    <div className={`flex-1 w-full mx-auto ${isArticle ? 'max-w-5xl px-4 sm:px-6 lg:px-8 py-8 sm:py-10' : 'max-w-3xl px-6 py-12'}`}>
+    <div className={`flex-1 w-full mx-auto ${isArticle ? `article-page max-w-5xl px-4 sm:px-6 lg:px-8 py-8 sm:py-10 ${toc.length ? 'xl:max-w-7xl xl:grid xl:grid-cols-[minmax(0,1fr)_14rem] xl:gap-8' : ''}` : 'max-w-3xl px-6 py-12'}`}>
+      <div className="min-w-0">
       {params.slug.length === 1 && params.slug[0] === 'contribute' && <ContributorRedirect />}
       <ArticleAbstractPreviews key={page.url} className={`prose prose-slate dark:prose-invert max-w-none
         prose-headings:text-foreground prose-headings:font-semibold
@@ -65,9 +83,11 @@ export default async function Page(props: {
         prose-blockquote:border-foreground/30 prose-blockquote:text-foreground/70
         prose-strong:text-foreground prose-li:text-foreground
         ${isArticle ? 'prose-h1:mb-5 prose-h2:mt-7 prose-h2:mb-3 prose-h3:mt-5 prose-h3:mb-2 prose-li:my-1' : ''}`}>
-        <MDX components={{ a: ArticleLink, img: ArticleImage, ...(isArticle ? { h1: ArticleHeading, li: ArticleListItem, table: ArticleTable } : {}) }} />
+        <MDX components={{ a: ArticleLink, img: ArticleImage, ...(isArticle ? { h1: ArticleHeading, h2: props => <SectionHeading {...props} level={2} />, h3: props => <SectionHeading {...props} level={3} />, h4: props => <SectionHeading {...props} level={4} />, h5: props => <SectionHeading {...props} level={5} />, h6: props => <SectionHeading {...props} level={6} />, li: ArticleListItem, table: ArticleTable } : {}) }} />
       </ArticleAbstractPreviews>
       {isArticle && <ArticleCredits metadata={page.data} publication={publication} />}
+      </div>
+      {isArticle && <ArticleContents items={toc} />}
     </div>
   );
 }
