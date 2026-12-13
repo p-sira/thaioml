@@ -20,7 +20,8 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Keep browser dependencies on a known Ubuntu release.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -65,7 +66,7 @@ jobs:
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-browsers-${{ env.PLAYWRIGHT_VERSION }}
+          key: playwright-browsers-ubuntu-24.04-${{ runner.arch }}-${{ env.PLAYWRIGHT_VERSION }}
 
       - name: Install Playwright Browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
