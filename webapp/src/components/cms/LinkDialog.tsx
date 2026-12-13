@@ -10,6 +10,7 @@ interface LinkDialogProps {
   selectedText?: string;
   onSave: (url: string) => void;
   onRemove?: () => void;
+  onLinkAll?: () => void;
   onClose: () => void;
 }
 
@@ -19,6 +20,7 @@ export default function LinkDialog({
   selectedText = '',
   onSave,
   onRemove,
+  onLinkAll,
   onClose,
 }: LinkDialogProps) {
   const [url, setUrl] = useState(initialUrl);
@@ -136,6 +138,8 @@ export default function LinkDialog({
               snomed:
             </button>
           </div>
+
+          {onLinkAll && <button type="button" onClick={onLinkAll} className="text-xs text-accent hover:underline">Link all occurrences to a medical concept</button>}
 
           {/* Dialog Actions */}
           <div className="flex items-center justify-between pt-3 border-t border-border">

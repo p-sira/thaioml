@@ -136,7 +136,7 @@ export default function Editor({
   const [mediaOpen, setMediaOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isLinking, setIsLinking] = useState(false);
-  const [mappingToCorrect, setMappingToCorrect] = useState<string | null>(null);
+  const [mappingDialog, setMappingDialog] = useState<{ phrase: string; adding: boolean } | null>(null);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [snomedCandidates, setSnomedCandidates] = useState<SnomedCandidate[]>([]);
   const [savedContent, setSavedContent] = useState(initialContent);
@@ -472,7 +472,8 @@ export default function Editor({
     }
   }
 
-  const automaticMappings = Object.entries(terminologyLinks(frontmatter.snomed_links));
+  const openMappingCorrection = (phrase: string) => setMappingDialog({ phrase, adding: false });
+  const openMappingAddition = (phrase = '') => setMappingDialog({ phrase, adding: true });
   const removeMapping = (phrase: string) => {
     if (!canEditBody || isLinking) return;
     setFrontmatter(previous => {
@@ -484,7 +485,12 @@ export default function Editor({
       return next;
     });
   };
-  const explicitMappings = explicitSnomedLinks(body);
+  const automaticLinks = terminologyLinks(frontmatter.snomed_links);
+  const mappingExists = mappingDialog?.adding && Object.hasOwn(automaticLinks, mappingDialog.phrase.trim());
+  const snomedMappings = [
+    ...Object.entries(automaticLinks).map(([label, target]) => ({ label, target, automatic: true })),
+    ...explicitSnomedLinks(body).map(({ id, label }) => ({ label, target: id, automatic: false })),
+  ].sort((a, b) => a.label.localeCompare(b.label));
   const studentAssignments = contributorIds(frontmatter.assigned_student_reviewers);
   const professionalAssignments = contributorIds(frontmatter.assigned_reviewers);
   const independentReviewer = (name: string) => !contributorIds(frontmatter.active_author).includes(name) && !contributorIds(frontmatter.authors).includes(name);
@@ -1270,7 +1276,7 @@ export default function Editor({
               type="button"
               onClick={() => { setMediaOpen(false); setPreviewMode(open => !open); }}
               aria-pressed={previewMode}
-              disabled={!previewMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingToCorrect !== null)}
+              disabled={!previewMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
               className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${previewMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
               title={previewMode ? 'Return to editor' : 'Preview article'}
             >
@@ -1472,7 +1478,7 @@ export default function Editor({
           editor={editor}
           containerRef={editorContainerRef}
           onEditLink={handleEditLinkFromHover}
-          onCorrectMapping={setMappingToCorrect}
+          onCorrectMapping={openMappingCorrection}
           onRemoveMapping={removeMapping}
           mappingsEditable={canEditBody && !isLinking}
           editable={canEditBody}
@@ -1487,6 +1493,10 @@ export default function Editor({
             selectedText={linkDialogState.selectedText}
             onSave={handleSaveLink}
             onRemove={handleRemoveLinkFromDialog}
+            onLinkAll={canEditBody && !isLinking && !linkDialogState.initialUrl && linkDialogState.selectedText?.trim() ? () => {
+              openMappingAddition(linkDialogState.selectedText?.trim());
+              setLinkDialogState(null);
+            } : undefined}
             onClose={() => setLinkDialogState(null)}
           />
         )}
@@ -1506,19 +1516,6 @@ export default function Editor({
             }}
           />
         )}
-        {mappingToCorrect !== null && (
-          <TermSearchDialog
-            onClose={() => setMappingToCorrect(null)}
-            onInsert={(id, term) => {
-              if (canEditBody && !isLinking) setFrontmatter(previous => ({
-                ...previous,
-                snomed_links: { ...terminologyLinks(previous.snomed_links), [mappingToCorrect]: `${id} | ${term}` },
-              }));
-              setMappingToCorrect(null);
-            }}
-          />
-        )}
-
         {/* Status bar */}
         <div className="bg-surface border-t border-border px-3 py-2 text-xs text-foreground-muted flex flex-wrap items-center justify-between gap-x-4 gap-y-1 shrink-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1734,36 +1731,25 @@ export default function Editor({
                   })} />
                 <details className="rounded-md border border-border p-3">
                   <summary className="cursor-pointer font-semibold text-foreground">
-                    SNOMED mappings ({automaticMappings.length + explicitMappings.length})
+                    Medical term links ({snomedMappings.length})
                   </summary>
-                  <p className="mt-2 text-foreground-muted">Automatic terminology links apply to every eligible occurrence of the exact phrase. Correct or remove a mapping if the meaning is ambiguous. Use explicit links for individual occurrences.</p>
-                  {automaticMappings.length > 0 && <h4 className="mt-3 font-medium text-foreground">Automatic mappings</h4>}
+                  <p className="mt-2 text-foreground-muted">Connect medical terms to related articles and SNOMED CT concepts. Link all eligible occurrences of a phrase or edit selected occurrences directly in the article.</p>
+                  {canEditBody && <button type="button" disabled={isLinking} onClick={() => openMappingAddition()} className="mt-2 rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-border/60 disabled:opacity-50">Add link to all occurrences</button>}
                   <dl className="mt-2 space-y-2 break-words">
-                    {automaticMappings.map(([phrase, target]) => (
-                      <div key={phrase}>
+                    {snomedMappings.map(({ label, target, automatic }) => (
+                      <div key={JSON.stringify([automatic, label, target])}>
                         <dt className="flex items-center gap-1 font-medium text-foreground">
-                          <span className="min-w-0 break-words">{phrase}</span>
-                          {canEditBody && <>
-                            <button type="button" disabled={isLinking} aria-label={`Correct mapping ${phrase}`} title="Correct mapping" onClick={() => setMappingToCorrect(phrase)} className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-foreground disabled:opacity-50"><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></button>
-                            <button type="button" disabled={isLinking} aria-label={`Remove mapping ${phrase}`} title="Remove mapping" onClick={() => removeMapping(phrase)} className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-red-500 disabled:opacity-50"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>
+                          <span className="min-w-0 break-words">{label || 'SNOMED CT link'}</span>
+                          {automatic && canEditBody && <>
+                            <button type="button" disabled={isLinking} aria-label={`Correct mapping ${label}`} title="Correct mapping" onClick={() => openMappingCorrection(label)} className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-foreground disabled:opacity-50"><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></button>
+                            <button type="button" disabled={isLinking} aria-label={`Remove mapping ${label}`} title="Remove mapping" onClick={() => removeMapping(label)} className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-red-500 disabled:opacity-50"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>
                           </>}
                         </dt>
                         <dd className="text-foreground-muted">{target}</dd>
+                        <dd className="text-xs text-foreground-muted">{automatic ? 'All occurrences' : 'Selected occurrences'}</dd>
                       </div>
                     ))}
                   </dl>
-                  {explicitMappings.length > 0 && <>
-                    <h4 className="mt-3 font-medium text-foreground">Explicit links</h4>
-                    <p className="mt-1 text-foreground-muted">Edit these links directly in the article.</p>
-                    <dl className="mt-2 space-y-2 break-words">
-                      {explicitMappings.map(({ id, label }) => (
-                        <div key={JSON.stringify([id, label])}>
-                          <dt className="font-medium text-foreground">{label || 'SNOMED CT link'}</dt>
-                          <dd className="text-foreground-muted">{id}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </>}
                 </details>
               </section>
               <section className="space-y-3 py-4 first:pt-0 last:pb-0">
@@ -1930,6 +1916,23 @@ export default function Editor({
         setMessageDialog(null);
         if (messageDialog.published) router.push('/studio');
       }} />}
+      {mappingDialog && <TermSearchDialog
+        mapping={{
+          phrase: mappingDialog.phrase,
+          onChange: mappingDialog.adding ? phrase => setMappingDialog({ phrase, adding: true }) : undefined,
+          error: mappingExists ? 'A link already exists for this phrase. Edit the existing link to change its destination.' : undefined,
+        }}
+        onClose={() => setMappingDialog(null)}
+        onInsert={(id, term) => {
+          const phrase = mappingDialog.adding ? mappingDialog.phrase.trim() : mappingDialog.phrase;
+          if (!canEditBody || isLinking || !phrase || mappingExists) return;
+          setFrontmatter(previous => ({
+            ...previous,
+            snomed_links: { ...terminologyLinks(previous.snomed_links), [phrase]: `${id} | ${term}` },
+          }));
+          setMappingDialog(null);
+        }}
+      />}
     </div>
   );
 }

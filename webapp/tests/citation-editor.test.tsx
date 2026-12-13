@@ -104,8 +104,8 @@ describe('Citation editor integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Insert term' }));
     expect(dom.querySelector('a[href="snomed:38341003"]')).toHaveTextContent('Hypertension');
     expect(dom.textContent).not.toContain('/term');
-    fireEvent.click(screen.getByText('SNOMED mappings (1)'));
-    expect(screen.getByText('Explicit links')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Medical term links (1)'));
+    expect(screen.getByText('Selected occurrences')).toBeInTheDocument();
     expect(screen.getByText('38341003')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
@@ -206,8 +206,8 @@ describe('Citation editor integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'References' }));
     expect(screen.getByRole('button', { name: 'Delete a' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    expect(screen.getByText('SNOMED mappings (1)')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('SNOMED mappings (1)'));
+    expect(screen.getByText('Medical term links (1)')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Medical term links (1)'));
     expect(screen.getByText('123 | Claim')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /auto link/i }));
     await waitFor(() => expect(autoLinkContent).toHaveBeenCalled());
@@ -227,13 +227,13 @@ describe('Citation editor integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove synonym Old' }));
     fireEvent.change(screen.getByLabelText('Synonyms and abbreviations'), { target: { value: 'NEW' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add synonym' }));
-    fireEvent.click(screen.getByText('SNOMED mappings (2)'));
+    fireEvent.click(screen.getByText('Medical term links (2)'));
     fireEvent.click(screen.getByRole('button', { name: 'Remove mapping Repeat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Correct mapping Claim' }));
     fireEvent.change(screen.getByLabelText('Medical term'), { target: { value: 'Correct term' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Insert term' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Insert term' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save link' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
     const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]);
@@ -241,6 +241,47 @@ describe('Citation editor integration', () => {
     expect(saved.data.snomed_links).toEqual({ Claim: '789 | Correct term' });
     expect(saved.content).toBe(original.content);
     expect(saved.data.references).toEqual(original.data.references);
+  });
+
+  it('adds links for all eligible occurrences from metadata and selected text without replacing explicit links', async () => {
+    const body = 'MS, MS, ms, [MS](snomed:456), drug, drug.\n';
+    const stored = stringifyArticleDocument(body, parseArticleDocument(source).data);
+    jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [{ id: '123', term: 'Multiple sclerosis', fsn: 'Multiple sclerosis (disorder)' }] });
+    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
+    const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
+    fireEvent.click(screen.getByText('Medical term links (1)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add link to all occurrences' }));
+    fireEvent.change(screen.getByLabelText('Text to link'), { target: { value: 'MS' } });
+    expect(screen.getByLabelText('Medical term')).toHaveValue('MS');
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save link' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
+    expect(dom.querySelectorAll('[data-snomed-mapping="MS"]')).toHaveLength(2);
+    expect(dom.querySelector('a[href="snomed:456"]')).toHaveTextContent('MS');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add link to all occurrences' }));
+    fireEvent.change(screen.getByLabelText('Text to link'), { target: { value: 'MS' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('A link already exists');
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByText('SNOMED CT 123');
+    expect(screen.getByRole('button', { name: 'Save link' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    const drugStart = dom.editor.state.doc.textContent.indexOf('drug') + 1;
+    act(() => { dom.editor.commands.setTextSelection({ from: drugStart, to: drugStart + 4 }); });
+    fireEvent.click(screen.getByTitle('Insert / Edit Link'));
+    fireEvent.click(screen.getByRole('button', { name: 'Link all occurrences to a medical concept' }));
+    expect(screen.getByLabelText('Text to link')).toHaveValue('drug');
+    jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [{ id: '789', term: 'Drug', fsn: 'Drug (substance)' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save link' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
+    expect(dom.querySelectorAll('[data-snomed-mapping="drug"]')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
+    const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]);
+    expect(saved.data.snomed_links).toEqual({ MS: '123 | Multiple sclerosis', drug: '789 | Drug' });
+    expect(saved.content).toBe(body);
   });
 
   it('blocks saving a missing citation and locks reference controls during pitch', async () => {
