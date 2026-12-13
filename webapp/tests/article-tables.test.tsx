@@ -64,3 +64,28 @@ it('keeps ordinary empty cells and ignores arbitrary raw HTML in preview', () =>
   expect(table.querySelector('tbody br')).toBeNull();
   expect(container.querySelector('[onclick]')).toBeNull();
 });
+
+it('restores theme marks in Studio Preview without trusting raw HTML attributes', () => {
+  const body = [
+    '<mark data-highlight="emerald" class="untrusted">**Important** [term](snomed:999999999999)</mark>',
+    '<mark data-highlight="sky"><span data-text-color="red">Nested</span></mark>',
+    '<mark data-comment-id="comment_test">Review</mark> <mark data-highlight="rose" onclick="alert(1)">Unsafe</mark>',
+    '<mark data-highlight="invalid">Unknown</mark> `<mark>`',
+    '',
+    '| A | B |',
+    '| --- | --- |',
+    '| <mark data-highlight="purple">Cell</mark> | <mark>Default</mark> |',
+  ].join('\n');
+  const { container } = render(<ArticlePreview body={body} metadata={{}} filePath="articles/test.md" />);
+  const important = screen.getByText('Important').closest('mark');
+  expect(important).toHaveClass('theme-highlight', 'theme-highlight-emerald');
+  expect(important).not.toHaveClass('untrusted');
+  expect(important?.querySelector('strong')).toBeInTheDocument();
+  expect(important?.querySelector('a')).toHaveAttribute('href', '/stub/999999999999');
+  expect(screen.getByText('Nested')).toHaveClass('theme-text-red');
+  expect(screen.getByText('Nested').closest('mark')).toHaveClass('theme-highlight-sky');
+  expect(screen.getByText('Cell')).toHaveClass('theme-highlight-purple');
+  expect(screen.getByText('Default')).toHaveClass('theme-highlight-amber');
+  expect(container.querySelectorAll('mark')).toHaveLength(4);
+  expect(container.querySelector('[onclick], [data-comment-id]')).toBeNull();
+});

@@ -10,6 +10,7 @@ import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
 import type { Root } from 'hast';
 import { remarkCitations } from '@/lib/remark-citations';
 import { remarkArticleTables } from '@/lib/remark-article-tables';
+import { remarkArticleMarks } from '@/lib/remark-article-marks';
 import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
 import { articlePreviewAttributes } from '@/lib/article-preview';
@@ -26,7 +27,7 @@ const articles = new Map(publishedArticles.map(({ path, data: { title, abstract 
 
 // Parse Markdown as data. Never evaluate draft MDX, HTML or JavaScript.
 const processor = unified().use(remarkParse).use(remarkGfm)
-  .use(remarkArticleTables)
+  .use(remarkArticleTables).use(remarkArticleMarks)
   .use(remarkCitations).use(remarkThaiOMLLinker, terminology as TerminologyIndex)
   .use(remarkRehype, {
     handlers: {

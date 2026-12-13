@@ -11,6 +11,7 @@ import { defineDocs, defineConfig } from 'fumadocs-mdx/config';
 import { remarkThaiOMLLinker } from './src/lib/remark-thaioml-linker';
 import { remarkCitations } from './src/lib/remark-citations';
 import { remarkArticleTables } from './src/lib/remark-article-tables';
+import { remarkArticleMarks } from './src/lib/remark-article-marks';
 import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { pageSchema } from 'fumadocs-core/source/schema';
 import { z } from 'zod';
@@ -72,7 +73,7 @@ export default defineConfig({
     // Managed media is resolved at request time. Do not probe private images
     // or treat the API path as a file under public/ during static compilation.
     remarkImageOptions: false,
-    remarkPlugins: [remarkArticleTables, remarkCitations, [remarkThaiOMLLinker, terminology, terminologyPath]],
+    remarkPlugins: [remarkArticleTables, remarkArticleMarks, remarkCitations, [remarkThaiOMLLinker, terminology, terminologyPath]],
     remarkRehypeOptions: { handlers: flexiTableHandlers() },
   },
 });
