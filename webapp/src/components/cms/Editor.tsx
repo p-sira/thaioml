@@ -97,6 +97,7 @@ interface EditorProps {
   publication?: ArticlePublication;
   filePath: string;
   isEditor?: boolean;
+  canOverrideStage?: boolean;
   isAuthor?: boolean;
   isReviewer?: boolean;
   isStudentReviewer?: boolean;
@@ -111,6 +112,7 @@ export default function Editor({
   publication,
   filePath,
   isEditor = false,
+  canOverrideStage = false,
   isAuthor = false,
   isReviewer = false,
   isStudentReviewer = false,
@@ -171,6 +173,7 @@ export default function Editor({
   };
 
   const canEditContent = isEditor || (isAuthor && contributorIds(frontmatter.active_author).includes(normalizedUser.id));
+  const overrideStage = isEditor && canOverrideStage && contributorIds(frontmatter.active_author).length > 0;
   const canEditBody = canEditContent && frontmatter.review_status !== 'pitch' && !isSaving;
   const editorialSections = editorialFolderValues(frontmatter.editorial_section);
   const standaloneDivisions = editorialFolderValues(frontmatter.editorial_division).filter(division =>
@@ -429,8 +432,9 @@ export default function Editor({
     : reviewKind === 'student' && studentCandidates.length === 0 ? 'professional' : reviewKind;
   const reviewCandidates = effectiveReviewKind === 'student' ? studentCandidates : professionalCandidates;
   const selectedReviewer = reviewCandidates.includes(reviewer) ? reviewer : reviewCandidates.length === 1 ? reviewCandidates[0] : '';
+  const activeAuthorCredited = contributorIds(frontmatter.authors).includes(contributorIds(frontmatter.active_author)[0]);
   const canRecordReview = isStaged && Boolean(savedSha) && !hasUnsavedChanges && !isSaving && !isLinking && !isSuggesting
-    && Boolean(selectedReviewer) && reviewConfirmed
+    && Boolean(selectedReviewer) && reviewConfirmed && activeAuthorCredited
     && ['in_review', 'approved'].includes(frontmatter.review_status);
 
   const toggleMarkdownMode = () => {
@@ -1720,9 +1724,9 @@ export default function Editor({
                     <option value="pitch" disabled={!isEditor}>Pitch</option>
                     <option value="accepted" disabled={!isEditor}>Accepted</option>
                     <option value="drafting" disabled={!isEditor && !['accepted', 'drafting', 'in_review'].includes(savedDocument.data.review_status)}>Drafting</option>
-                    <option value="in_review" disabled={!contributorIds(frontmatter.authors).includes(contributorIds(frontmatter.active_author)[0]) || (!isEditor && !['drafting', 'in_review'].includes(savedDocument.data.review_status))}>In Review</option>
-                    <option value="approved" disabled={savedDocument.data.review_status !== 'approved' && (!isEditor || !isStaged || !savedSha || savedDocument.data.review_status !== 'in_review' || hasUnsavedChanges && frontmatter.review_status !== 'approved')}>Approved</option>
-                    <option value="published" disabled={!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || hasUnsavedChanges && frontmatter.review_status !== 'published'}>Published</option>
+                    <option value="in_review" disabled={!overrideStage && (!activeAuthorCredited || (!isEditor && !['drafting', 'in_review'].includes(savedDocument.data.review_status)))}>In Review</option>
+                    <option value="approved" disabled={!overrideStage && savedDocument.data.review_status !== 'approved' && (!isEditor || !isStaged || !savedSha || savedDocument.data.review_status !== 'in_review' || hasUnsavedChanges && frontmatter.review_status !== 'approved')}>Approved</option>
+                    <option value="published" disabled={!overrideStage && (!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || hasUnsavedChanges && frontmatter.review_status !== 'published')}>Published</option>
                   </select>
                 </div>
                 <dl className="space-y-2">
@@ -1756,6 +1760,7 @@ export default function Editor({
                     </label>
                     {(!isStaged || !savedSha || hasUnsavedChanges) && <p className="text-xs text-foreground-muted">Save the article before recording a review.</p>}
                     {!['in_review', 'approved'].includes(frontmatter.review_status) && <p className="text-xs text-foreground-muted">The article must be in review or approved.</p>}
+                    {!activeAuthorCredited && <p className="text-xs text-foreground-muted">Credit the active author before recording a review.</p>}
                     <button type="button" disabled={!canRecordReview} onClick={() => handleSave({ kind: effectiveReviewKind, reviewer: selectedReviewer, confirmed: true })} className="w-full rounded-md bg-foreground text-background px-3 py-2 text-sm font-semibold disabled:opacity-50">Record review</button>
                   </div>
                 )}

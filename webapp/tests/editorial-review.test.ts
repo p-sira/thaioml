@@ -91,7 +91,8 @@ describe('Editorial credits and review custody', () => {
     await expect(save(initial, edit(initial, {}, 'New clinical text'), editor, professorRequest)).rejects.toThrow('Save the article');
   });
 
-  it.each([editor, { userId: 'user_admin', roles: ['admin'] }])('allows $userId to approve and publish without review credit', async (actor) => {
+  it('allows an editor to approve and publish without review credit', async () => {
+    const actor = editor;
     const unreviewed = edit(initial, { assigned_reviewers: [], assigned_student_reviewers: [] });
     const approved = await save(unreviewed, edit(unreviewed, { review_status: 'approved' }), actor);
     expect(matter(approved).data).toMatchObject({ review_status: 'approved', review_history: [], student_reviewers: [], reviewers: [] });
@@ -104,6 +105,27 @@ describe('Editorial credits and review custody', () => {
     await expect(save(approved, edit(approved, { review_status: 'published' }), { userId: 'user_sira', roles: ['author'] }, undefined, true)).rejects.toThrow('requires an editor');
     const changed = await save(approved, edit(approved, {}, 'Changed content'), actor);
     expect(matter(changed).data.review_status).toBe('drafting');
+  });
+
+  it.each(['admin', 'editor_in_chief'])('allows %s to move an assigned article between any stages without creating credits', async (role) => {
+    const actor = { userId: 'user_admin', roles: [role] };
+    const stages = ['pitch', 'accepted', 'drafting', 'in_review', 'approved'];
+    const assigned = edit(initial, { authors: [], assigned_reviewers: [], assigned_student_reviewers: [] });
+    for (const from of stages) {
+      const previous = edit(assigned, { review_status: from });
+      for (const to of [...stages, 'published']) {
+        const result = await save(previous, edit(previous, { review_status: to }), actor, undefined, to === 'published');
+        expect(matter(result).data).toMatchObject({ review_status: to, authors: [], reviewers: [], student_reviewers: [], review_history: [] });
+      }
+    }
+    const pitch = edit(assigned, { review_status: 'pitch' });
+    const approved = await save(pitch, edit(pitch, { review_status: 'approved' }, 'New content'), actor);
+    expect(matter(approved).data.review_status).toBe('approved');
+    expect(matter(await save(approved, edit(approved, { review_status: 'accepted' }, 'Changed content'), actor)).data.review_status).toBe('accepted');
+    expect(matter(await save(null, edit(pitch, { review_status: 'published' }), actor, undefined, true)).data.review_status).toBe('published');
+    const unassigned = edit(pitch, { active_author: '' });
+    await expect(save(unassigned, edit(unassigned, { review_status: 'approved' }), actor)).rejects.toThrow();
+    await expect(save(unassigned, edit(unassigned, { review_status: 'published' }), actor, undefined, true)).rejects.toThrow();
   });
 
   it('allows editorial annotation and reassignment without attributing review to assignees', async () => {

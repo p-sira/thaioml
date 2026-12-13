@@ -8,7 +8,7 @@ import { readArticleFrontmatter } from '@/lib/article-frontmatter';
 import { stringifyArticleDocument } from '@/lib/article-document';
 import { notFound } from 'next/navigation';
 import { isArticleAssignedTo } from '@/lib/editorial';
-import { canEditEditorialMetadata, editorialActor } from '@/lib/editorial-access';
+import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor } from '@/lib/editorial-access';
 import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import { RecordStudioVisit } from '../studio-history';
@@ -126,6 +126,7 @@ export default async function EditorRoute({
           publication={(publications as Record<string, ArticlePublication>)[filePath.replace(/^editorial\//, '')]}
           filePath={filePath}
           isEditor={isEditor}
+          canOverrideStage={canOverrideEditorialStage(actor.roles)}
           isAuthor={isAuthor}
           isReviewer={isReviewer}
           isStudentReviewer={isStudentReviewer}

@@ -4,7 +4,7 @@ import { parseArticleDocument, stringifyArticleDocument } from './article-docume
 import MarkdownIt from 'markdown-it';
 import { editorialFolderValues } from './editorial-folders';
 import { editorialDivisions, editorialSectionDivisions } from './editorial-taxonomy';
-import { canAccessEditorialMetadata, canEditEditorialMetadata, isEditorialRole, isUnrestrictedEditor, editorialUserId, name, names, type EditorialActor } from './editorial-access';
+import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, isEditorialRole, isUnrestrictedEditor, editorialUserId, name, names, type EditorialActor } from './editorial-access';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
@@ -121,7 +121,6 @@ export async function prepareEditorialDocument({
   let status = data.review_status || 'pitch';
   if (!statuses.includes(status)) throw new ArticleInputError('Invalid review status.');
   if (!old && !editor && (!author || status !== 'pitch')) throw new ArticleInputError('Only authors may create a pitch.');
-  if (!old && !['pitch', 'drafting'].includes(status)) throw new ArticleInputError('Start with a pitch or draft.');
 
   for (const key of assignmentKeys) {
     const normalize = key === 'active_author' || key === 'assigned_editor' ? name : names;
@@ -132,6 +131,8 @@ export async function prepareEditorialDocument({
     }
     data[key] = next;
   }
+  const overrideStage = canOverrideEditorialStage(actor.roles) && Boolean(data.active_author);
+  if (!old && !overrideStage && !['pitch', 'drafting'].includes(status)) throw new ArticleInputError('Start with a pitch or draft.');
   // Folder placement is editorial organization, not a medical review of the
   // article. Only responsible authors and editors can change it.
   for (const key of folderKeys) {
@@ -234,19 +235,19 @@ export async function prepareEditorialDocument({
     && !authors.includes(record.reviewer) && data.active_author !== record.reviewer);
   const formal = currentReviews.filter(record => record.kind === 'professional');
   if (publishing) {
-    if (!editor || oldStatus !== 'approved' || changed || status !== 'published') {
+    if (!editor || status !== 'published' || (!overrideStage && (oldStatus !== 'approved' || changed))) {
       throw new ArticleInputError('Publish only a saved approved revision.');
     }
   } else {
     if (status === 'published') throw new ArticleInputError('Use the publication workflow to publish.');
     if (status === 'approved' && oldStatus !== 'approved' && !request) {
-      if (!editor || !old || oldStatus !== 'in_review' || changed) {
+      if (!editor || (!overrideStage && (!old || oldStatus !== 'in_review' || changed))) {
         throw new ArticleInputError('An editor must approve the saved revision in review.');
       }
     }
-    if (changed && oldStatus === 'approved' && !request) status = 'drafting';
+    if (changed && oldStatus === 'approved' && !request && (!overrideStage || status === oldStatus)) status = 'drafting';
   }
-  if (['in_review', 'approved', 'published'].includes(status) && (!authors.length || !authors.includes(String(data.active_author)))) {
+  if ((!overrideStage || request) && ['in_review', 'approved', 'published'].includes(status) && (!authors.length || !authors.includes(String(data.active_author)))) {
     throw new ArticleInputError('Credit the responsible active author before submitting for review.');
   }
   data.review_status = status;

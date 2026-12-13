@@ -18,8 +18,11 @@ const isScopedEditorRole = (role: string) => role === 'division_editor' || role 
 
 export const isScopedEditor = (roles: string[]) => roles.some(isScopedEditorRole);
 
+export const canOverrideEditorialStage = (roles: string[]) =>
+  roles.includes('admin') || roles.includes('editor_in_chief');
+
 export const isUnrestrictedEditor = (roles: string[]) =>
-  roles.includes('admin') || roles.includes('editor_in_chief') ||
+  canOverrideEditorialStage(roles) ||
   (roles.includes('editor') && !isScopedEditor(roles));
 
 export const isEditorialRole = (role: string) =>

@@ -367,10 +367,10 @@ describe('Editorial server actions', () => {
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const result = await publishAction(draftPath, articlePath, proposedStatus(approved, 'published'), 'Publish', 'saved-sha');
-      expect(result).toMatchObject({ success: false, error: expect.stringContaining('Could not publish the approved article (HTTP 422).') });
+      expect(result).toMatchObject({ success: false, error: expect.stringContaining('Could not publish the article (HTTP 422).') });
       expect(result).not.toHaveProperty('content');
       expect(JSON.stringify(result)).not.toContain('private upstream details');
-      expect(log).toHaveBeenCalledWith('Studio mutation failed', expect.objectContaining({ stage: 'publish the approved article', status: 422, reference: expect.any(String) }));
+      expect(log).toHaveBeenCalledWith('Studio mutation failed', expect.objectContaining({ stage: 'publish the article', status: 422, reference: expect.any(String) }));
       expect(create).not.toHaveBeenCalled();
       expect(updateRef.mock.calls.every(([params]) => params.repo === 'private-drafts')).toBe(true);
     } finally {
@@ -403,6 +403,16 @@ describe('Editorial server actions', () => {
     expect(matter(published.content).data.last_medical_review).toBeUndefined();
     expect(create).not.toHaveBeenCalled();
     expect(updateRef).toHaveBeenLastCalledWith(expect.objectContaining({ repo: 'private-drafts', ref: 'heads/editorial', force: false }));
+  });
+
+  it.each(['admin', 'editor_in_chief'])('lets %s publish directly from a saved draft with an assigned author', async role => {
+    signIn('sira', [role]);
+    const proposed = proposedStatus(draft, 'published');
+    await expect(moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'stale-sha')).rejects.toThrow('Reload');
+    expect(updateRef).not.toHaveBeenCalled();
+    const published = await moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'saved-sha');
+    expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: [], review_history: [] });
+    expect(updateRef).toHaveBeenCalledTimes(1);
   });
 
   it('loads a published article into a new editorial revision without permitting a review before staging', async () => {

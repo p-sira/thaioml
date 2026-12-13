@@ -10,7 +10,7 @@ import { attachmentImage } from '@/lib/image-bytes';
 import { gitBlobSha, listGitImages, readGitImage } from '@/lib/github-media';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from '@/lib/github-config';
-import { canEditEditorialMetadata, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
+import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
 import {
   assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished,
   prepareEditorialDocument, type ReviewRequest,
@@ -235,14 +235,14 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   if (!editorialRoleFlags(actor.roles)?.isEditor) throw new ArticleInputError('Only editors may publish articles.');
   const octokit = getOctokit();
   const { repository, sha: head } = await getEditorialStore(octokit);
-  const draft = await readFile(octokit, repository, oldPath, head);
-  if (!draft) throw new ArticleInputError('Save the editorial draft before publishing.');
-  assertExpectedRevision(draft.sha, expectedSha);
-  content = trustedMediaDocument(draft.content, content, oldPath);
-  content = await prepareEditorialDocument({ previous: draft.content, proposed: content, actor, publishing: true, reviewerRoles });
-  content = await withContributorNames(draft.content, content);
+  const source = await readEditorialSource(octokit, repository, oldPath, head);
+  if (!source.draftSha && !canOverrideEditorialStage(actor.roles)) throw new ArticleInputError('Save the editorial draft before publishing.');
+  assertExpectedRevision(source.sha, expectedSha);
+  content = trustedMediaDocument(source.content, content, oldPath);
+  content = await prepareEditorialDocument({ previous: source.content, proposed: content, actor, publishing: true, reviewerRoles });
+  content = await withContributorNames(source.content, content);
   const slug = articleSlug(oldPath);
-  const inventory = mediaInventory(parseArticleDocument(draft.content).data.media_inventory);
+  const inventory = mediaInventory(source.content ? parseArticleDocument(source.content).data.media_inventory : undefined);
   const publishedInventory = publicationMedia(parseArticleDocument(content).content, slug, inventory);
   content = withMediaInventory(content, publishedInventory);
   const identity = commitIdentity(user);
@@ -253,7 +253,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   const article = Buffer.from(content);
   const changes: { path: string; bytes: Buffer | null | (() => Promise<Buffer>) }[] = [
     { path: newPath, bytes: article },
-    { path: oldPath, bytes: null },
+    ...(source.draftSha ? [{ path: oldPath, bytes: null }] : []),
   ];
   for (const id of Object.keys(publishedInventory)) {
     changes.push({
@@ -261,7 +261,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
       bytes: async () => {
         const image = await readGitImage(octokit, repository, privateMediaFile(slug, id), head, id)
           ?? (inventory[id] === 'retained' ? await readGitImage(octokit, repository, publicMediaFile(slug, id), head, id) : null);
-        if (!image) throw new ArticleInputError('An approved image is missing from GitHub.');
+        if (!image) throw new ArticleInputError('A publication image is missing from GitHub.');
         return image.bytes;
       },
     });
@@ -274,7 +274,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
       if (inventory[id]) changes.push({ path: privateMediaFile(slug, id), bytes: null });
     }
   }
-  report('publish the approved article');
+  report('publish the article');
   await commitEditorialFiles(octokit, repository, head, changes, message || `Publish ${newPath}`, identity);
   return { success: true, content, sha: gitBlobSha(article) };
 }
