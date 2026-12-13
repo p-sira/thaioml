@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { MessageDialog } from '@/components/ui/Modal';
 import {
   CommentThread,
   CurrentUserInfo,
@@ -47,6 +48,7 @@ export default function CommentCard({
   onDeleteReply,
   onEditReply,
 }: CommentCardProps) {
+  const [deletion, setDeletion] = useState<{ replyId?: string } | null>(null);
   const [isReplying, setIsReplying] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [isEditingMain, setIsEditingMain] = useState(false);
@@ -129,6 +131,13 @@ export default function CommentCard({
           : 'bg-surface border-border hover:border-border hover:shadow-xs'
       }`}
     >
+      {deletion && <MessageDialog title={deletion.replyId ? 'Delete reply?' : 'Delete comment thread?'}
+        message={deletion.replyId ? 'Delete this reply?' : 'Delete this comment thread?'}
+        onClose={() => setDeletion(null)} onConfirm={() => {
+          setDeletion(null);
+          if (deletion.replyId) onDeleteReply(thread.id, deletion.replyId);
+          else onDelete(thread.id);
+        }} />}
       {/* Thread Header */}
       <div className="flex items-start justify-between gap-2 mb-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -188,11 +197,7 @@ export default function CommentCard({
                 </button>
               )}
               <button
-                onClick={() => {
-                  if (confirm('Delete this comment thread?')) {
-                    onDelete(thread.id);
-                  }
-                }}
+                onClick={() => setDeletion({})}
                 className="p-1 rounded text-foreground-muted hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
                 title="Delete comment thread"
               >
@@ -308,11 +313,7 @@ export default function CommentCard({
                         </button>
                       )}
                       <button
-                        onClick={() => {
-                          if (confirm('Delete this reply?')) {
-                            onDeleteReply(thread.id, reply.id);
-                          }
-                        }}
+                        onClick={() => setDeletion({ replyId: reply.id })}
                         className="p-0.5 text-foreground-muted hover:text-rose-600 transition"
                         title="Delete reply"
                       >

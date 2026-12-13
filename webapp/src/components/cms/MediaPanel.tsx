@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { MessageDialog } from '@/components/ui/Modal';
 import type { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import { acceptedImageTypes, maxImageBytes, mediaPath, parseMediaPath, type MediaInventory } from '@/lib/article-media';
@@ -27,6 +28,7 @@ export default function MediaPanel({ editor, slug, inventory, busy, canManage, c
   const [caption, setCaption] = useState('');
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [error, setError] = useState('');
+  const [removeId, setRemoveId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const images = imageSnapshot(editor.state.doc);
   const inputClass = 'w-full rounded border border-border bg-background p-2 text-sm';
@@ -107,14 +109,18 @@ export default function MediaPanel({ editor, slug, inventory, busy, canManage, c
             <a href={src} target="_blank" rel="noreferrer" className="underline">Image {id.slice(0,8)}</a>
             <span>{state === 'retained' ? 'Published copy' : used ? 'In article' : 'Unused upload'}</span>
             <button type="button" disabled={busy || !canInsert} className="underline" onClick={() => {setSelectedId(id);setMode('file');}}>Insert</button>
-            <button type="button" disabled={busy || !canManage || used} className="underline disabled:opacity-50" onClick={async () => {
-              if (!window.confirm('Remove this unused image from the draft? Git history and published copies are retained.')) return;
-              setError('');
-              try { await onRemove(id); } catch (err) { setError(err instanceof Error ? err.message : 'Deletion failed.'); }
-            }}>{state === 'retained' ? 'Remove from draft' : 'Delete from draft storage'}</button>
+            <button type="button" disabled={busy || !canManage || used} className="underline disabled:opacity-50" onClick={() => setRemoveId(id)}>{state === 'retained' ? 'Remove from draft' : 'Delete from draft storage'}</button>
           </div>;
         })}
       </div>
+      {removeId && <MessageDialog title="Remove image?" message="Remove this unused image from the draft? Git history and published copies are retained."
+        confirmLabel="Remove" onClose={() => setRemoveId(null)} onConfirm={() => {
+          const id = removeId;
+          setRemoveId(null);
+          if (busy || !canManage || !Object.hasOwn(inventory, id) || images.some(image => image.src === mediaPath(slug, id))) return;
+          setError('');
+          void onRemove(id).catch(err => setError(err instanceof Error ? err.message : 'Deletion failed.'));
+        }} />}
       {error && <p role="alert" className="text-red-600">{error}</p>}
     </section>
   );

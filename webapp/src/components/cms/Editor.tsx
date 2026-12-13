@@ -29,6 +29,7 @@ import { CommentMark } from './extensions/CommentMark';
 import UserAutocomplete from './UserAutocomplete';
 import CommentsSidebar from './comments/CommentsSidebar';
 import LinkDialog from './LinkDialog';
+import { MessageDialog } from '@/components/ui/Modal';
 import LinkHoverPopup from './LinkHoverPopup';
 import { HighlightMark, HighlightColor } from './extensions/HighlightMark';
 import { TextColorMark, TextColor } from './extensions/TextColorMark';
@@ -241,7 +242,9 @@ export default function Editor({
     if (referenceFocusRequest) referenceIdInput.current?.focus();
   }, [referenceFocusRequest]);
 
-  // Link modal state (replaces browser window.prompt)
+  const [messageDialog, setMessageDialog] = useState<{ title: string; message: string; published?: boolean } | null>(null);
+
+  // Link modal state
   const [linkDialogState, setLinkDialogState] = useState<{
     isOpen: boolean;
     initialUrl: string;
@@ -407,7 +410,7 @@ export default function Editor({
     if (!editor || isSaving || !richMode) return;
     const { from, to } = editor.state.selection;
     if (from === to) {
-      alert('Please select text in the article first to add a comment.');
+      setMessageDialog({ title: 'Select text', message: 'Please select text in the article first to add a comment.' });
       return;
     }
 
@@ -764,10 +767,7 @@ export default function Editor({
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
         setFrontmatter(parseArticleDocument(result.content).data);
-        alert(
-          'Article published to the content repository. The public library will update after the next successful deployment.'
-        );
-        router.push('/studio');
+        setMessageDialog({ title: 'Article published', message: 'Article published to the content repository. The public library will update after the next successful deployment.', published: true });
       } else {
         const canonical = parseArticleDocument(result.content);
         browserDrafts.saved();
@@ -841,9 +841,9 @@ export default function Editor({
         ...previous,
         snomed_links: { ...links, ...terminologyLinks(previous.snomed_links) },
       }));
-      alert(`Identified ${Object.keys(links).length} medical terms. Save the article to publish their links.`);
+      setMessageDialog({ title: 'Auto Link complete', message: `Identified ${Object.keys(links).length} medical terms. Save the article to publish their links.` });
     } catch {
-      alert('Error running Auto Link. Ensure RAG backend is running.');
+      setMessageDialog({ title: 'Auto Link failed', message: 'Error running Auto Link. Ensure RAG backend is running.' });
     } finally {
       setIsLinking(false);
     }
@@ -881,7 +881,7 @@ export default function Editor({
 
   const handleAutoSuggestSnomed = async () => {
     if (!frontmatter.title) {
-      alert('Please enter a title first to auto-suggest a SNOMED Concept ID.');
+      setMessageDialog({ title: 'Article title required', message: 'Please enter a title first to auto-suggest a SNOMED Concept ID.' });
       return;
     }
     setIsSuggesting(true);
@@ -893,12 +893,10 @@ export default function Editor({
       } else if (data.candidates.length > 1) {
         setSnomedCandidates(data.candidates);
       } else {
-        alert(
-          'No specific SNOMED concept could be confidently matched for this title.'
-        );
+        setMessageDialog({ title: 'No matching concept', message: 'No specific SNOMED concept could be confidently matched for this title.' });
       }
     } catch {
-      alert('Failed to auto-suggest SNOMED ID. Make sure the RAG backend is running.');
+      setMessageDialog({ title: 'SNOMED suggestion failed', message: 'Failed to auto-suggest SNOMED ID. Make sure the RAG backend is running.' });
     } finally {
       setIsSuggesting(false);
     }
@@ -1928,6 +1926,10 @@ export default function Editor({
             </fieldset>
           )}
       </aside>
+      {messageDialog && <MessageDialog title={messageDialog.title} message={messageDialog.message} onClose={() => {
+        setMessageDialog(null);
+        if (messageDialog.published) router.push('/studio');
+      }} />}
     </div>
   );
 }

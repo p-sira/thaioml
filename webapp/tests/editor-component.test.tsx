@@ -207,8 +207,11 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByText('updated')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    fireEvent.click(screen.getByText('SNOMED mappings (2)'));
+    fireEvent.click(screen.getByText('Medical term links (2)'));
     expect(screen.getByText('387005008')).toBeInTheDocument();
+    const mappings = screen.getByText('Medical term links (2)').parentElement!;
+    expect(Array.from(mappings.querySelectorAll('dt'), term => term.textContent)).toEqual(['drug', 'hypertension']);
+    expect(mappings.querySelectorAll('dl')).toHaveLength(1);
     fireEvent.click(toggle);
     expect(EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!.state.doc.toString()).toBe(edited);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));

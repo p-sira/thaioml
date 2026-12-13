@@ -179,23 +179,21 @@ describe('Citation editor integration', () => {
   });
 
   it('saves auto-link mappings while preserving existing terminology and citation content', async () => {
-    const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
     jest.mocked(autoLinkContent).mockResolvedValue({ body: 'Unexpected replacement', links: { Claim: '123 | Claim', Existing: '456 | Changed' } });
     const document = parseArticleDocument(source);
     render(<Editor isEditor initialContent={stringifyArticleDocument(document.content, { ...document.data, snomed_links: { Existing: '789 | Existing' } })} filePath="editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: /auto link/i }));
-    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('Identified 2 medical terms')));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Identified 2 medical terms');
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
     const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]);
     expect(saved.data.snomed_links).toEqual({ Claim: '123 | Claim', Existing: '789 | Existing' });
     expect(saved.content).toContain('Claim [@b; @a]');
     expect(saved.content).not.toContain('Unexpected replacement');
-    alert.mockRestore();
   });
 
   it('loads stored containers into the panels, never into TipTap or Auto Link input', async () => {
-    const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
     const legacy = parseArticleDocument(source);
     const stored = stringifyArticleDocument(legacy.content, { ...legacy.data, snomed_links: { Claim: '123 | Claim' } });
     jest.mocked(autoLinkContent).mockResolvedValue({ body: '', links: {} });
@@ -217,7 +215,8 @@ describe('Citation editor integration', () => {
     expect(input).toContain('Claim');
     expect(input).not.toContain('thaioml-references');
     expect(input).not.toContain('123 | Claim');
-    alert.mockRestore();
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Identified 0 medical terms');
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
   });
 
   it('edits aliases and corrects or removes terminology mappings without changing the teaching body', async () => {

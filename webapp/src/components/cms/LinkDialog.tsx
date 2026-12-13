@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { Link as LinkIcon, Unlink, X, Sparkles, Globe } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { Modal } from '@/components/ui/Modal';
+import { Link as LinkIcon, Unlink, Sparkles, Globe } from 'lucide-react';
 
 interface LinkDialogProps {
   isOpen: boolean;
@@ -22,30 +23,6 @@ export default function LinkDialog({
 }: LinkDialogProps) {
   const [url, setUrl] = useState(initialUrl);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (isOpen) {
-      const timer = setTimeout(() => {
-        if (inputRef.current) {
-          inputRef.current.focus();
-          inputRef.current.select();
-        }
-      }, 50);
-      return () => clearTimeout(timer);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -78,38 +55,10 @@ export default function LinkDialog({
   const isEditing = Boolean(initialUrl);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="link-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-2xs animate-in fade-in-0 duration-150"
-      onClick={e => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="bg-surface border border-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150 text-foreground">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-surface">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-accent/15 text-accent">
-              <LinkIcon className="w-4 h-4" />
-            </div>
-            <h3
-              id="link-dialog-title"
-              className="text-sm font-semibold text-foreground-strong"
-            >
-              {isEditing ? 'Edit Link' : 'Insert Link'}
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-md text-foreground-muted hover:text-foreground hover:bg-border/60 transition"
-            aria-label="Close dialog"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Modal onClose={onClose} title={<>
+      <span className="rounded-lg bg-accent/15 p-1.5 text-accent"><LinkIcon className="w-4 h-4" /></span>
+      {isEditing ? 'Edit Link' : 'Insert Link'}
+    </>}>
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
@@ -146,6 +95,8 @@ export default function LinkDialog({
             <div className="relative">
               <input
                 ref={inputRef}
+                data-dialog-focus
+                onFocus={event => event.target.select()}
                 id="link-url-input"
                 type="text"
                 value={url}
@@ -218,7 +169,6 @@ export default function LinkDialog({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

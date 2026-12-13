@@ -92,6 +92,33 @@ describe('Editorial Comments & Threading System', () => {
       expect(screen.getByText('Dr. Sarah Connor')).toBeInTheDocument();
     });
 
+    it('requires confirmation before deleting a thread or reply', () => {
+      const onDelete = jest.fn();
+      const onDeleteReply = jest.fn();
+      const onSelect = jest.fn();
+      render(<CommentCard thread={mockThread} currentUser={mockUser} isActive={false} isEditor
+        onSelect={onSelect} onResolve={jest.fn()} onReopen={jest.fn()} onDelete={onDelete}
+        onEdit={jest.fn()} onReply={jest.fn()} onDeleteReply={onDeleteReply} onEditReply={jest.fn()} />);
+
+      fireEvent.click(screen.getByTitle('Delete comment thread'));
+      expect(screen.getByRole('alertdialog', { name: 'Delete comment thread?' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      expect(onDelete).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onDelete).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTitle('Delete reply'));
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(onDeleteReply).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTitle('Delete reply'));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(onDeleteReply).toHaveBeenCalledWith('comm_123', 'rep_1');
+      fireEvent.click(screen.getByTitle('Delete comment thread'));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(onDelete).toHaveBeenCalledWith('comm_123');
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
     it('allows posting a reply to the thread', () => {
       const onReply = jest.fn();
 
