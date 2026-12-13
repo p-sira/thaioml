@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { indexVersion } from '@/lib/editorial-index';
 import { findEditorialConcept } from '@/lib/editorial-concept';
 import { githubQuery } from '@/lib/github-query';
 
@@ -10,14 +11,14 @@ jest.mock('@/lib/github-config', () => ({
 const query = jest.mocked(githubQuery);
 const tree = 'a'.repeat(40);
 const shard = 'b'.repeat(40);
-const path = 'webapp/content/docs/editorial/unrelated-slug.md';
+const path = 'editorial/unrelated-slug.md';
 const blob = (data: unknown) => ({ text: JSON.stringify(data), isTruncated: false });
 const actor = { userId: 'user_alice', roles: ['author'] };
 
 function setup(concepts: string[][] | undefined, activeAuthor = 'user_alice', treeOid = tree) {
   query.mockReset();
   query.mockResolvedValueOnce({ visibility: 'PRIVATE', ref: { name: 'editorial' }, object: { oid: treeOid },
-    manifest: blob({ version: 2, tree, count: 1, shards: [shard], concepts }) });
+    manifest: blob({ version: indexVersion, tree, count: 1, shards: [shard], concepts }) });
   query.mockResolvedValueOnce({ p0: blob([{ path, data: { snomed_id: '123', active_author: activeAuthor } }]) });
 }
 

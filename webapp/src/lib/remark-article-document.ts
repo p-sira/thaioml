@@ -1,4 +1,4 @@
-import matter from 'gray-matter';
+import { readArticleFrontmatter } from './article-frontmatter';
 import type { Root } from 'mdast';
 import type { VFile } from 'vfile';
 import { assertContainerFrontmatter, isArticleContainer, readArticleContainer } from './article-document';
@@ -6,7 +6,7 @@ import { assertContainerFrontmatter, isArticleContainer, readArticleContainer } 
 /** Extract reserved blocks once, before generating citations or links. */
 export function remarkArticleData(tree: Root, file: VFile): Record<string, unknown> {
   if (file.data.thaiomlArticleData) return file.data.thaiomlArticleData as Record<string, unknown>;
-  const data = { ...((file.data.frontmatter ?? matter(String(file.value), {}).data) as Record<string, unknown>) };
+  const data = { ...((file.data.frontmatter ?? readArticleFrontmatter(String(file.value)).data) as Record<string, unknown>) };
   assertContainerFrontmatter(data);
   let seenContainer = false;
   tree.children = tree.children.filter(node => {

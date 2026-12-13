@@ -55,6 +55,8 @@ def load_documents(base_path: str):
                 content = f.read()
 
             metadata, md_content = parse_frontmatter(content)
+            if os.path.basename(os.path.dirname(file_path)) == "articles" and metadata.get("review_status") != "published":
+                continue
 
             # The source id must be unique per document for RecordManager
             # We use the relative path as source
@@ -105,7 +107,7 @@ def main():
 
     print("Loading and splitting documents...")
     docs_base_path = os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "../../../../docs/docs")
+        os.path.join(os.path.dirname(__file__), "../../../../webapp/content/docs")
     )
     docs = load_documents(docs_base_path)
     print(f"Loaded {len(docs)} chunks from markdown files.")

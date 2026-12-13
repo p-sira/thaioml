@@ -21,9 +21,10 @@ const studioCatalog = JSON.stringify(buildPublishedArticleCatalog(articleDirecto
 if (!fs.existsSync(studioCatalogPath) || fs.readFileSync(studioCatalogPath, 'utf8') !== studioCatalog) {
   fs.writeFileSync(studioCatalogPath, studioCatalog);
 }
-const articleHistory = publicArticleHistory(articleDirectory);
+const contentRepository = process.env.THAIOML_CONTENT_REPOSITORY_DIR;
+const articleHistory = publicArticleHistory(articleDirectory, contentRepository);
 const publicationIndexPath = path.resolve('.source/article-publications.json');
-const publications = JSON.stringify(buildArticlePublicationIndex(articleDirectory, articleHistory));
+const publications = JSON.stringify(buildArticlePublicationIndex(articleDirectory, articleHistory, contentRepository));
 if (!fs.existsSync(publicationIndexPath) || fs.readFileSync(publicationIndexPath, 'utf8') !== publications) {
   fs.writeFileSync(publicationIndexPath, publications);
 }

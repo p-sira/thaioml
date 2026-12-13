@@ -1,10 +1,11 @@
 import Editor from '@/components/cms/Editor';
-import { getMarkdownFile } from '@/app/actions/github';
+import { getMarkdownFile } from '@/lib/studio-github';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { clerkClient } from '@clerk/nextjs/server';
 import { requireEditorialUser } from '@/lib/auth';
-import matter from 'gray-matter';
+import { readArticleFrontmatter } from '@/lib/article-frontmatter';
+import { stringifyArticleDocument } from '@/lib/article-document';
 import { notFound } from 'next/navigation';
 import { isArticleAssignedTo } from '@/lib/editorial';
 import { canEditEditorialMetadata, editorialActor } from '@/lib/editorial-access';
@@ -13,7 +14,7 @@ import type { ArticlePublication } from '@/lib/article-publication';
 import { RecordStudioVisit } from '../studio-history';
 
 async function activeAuthorCanEdit(content: string, currentUserId: string) {
-  const { data } = matter(content);
+  const { data } = readArticleFrontmatter(content);
   const activeAuthor = data.active_author;
 
   if (
@@ -48,7 +49,8 @@ export default async function EditorRoute({
   const resolvedSearchParams = await searchParams;
   
   const filePath = resolvedParams.slug.join('/');
-  
+  if (!/^editorial\/[A-Za-z0-9][A-Za-z0-9_-]*\.md$/.test(filePath)) notFound();
+
   const source = await getMarkdownFile(filePath);
   if (source.forbidden) notFound();
   const { sha, isStaged } = source;
@@ -64,7 +66,7 @@ export default async function EditorRoute({
       || 'New Article';
     const snomedId = (Array.isArray(requestedSnomedId) ? requestedSnomedId[0] : requestedSnomedId) || '';
 
-    content = matter.stringify(`# ${title}\n\nBegin writing your article here...\n`, {
+    content = stringifyArticleDocument(`# ${title}\n\nBegin writing your article here...\n`, {
       title,
       snomed_id: snomedId,
       abstract: '',
@@ -83,7 +85,7 @@ export default async function EditorRoute({
   }
 
   const actor = editorialActor(user.id, user.publicMetadata);
-  const data = matter(content).data;
+  const data = readArticleFrontmatter(content).data;
   const isEditor = sha ? canEditEditorialMetadata(data, actor) : hasEditorRole;
   if (!isEditor && (sha && !isStaged || !isArticleAssignedTo({ path: filePath, data }, actor.userId, { isAuthor, isEditor, isReviewer, isStudentReviewer }))) notFound();
 
@@ -121,7 +123,7 @@ export default async function EditorRoute({
           initialContent={content}
           initialSha={sha}
           initialIsStaged={isStaged}
-          publication={(publications as Record<string, ArticlePublication>)[filePath.replace(/^webapp\/content\/docs\/editorial\//, '')]}
+          publication={(publications as Record<string, ArticlePublication>)[filePath.replace(/^editorial\//, '')]}
           filePath={filePath}
           isEditor={isEditor}
           isAuthor={isAuthor}

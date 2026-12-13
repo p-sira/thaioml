@@ -1,4 +1,4 @@
-import { readArticleMedia } from '@/app/actions/github';
+import { readArticleMedia } from '@/lib/studio-github';
 import { mediaIdPattern, mediaSlugPattern, mediaPath, publicMediaPath } from '@/lib/article-media';
 import publishedMedia from '../../../../../../.source/media.json';
 

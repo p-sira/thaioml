@@ -16,7 +16,7 @@ it('stores containers outside YAML and preserves the substantive content fingerp
   expect(parsed).toEqual({ data, content: body });
   expect(articleRevisionFingerprint(parsed.content, parsed.data)).toBe(articleRevisionFingerprint(previous.content, previous.data));
   expect(stringifyArticleDocument(parsed.content, parsed.data)).toBe(next);
-  expect(draftSummary('webapp/content/docs/editorial/topic.md', next).article.data).toEqual({ title: 'Topic', review_status: 'drafting' });
+  expect(draftSummary('editorial/topic.md', next).article.data).toEqual({ title: 'Topic', review_status: 'drafting' });
 });
 
 it('rejects duplicate, unclosed, invalid or nonterminal containers', () => {
@@ -31,4 +31,16 @@ it('rejects duplicate, unclosed, invalid or nonterminal containers', () => {
 it('does not extract reserved-looking examples inside ordinary code fences', () => {
   const example = '````markdown\n```thaioml-references\n[]\n```\n````\n';
   expect(parseArticleDocument(example).content).toBe(example);
+});
+
+it.each(['---js', '---javascript', '\uFEFF---javascript', '---json'])('rejects language-selected frontmatter: %s', delimiter => {
+  const raw = delimiter + '\n({ title: "Untrusted" })\n---\nBody';
+  expect(() => parseArticleDocument(raw)).toThrow('plain YAML');
+  expect(() => parseHistoricalArticleDocument(raw)).toThrow('plain YAML');
+  expect(() => draftSummary('editorial/topic.md', raw)).toThrow('plain YAML');
+});
+
+it('serializes teaching text without parsing it as frontmatter', () => {
+  const text = '---javascript\nExample\n---\n';
+  expect(parseArticleDocument(stringifyArticleDocument(text, { title: 'Example' })).content).toBe(text);
 });

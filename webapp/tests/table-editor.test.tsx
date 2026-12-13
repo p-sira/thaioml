@@ -120,7 +120,7 @@ describe('Studio Markdown tables', () => {
     const initial = stringifyArticleDocument(source, {
       title: 'Tables', review_status: 'drafting', references: [{ id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
     });
-    render(<Editor initialContent={initial} filePath="webapp/content/docs/editorial/table.md" isEditor />);
+    render(<Editor initialContent={initial} filePath="editorial/table.md" isEditor />);
     await waitFor(() => expect(document.querySelector('.ProseMirror table')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Insert table' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
@@ -130,7 +130,7 @@ describe('Studio Markdown tables', () => {
 
   it('inserts a table through Studio, adds a row and saves GFM instead of raw HTML', async () => {
     const initial = matter.stringify('Existing prose.\n', { title: 'Tables', review_status: 'drafting' });
-    render(<Editor initialContent={initial} filePath="webapp/content/docs/editorial/table.md" isEditor />);
+    render(<Editor initialContent={initial} filePath="editorial/table.md" isEditor />);
     fireEvent.click(await screen.findByRole('button', { name: 'Insert table' }));
     await waitFor(() => expect(document.querySelectorAll('.ProseMirror th')).toHaveLength(3));
     fireEvent.click(await screen.findByRole('button', { name: 'Add row below' }));
@@ -145,7 +145,7 @@ describe('Studio Markdown tables', () => {
 
   it('locks table insertion for a reviewer', async () => {
     render(<Editor initialContent={matter.stringify(source, { title: 'Tables', review_status: 'in_review' })}
-      filePath="webapp/content/docs/editorial/table.md" isReviewer />);
+      filePath="editorial/table.md" isReviewer />);
     expect(await screen.findByRole('button', { name: 'Insert table' })).toBeDisabled();
   });
 

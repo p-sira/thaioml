@@ -16,7 +16,7 @@ test('catalog includes only revisable published articles and omits editorial ass
     fs.writeFileSync(path.join(directory, 'draft.md'), '---\ntitle: Draft\nreview_status: drafting\n---\n');
     fs.writeFileSync(path.join(directory, 'index.mdx'), '---\ntitle: Index\nreview_status: published\n---\n');
     expect(buildPublishedArticleCatalog(directory)).toEqual([{
-      path: 'webapp/content/docs/articles/asthma.md',
+      path: 'articles/asthma.md',
       data: { title: 'Asthma', review_status: 'published', snomed_id: '195967001', authors: ['user_contributor'], editorial_division: ['Medicine'] },
     }]);
   } finally {

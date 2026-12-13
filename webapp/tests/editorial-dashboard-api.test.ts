@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { indexVersion } from '@/lib/editorial-index';
 import { loadEditorialBatch } from '@/lib/editorial-dashboard';
 import { githubQuery } from '@/lib/github-query';
 import { editorialActor } from '@/lib/editorial-access';
@@ -14,12 +15,12 @@ const query = jest.mocked(githubQuery);
 const tree = 'a'.repeat(40);
 const shard = 'b'.repeat(40);
 const dashboard = 'c'.repeat(40);
-const article = { path: 'webapp/content/docs/editorial/sample.md', data: { active_author: 'user_someoneelse' } };
+const article = { path: 'editorial/sample.md', data: { active_author: 'user_someoneelse' } };
 const indexed = {
   visibility: 'PRIVATE',
   ref: { name: 'editorial' },
   object: { oid: tree },
-  manifest: { text: JSON.stringify({ version: 2, tree, count: 1, shards: [shard], dashboard }), isTruncated: false },
+  manifest: { text: JSON.stringify({ version: indexVersion, tree, count: 1, shards: [shard], dashboard }), isTruncated: false },
   shard: { oid: shard, text: JSON.stringify([article]), isTruncated: false },
   dashboard: { oid: dashboard },
 };
@@ -46,10 +47,10 @@ it.each([
   { role: 'section_editor', metadata: { editorialSections: ['Bacteria'] }, data: { editorial_section: '  bacteria  ' }, other: { parents: ['409822003'], editorial_division: ['Bacteria'] } },
 ])('filters the private index to explicit labels for $role, even with a legacy role', async ({ role, metadata, data, other }) => {
   const match = { ...article, data };
-  const unrelated = { path: 'webapp/content/docs/editorial/other.md', data: other };
+  const unrelated = { path: 'editorial/other.md', data: other };
   query.mockResolvedValueOnce({
     ...indexed,
-    manifest: { text: JSON.stringify({ version: 2, tree, count: 2, shards: [shard], dashboard, assignedDashboards: {} }) },
+    manifest: { text: JSON.stringify({ version: indexVersion, tree, count: 2, shards: [shard], dashboard, assignedDashboards: {} }) },
     shard: { oid: shard, text: JSON.stringify([match, unrelated]) },
   });
   const read = jest.spyOn(globalThis, 'fetch');
@@ -66,7 +67,7 @@ it('filters the shard for an author even if GitHub returns a dashboard pointer',
     .toEqual({ articles: [], collections: [], hubs: [], nextCursor: null });
   expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({
     includeDashboard: true,
-    dashboard: 'refs/heads/editorial:webapp/content/index/assigned/user_viewer/1.json',
+    dashboard: 'refs/heads/editorial:index/assigned/user_viewer/1.json',
   }));
   expect(read).not.toHaveBeenCalled();
 });
@@ -86,7 +87,7 @@ it('streams the verified snapshot for the current viewer and role combination', 
   expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author', 'reviewer'] }, null))
     .toEqual({ dashboard: snapshot.body });
   expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({
-    dashboard: 'refs/heads/editorial:webapp/content/index/assigned/user_viewer/5.json',
+    dashboard: 'refs/heads/editorial:index/assigned/user_viewer/5.json',
   }));
   expect(read).toHaveBeenCalledTimes(1);
 });

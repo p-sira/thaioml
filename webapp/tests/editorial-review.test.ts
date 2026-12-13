@@ -155,8 +155,8 @@ describe('Editorial credits and review custody', () => {
     expect(() => assertExpectedRevision('sha1', 'sha2')).toThrow('Reload');
     expect(() => assertExpectedRevision(null, undefined)).toThrow('Reload');
     expect(() => assertExpectedRevision(null, null)).not.toThrow();
-    expect(() => assertArticlePath('webapp/content/docs/editorial/bacteria-123.md')).not.toThrow();
-    expect(() => assertArticlePath('webapp/content/docs/editorial/../guidelines/test.md')).toThrow('Invalid');
-    expect(() => assertArticlePath('webapp/content/docs/articles/bacteria.md')).toThrow('Invalid');
+    expect(() => assertArticlePath('editorial/bacteria-123.md')).not.toThrow();
+    expect(() => assertArticlePath('editorial/../guidelines/test.md')).toThrow('Invalid');
+    expect(() => assertArticlePath('articles/bacteria.md')).toThrow('Invalid');
   });
 });

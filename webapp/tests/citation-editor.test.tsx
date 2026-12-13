@@ -48,7 +48,7 @@ describe('Citation editor integration', () => {
   });
 
   it('manages references, protects cited sources, inserts citations and preserves frontmatter on save', async () => {
-    render(<Editor isEditor initialContent={source} filePath="webapp/content/docs/editorial/test.md" />);
+    render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);
     await waitFor(() => expect(document.querySelector('[data-citation-ids]')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'References' }));
     expect(screen.getByRole('button', { name: 'Delete a' })).toBeDisabled();
@@ -72,7 +72,7 @@ describe('Citation editor integration', () => {
     const alert = jest.spyOn(window, 'alert').mockImplementation(() => {});
     jest.mocked(autoLinkContent).mockResolvedValue({ body: 'Unexpected replacement', links: { Claim: '123 | Claim', Existing: '456 | Changed' } });
     const document = parseArticleDocument(source);
-    render(<Editor isEditor initialContent={stringifyArticleDocument(document.content, { ...document.data, snomed_links: { Existing: '789 | Existing' } })} filePath="webapp/content/docs/editorial/test.md" />);
+    render(<Editor isEditor initialContent={stringifyArticleDocument(document.content, { ...document.data, snomed_links: { Existing: '789 | Existing' } })} filePath="editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: /auto link/i }));
     await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('Identified 2 medical terms')));
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
@@ -89,7 +89,7 @@ describe('Citation editor integration', () => {
     const legacy = parseArticleDocument(source);
     const stored = stringifyArticleDocument(legacy.content, { ...legacy.data, snomed_links: { Claim: '123 | Claim' } });
     jest.mocked(autoLinkContent).mockResolvedValue({ body: '', links: {} });
-    render(<Editor isEditor initialContent={stored} filePath="webapp/content/docs/editorial/test.md" />);
+    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
     await waitFor(() => expect(document.querySelector('[data-citation-ids]')).toBeInTheDocument());
     const richText = document.querySelector('.tiptap')!;
     expect(richText.textContent).not.toContain('First source');
@@ -111,19 +111,19 @@ describe('Citation editor integration', () => {
   });
 
   it('blocks saving a missing citation and locks reference controls during pitch', async () => {
-    const view = render(<Editor isEditor initialContent={source.replace('[@b; @a]', '[@missing]')} filePath="webapp/content/docs/editorial/test.md" />);
+    const view = render(<Editor isEditor initialContent={source.replace('[@b; @a]', '[@missing]')} filePath="editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Missing reference: missing'));
     expect(saveMarkdownFile).not.toHaveBeenCalled();
     view.unmount();
-    render(<Editor isEditor initialContent={source.replace('drafting', 'pitch')} filePath="webapp/content/docs/editorial/test.md" />);
+    render(<Editor isEditor initialContent={source.replace('drafting', 'pitch')} filePath="editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: 'References' }));
     expect(screen.getByRole('button', { name: 'Add reference' })).toBeDisabled();
     expect(screen.getByLabelText('Reference ID')).toBeDisabled();
   });
 
   it('edits an existing citation through keyboard activation', async () => {
-    render(<Editor isEditor initialContent={source} filePath="webapp/content/docs/editorial/test.md" />);
+    render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);
     const citation = await screen.findByRole('button', { name: 'Edit citation 1, 2' });
     fireEvent.keyDown(citation, { key: 'Enter' });
     const update = await screen.findByRole('button', { name: 'Update citation' });

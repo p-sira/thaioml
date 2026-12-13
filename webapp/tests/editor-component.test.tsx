@@ -73,7 +73,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     } as unknown as MediaQueryList));
 
     try {
-      render(<Editor initialContent={sampleMarkdown} filePath="webapp/content/docs/editorial/hypertension.md" isEditor currentUser={mockCurrentUser} />);
+      render(<Editor initialContent={sampleMarkdown} filePath="editorial/hypertension.md" isEditor currentUser={mockCurrentUser} />);
       const expand = await screen.findByRole('button', { name: 'Expand article details' });
       expect(expand).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByRole('complementary', { name: 'Article details' })).not.toBeInTheDocument();
@@ -143,7 +143,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
 
   it('opens sections beside the divisions and saves each selected path as one badge', async () => {
     const existing = sampleMarkdown.replace('review_status: drafting', 'review_status: drafting\neditorial_section: Bacteria');
-    render(<Editor initialContent={existing} filePath="webapp/content/docs/editorial/hypertension.md"
+    render(<Editor initialContent={existing} filePath="editorial/hypertension.md"
       isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
     const trigger = screen.getByRole('combobox', { name: 'Specialties' });
@@ -199,7 +199,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
   });
 
   it('filters folders as the user types division names, section names, or a full path', async () => {
-    render(<Editor initialContent={sampleMarkdown} filePath="webapp/content/docs/editorial/hypertension.md"
+    render(<Editor initialContent={sampleMarkdown} filePath="editorial/hypertension.md"
       isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
     const search = screen.getByRole('combobox', { name: 'Specialties' });
@@ -328,7 +328,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     const source = '---\ntitle: Review draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
     const canonical = source.replace('in_review', 'approved').replace('---\n\nClinical', 'reviewers: [user_professor]\nlast_medical_review: "2026-12-12"\nreview_history:\n  - reviewer: user_professor\n    kind: professional\n    revision: abc\n    reviewed_at: "2026-12-12T00:00:00Z"\n    recorded_by: user_sira\n---\n\nClinical');
     jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({ success: true, content: canonical, sha: 'approved-sha' });
-    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     const record = screen.getByRole('button', { name: 'Record review' });
     expect(record).toBeDisabled();
@@ -336,7 +336,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(record).toBeEnabled();
     fireEvent.click(record);
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
-      'webapp/content/docs/editorial/test.md', source, expect.any(String), 'draft-sha',
+      'editorial/test.md', source, expect.any(String), 'draft-sha',
       { kind: 'professional', reviewer: 'user_professor', confirmed: true },
     ));
     await waitFor(() => expect(screen.getByText('Review history (1)')).toBeInTheDocument());
@@ -347,7 +347,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
 
   it('lets an assigned student reviewer confirm their own review without enabling article editing', async () => {
     const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
-    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isStudentReviewer currentUser="user_student" />);
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isStudentReviewer currentUser="user_student" />);
     expect(screen.getByTitle('Bold (Ctrl+B)')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     expect(screen.getByDisplayValue('Draft')).toBeDisabled();
@@ -357,14 +357,14 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     fireEvent.click(screen.getByRole('checkbox', { name: /I confirm that I have reviewed/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Record review' }));
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
-      'webapp/content/docs/editorial/test.md', source, expect.any(String), 'draft-sha',
+      'editorial/test.md', source, expect.any(String), 'draft-sha',
       { kind: 'student', reviewer: 'user_student', confirmed: true },
     ));
   });
 
   it('lets an editor approve a saved article and then select Published without a reviewer', async () => {
     const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\n---\n\nClinical content.\n';
-    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     expect(screen.getByRole('option', { name: 'Approved' })).toBeEnabled();
     expect(screen.getByRole('option', { name: 'Published' })).toBeDisabled();
@@ -375,7 +375,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
 
   it('requires a saved revision before recording reviews', () => {
     const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\n---\n\nClinical content.\n';
-    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="webapp/content/docs/editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Changed title' } });
     expect(screen.getByRole('button', { name: 'Record review' })).toBeDisabled();

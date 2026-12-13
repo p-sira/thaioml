@@ -2,7 +2,7 @@ import { applyEditorialCollections, editorialCollectionMembership } from '@/lib/
 import { buildEditorialFolders, editorialFolderValues, findEditorialFolder } from '@/lib/editorial-folders';
 import type { ArticleData, EditorialArticle } from '@/lib/editorial';
 
-const article = (slug: string, data: ArticleData = {}): EditorialArticle => ({ path: `webapp/content/docs/editorial/${slug}.md`, data });
+const article = (slug: string, data: ArticleData = {}): EditorialArticle => ({ path: `editorial/${slug}.md`, data });
 
 describe('Editorial virtual folders', () => {
   it('supports overlapping, normalized routes, distinct members and uncategorized articles', () => {

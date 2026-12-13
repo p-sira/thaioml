@@ -1,3 +1,4 @@
+import { ArticleInputError } from './article-input-error';
 import { createHash } from 'node:crypto';
 import { parseArticleDocument, stringifyArticleDocument } from './article-document';
 import MarkdownIt from 'markdown-it';
@@ -72,13 +73,13 @@ function same(a: unknown, b: unknown) {
 }
 
 export function assertArticlePath(path: string, folder: 'editorial' | 'articles' = 'editorial') {
-  if (!new RegExp('^webapp/content/docs/' + folder + '/[A-Za-z0-9][A-Za-z0-9_-]*\\.md$').test(path)) {
-    throw new Error('Invalid article path.');
+  if (typeof path !== 'string' || !path.endsWith('.md') || !new RegExp('^' + folder + '/[A-Za-z0-9][A-Za-z0-9_-]*\\.md$').test(path)) {
+    throw new ArticleInputError('Invalid article path.');
   }
 }
 
 export function assertExpectedRevision(actual: string | null, expected: string | null | undefined) {
-  if (actual !== expected) throw new Error('The article has changed. Reload it before saving or reviewing.');
+  if (actual !== expected) throw new ArticleInputError('The article has changed. Reload it before saving or reviewing.');
 }
 
 export function draftFromPublished(content: string) {
@@ -107,27 +108,27 @@ export async function prepareEditorialDocument({
   reviewerRoles: (userId: string) => Promise<string[]>;
   now?: Date;
 }): Promise<string> {
-  if (!actor.userId || !actor.roles.some(isEditorialRole)) throw new Error('Forbidden');
+  if (!actor.userId || !actor.roles.some(isEditorialRole)) throw new ArticleInputError('Forbidden');
   const old = previous ? parseArticleDocument(previous) : null;
   const before = old?.data ?? {};
   const { data, content: body } = parseArticleDocument(proposed);
   const editor = canEditEditorialMetadata(old ? before : data, actor);
   if (!editor && canEditEditorialMetadata(data, actor)) {
-    throw new Error('You cannot use a label change to gain editorial access to this article.');
+    throw new ArticleInputError('You cannot use a label change to gain editorial access to this article.');
   }
   const author = actor.roles.includes('author');
   const oldStatus = before.review_status || 'pitch';
   let status = data.review_status || 'pitch';
-  if (!statuses.includes(status)) throw new Error('Invalid review status.');
-  if (!old && !editor && (!author || status !== 'pitch')) throw new Error('Only authors may create a pitch.');
-  if (!old && !['pitch', 'drafting'].includes(status)) throw new Error('Start with a pitch or draft.');
+  if (!statuses.includes(status)) throw new ArticleInputError('Invalid review status.');
+  if (!old && !editor && (!author || status !== 'pitch')) throw new ArticleInputError('Only authors may create a pitch.');
+  if (!old && !['pitch', 'drafting'].includes(status)) throw new ArticleInputError('Start with a pitch or draft.');
 
   for (const key of assignmentKeys) {
     const normalize = key === 'active_author' || key === 'assigned_editor' ? name : names;
     const next = normalize(data[key]);
     const prior = normalize(before[key]);
     if (!editor && !same(next, prior) && !(key === 'active_author' && !old && next === actor.userId)) {
-      throw new Error('Only editors may change article assignments.');
+      throw new ArticleInputError('Only editors may change article assignments.');
     }
     data[key] = next;
   }
@@ -136,18 +137,18 @@ export async function prepareEditorialDocument({
   for (const key of folderKeys) {
     if (same(data[key], before[key])) continue;
     if (!editor && !(author && data.active_author === actor.userId)) {
-      throw new Error('Only the active author or an editor may change virtual folders.');
+      throw new ArticleInputError('Only the active author or an editor may change virtual folders.');
     }
     const value = data[key];
     if (value != null && typeof value !== 'string'
       && (!Array.isArray(value) || value.some(item => typeof item !== 'string'))) {
-      throw new Error('Virtual folders must contain text labels.');
+      throw new ArticleInputError('Virtual folders must contain text labels.');
     }
     const prior = editorialFolderValues(before[key]);
     const labels = editorialFolderValues(value);
     const allowed = key === 'editorial_division' ? editorialDivisions : editorialSectionDivisions;
     if (labels.some(label => !prior.includes(label) && !allowed.has(label))) {
-      throw new Error('Choose editorial divisions and sections from the predefined list.');
+      throw new ArticleInputError('Choose editorial divisions and sections from the predefined list.');
     }
     data[key] = labels;
   }
@@ -158,14 +159,14 @@ export async function prepareEditorialDocument({
   for (const section of editorialFolderValues(data.editorial_section)) {
     const division = editorialSectionDivisions.get(section)?.toLowerCase();
     if (division && !divisions.includes(division) && (priorDivisions.includes(division) || !priorSections.includes(section))) {
-      throw new Error(`Select the division for ${section}.`);
+      throw new ArticleInputError(`Select the division for ${section}.`);
     }
   }
 
   for (const key of creditKeys) {
     const prior = names(before[key]);
     const next = names(data[key]);
-    if (!editor && !same(prior, next)) throw new Error('Only editors may change contribution credits.');
+    if (!editor && !same(prior, next)) throw new ArticleInputError('Only editors may change contribution credits.');
     // Contributions survive changes of assignment; review credits are separate.
     data[key] = [...new Set([...prior, ...next])];
   }
@@ -177,10 +178,10 @@ export async function prepareEditorialDocument({
     const assigned = names(data[key]);
     for (const userId of assigned.filter(id => !prior.includes(id))) {
       if (authors.includes(userId) || data.active_author === userId) {
-        throw new Error('Authors cannot be assigned to review their own article.');
+        throw new ArticleInputError('Authors cannot be assigned to review their own article.');
       }
       const roles = userId === actor.userId ? actor.roles : await reviewerRoles(userId);
-      if (!roles.includes(role)) throw new Error(`${userId} does not have the required review role.`);
+      if (!roles.includes(role)) throw new ArticleInputError(`${userId} does not have the required review role.`);
     }
     // A reviewer who subsequently becomes an author is no longer assigned
     // to review the article; the historical confirmation remains recorded.
@@ -194,33 +195,33 @@ export async function prepareEditorialDocument({
   const active = author && data.active_author === actor.userId;
   const assignedReviewer = (actor.roles.includes('reviewer') && professionalAssignments.includes(actor.userId))
     || (actor.roles.includes('student_reviewer') && studentAssignments.includes(actor.userId));
-  if (!editor && !active && !assignedReviewer) throw new Error('You are not assigned to this article.');
-  if (!editor && !active && changed) throw new Error('Reviewers may annotate an article but may not edit its content.');
+  if (!editor && !active && !assignedReviewer) throw new ArticleInputError('You are not assigned to this article.');
+  if (!editor && !active && changed) throw new ArticleInputError('Reviewers may annotate an article but may not edit its content.');
   if (!editor && status !== oldStatus && !(active && (
     (oldStatus === 'accepted' && status === 'drafting')
     || (oldStatus === 'drafting' && status === 'in_review')
     || (oldStatus === 'in_review' && status === 'drafting')
-  ))) throw new Error('This workflow transition requires an editor.');
+  ))) throw new ArticleInputError('This workflow transition requires an editor.');
 
   // Never trust client-supplied review history, dates or reviewer credits.
   const records = history(before.review_history);
   if (request) {
     if (!old || changed || !['in_review', 'approved'].includes(oldStatus) || status !== oldStatus || publishing) {
-      throw new Error('Save the article in review before recording a review of that revision.');
+      throw new ArticleInputError('Save the article in review before recording a review of that revision.');
     }
     if (request.confirmed !== true || !['student', 'professional'].includes(request.kind)
       || typeof request.reviewer !== 'string' || !editorialUserId.test(request.reviewer)) {
-      throw new Error('An explicit review confirmation is required.');
+      throw new ArticleInputError('An explicit review confirmation is required.');
     }
     const reviewer = request.reviewer;
-    if (!editor && reviewer !== actor.userId) throw new Error('Only an editor may record a proxy review.');
+    if (!editor && reviewer !== actor.userId) throw new ArticleInputError('Only an editor may record a proxy review.');
     const assigned = request.kind === 'student' ? studentAssignments : professionalAssignments;
     const priorAssigned = names(before[request.kind === 'student' ? 'assigned_student_reviewers' : 'assigned_reviewers']);
-    if (authors.includes(reviewer) || data.active_author === reviewer) throw new Error('Authors cannot review their own article.');
-    if (!assigned.includes(reviewer) || !priorAssigned.includes(reviewer)) throw new Error('The reviewer must be assigned before recording review.');
+    if (authors.includes(reviewer) || data.active_author === reviewer) throw new ArticleInputError('Authors cannot review their own article.');
+    if (!assigned.includes(reviewer) || !priorAssigned.includes(reviewer)) throw new ArticleInputError('The reviewer must be assigned before recording review.');
     const role = request.kind === 'student' ? 'student_reviewer' : 'reviewer';
     const roles = reviewer === actor.userId ? actor.roles : await reviewerRoles(reviewer);
-    if (!roles.includes(role)) throw new Error('The reviewer does not have the required review role.');
+    if (!roles.includes(role)) throw new ArticleInputError('The reviewer does not have the required review role.');
     if (!records.some(record => record.kind === request.kind && record.reviewer === reviewer && record.revision === current)) {
       records.push({ reviewer, kind: request.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.userId });
     }
@@ -234,19 +235,19 @@ export async function prepareEditorialDocument({
   const formal = currentReviews.filter(record => record.kind === 'professional');
   if (publishing) {
     if (!editor || oldStatus !== 'approved' || changed || status !== 'published') {
-      throw new Error('Publish only a saved approved revision.');
+      throw new ArticleInputError('Publish only a saved approved revision.');
     }
   } else {
-    if (status === 'published') throw new Error('Use the publication workflow to publish.');
+    if (status === 'published') throw new ArticleInputError('Use the publication workflow to publish.');
     if (status === 'approved' && oldStatus !== 'approved' && !request) {
       if (!editor || !old || oldStatus !== 'in_review' || changed) {
-        throw new Error('An editor must approve the saved revision in review.');
+        throw new ArticleInputError('An editor must approve the saved revision in review.');
       }
     }
     if (changed && oldStatus === 'approved' && !request) status = 'drafting';
   }
   if (['in_review', 'approved', 'published'].includes(status) && (!authors.length || !authors.includes(String(data.active_author)))) {
-    throw new Error('Credit the responsible active author before submitting for review.');
+    throw new ArticleInputError('Credit the responsible active author before submitting for review.');
   }
   data.review_status = status;
   data.review_history = records;

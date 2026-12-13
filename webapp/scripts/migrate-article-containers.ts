@@ -5,7 +5,7 @@ import { articleContainerKeys, parseArticleDocument, parseHistoricalArticleDocum
 import { validateCitationDocument } from '../src/lib/citations';
 import { articleRevisionFingerprint } from '../src/lib/editorial-review';
 import { terminologyLinks } from '../src/lib/terminology';
-import matter from 'gray-matter';
+import { readArticleFrontmatter } from '../src/lib/article-frontmatter';
 
 const directory = process.argv[2];
 if (!directory || process.argv.slice(3).some(arg => arg !== '--write')) {
@@ -26,7 +26,7 @@ function scan(dir: string) {
     const original = readFileSync(file, 'utf8');
     try {
       const before = parseHistoricalArticleDocument(original);
-      const legacy = matter(original, {}).data;
+      const legacy = readArticleFrontmatter(original).data;
       const needsMigration = Object.values(articleContainerKeys).some(key => Object.hasOwn(legacy, key));
       const next = needsMigration ? stringifyArticleDocument(before.content, before.data) : original;
       const after = parseArticleDocument(next);

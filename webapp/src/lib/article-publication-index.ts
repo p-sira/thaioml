@@ -11,14 +11,18 @@ interface Revision {
   date: string;
 }
 
-/** Walk the checked-out public branch, using merge commits' committer dates
- * rather than the dates of changes on the publication PR branch. */
-export function publicArticleHistory(directory: string): Revision[] {
-  if (!fs.existsSync(directory)) return [];
+/** Walk first-parent publication commits, using their UTC committer dates. */
+export const publishedArticleDirectory = 'articles';
+export const publishedMediaDirectory = 'media/articles';
+
+/** A separate, pinned Git repository supplies the published history in production. */
+export function publicArticleHistory(directory: string, repository?: string): Revision[] {
+  if (!repository && !fs.existsSync(directory)) return [];
   const output = execFileSync('git', [
     'log', '--first-parent', '--diff-merges=first-parent', '--reverse',
-    '--format=commit:%cI', '--raw', '--no-abbrev', '--no-renames', '-z', '--relative', '--', '.',
-  ], { cwd: directory, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    '--format=commit:%cI', '--raw', '--no-abbrev', '--no-renames', '-z',
+    ...(repository ? [`--relative=${publishedArticleDirectory}`, 'HEAD', '--', publishedArticleDirectory] : ['--relative', '--', '.']),
+  ], { cwd: repository ?? directory, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const fields = output.split('\0');
   const revisions: Revision[] = [];
   let date = '';
@@ -59,7 +63,7 @@ function readBlobs(directory: string, oids: string[]): Map<string, string> {
 
 /** Derive reader-facing publication versions only from committed public
  * articles. The medical review fingerprint defines substantive changes. */
-export function buildArticlePublicationIndex(directory: string, history = publicArticleHistory(directory)): Record<string, ArticlePublication> {
+export function buildArticlePublicationIndex(directory: string, history = publicArticleHistory(directory), repository = directory): Record<string, ArticlePublication> {
   const result: Record<string, ArticlePublication> = Object.create(null);
   const state = new Map<string, { publication: ArticlePublication; fingerprint: string }>();
   // Ignore historical files that are absent from the current checkout.
@@ -68,7 +72,7 @@ export function buildArticlePublicationIndex(directory: string, history = public
   for (let start = 0; start < revisions.length; start += 100) {
     const batch = revisions.slice(start, start + 100);
     const oids = [...new Set(batch.map(entry => entry.oid).filter(oid => !/^0+$/.test(oid)))];
-    const blobs = oids.length ? readBlobs(directory, oids) : new Map<string, string>();
+    const blobs = oids.length ? readBlobs(repository, oids) : new Map<string, string>();
     for (const { file, oid, date: timestamp } of batch) {
       const date = timestamp.slice(0, 10);
       const text = blobs.get(oid);

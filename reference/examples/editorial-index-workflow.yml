@@ -6,8 +6,8 @@ on:
   push:
     branches: [editorial]
     paths:
-      - 'webapp/content/docs/editorial/**'
-      - 'webapp/content/index/**'
+      - 'editorial/**'
+      - 'index/**'
 
 permissions:
   contents: write
@@ -50,7 +50,7 @@ jobs:
       - name: Publish generated files
         working-directory: editorial
         run: |
-          git add -- webapp/content/index
+          git add -- index
           if git diff --cached --quiet; then
             exit 0
           fi

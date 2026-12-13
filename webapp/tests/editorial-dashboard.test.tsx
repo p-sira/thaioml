@@ -22,10 +22,10 @@ const json = (data: unknown) => ({ ok: true, json: async () => data });
 
 describe('Editorial dashboard', () => {
   const published = [
-    { path: 'webapp/content/docs/articles/asthma.md', data: { title: 'Asthma', review_status: 'published', snomed_id: '195967001' } },
-    { path: 'webapp/content/docs/articles/glaucoma.md', data: { title: 'Glaucoma', review_status: 'published' } },
+    { path: 'articles/asthma.md', data: { title: 'Asthma', review_status: 'published', snomed_id: '195967001' } },
+    { path: 'articles/glaucoma.md', data: { title: 'Glaucoma', review_status: 'published' } },
   ];
-  const draft = { path: 'webapp/content/docs/editorial/glaucoma.md', data: { title: 'Glaucoma', review_status: 'drafting', active_author: 'user_psira' } };
+  const draft = { path: 'editorial/glaucoma.md', data: { title: 'Glaucoma', review_status: 'drafting', active_author: 'user_psira' } };
 
   it.each([
     { roles: ['editor_in_chief'], scope: undefined, data: {} },
@@ -49,10 +49,10 @@ describe('Editorial dashboard', () => {
     const search = screen.getByPlaceholderText('Search articles...');
     fireEvent.change(search, { target: { value: '195967001' } });
     expect(await screen.findByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Revise' })).toHaveAttribute('href', '/studio/webapp/content/docs/editorial/asthma.md?revise=1');
+    expect(screen.getByRole('link', { name: 'Revise' })).toHaveAttribute('href', '/studio/editorial/asthma.md?revise=1');
     fireEvent.change(search, { target: { value: '  GLAUCOMA.MD  ' } });
     expect(screen.getAllByRole('article')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'View / Edit' })).toHaveAttribute('href', '/studio/webapp/content/docs/editorial/glaucoma.md');
+    expect(screen.getByRole('link', { name: 'View / Edit' })).toHaveAttribute('href', '/studio/editorial/glaucoma.md');
     fireEvent.change(search, { target: { value: ' aStHmA ' } });
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
@@ -87,7 +87,7 @@ describe('Editorial dashboard', () => {
 
   it('loads an initial batch, reveals 10 cards and refills the buffer using the next cursor', async () => {
     const articles = Array.from({ length: 40 }, (_, index) => ({
-      path: `webapp/content/docs/editorial/topic-${index}.md`,
+      path: `editorial/topic-${index}.md`,
       data: { title: `Topic ${index + 1}`, active_author: 'user_psira', review_status: 'drafting' },
     }));
     const nextCursor = { tree: 'a'.repeat(40), offset: 20 };
@@ -113,7 +113,7 @@ describe('Editorial dashboard', () => {
 
   it('keeps five unique recent visits per account and only links currently visible articles', () => {
     const articles = Array.from({ length: 7 }, (_, index) => ({
-      path: `webapp/content/docs/editorial/topic-${index}.md`,
+      path: `editorial/topic-${index}.md`,
       data: { title: `Topic ${index}`, active_author: index === 6 ? 'user_someoneelse' : 'user_psira' },
     }));
     const visit = render(<RecordStudioVisit userId="user_a" path={articles[0].path} />);
@@ -155,7 +155,7 @@ describe('Editorial dashboard', () => {
 
   it('reveals active drafts incrementally and searches loaded articles', () => {
     const articles = Array.from({ length: 1304 }, (_, index) => ({
-      path: `webapp/content/docs/editorial/topic-${index}.md`,
+      path: `editorial/topic-${index}.md`,
       data: { title: `Topic ${index + 1}`, review_status: 'drafting', active_author: 'user_psira' },
     }));
     render(<DashboardClient articles={articles} currentUser="user_psira" isAdmin isEditor
@@ -172,7 +172,7 @@ describe('Editorial dashboard', () => {
 
   it('combines folder membership with search, status, pagination and the viewer’s assignments', () => {
     const articles = Array.from({ length: 60 }, (_, index) => ({
-      path: `webapp/content/docs/editorial/topic-${index}.md`,
+      path: `editorial/topic-${index}.md`,
       data: {
         title: `Topic ${index + 1}`,
         review_status: index % 2 === 0 ? 'drafting' : 'in_review',

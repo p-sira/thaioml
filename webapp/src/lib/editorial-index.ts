@@ -1,13 +1,13 @@
 import { EDITORIAL_BATCH_SIZE, type ArticleData, type EditorialArticle, type EditorialCollectionMembership } from './editorial';
 import { editorialUserId } from './editorial-access';
 
-export const editorialDirectory = 'webapp/content/docs/editorial';
-export const indexDirectory = 'webapp/content/index';
+export const editorialDirectory = 'editorial';
+export const indexDirectory = 'index';
 export const manifestPath = `${indexDirectory}/manifest.json`;
 export const dashboardPath = `${indexDirectory}/dashboard.json`;
 export const assignedDashboardDirectory = `${indexDirectory}/assigned`;
 export const assignedDashboardPath = (userId: string, mask: number) => `${assignedDashboardDirectory}/${userId}/${mask}.json`;
-export const indexVersion = 2;
+export const indexVersion = 3;
 export const gitOid = /^[a-f0-9]{40}$/;
 export const draftFilename = /^[A-Za-z0-9][A-Za-z0-9_-]*\.md$/;
 export const isEditorialDraftPath = (path: string) =>

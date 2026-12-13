@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import matter from 'gray-matter';
+import { readArticleFrontmatter } from './article-frontmatter';
 import { getArticleCredits } from './article-credits';
 import { ARTICLE_PAGE_SIZE } from './article-pagination';
 import { contributionFilename, type Contribution } from './contributions';
@@ -40,7 +40,7 @@ export function buildContributionIndex(articleDirectory: string, dates = article
         continue;
       }
       if (!entry.isFile() || !/\.mdx?$/.test(entry.name)) continue;
-      const { data } = matter(fs.readFileSync(file, 'utf8'));
+      const { data } = readArticleFrontmatter(fs.readFileSync(file, 'utf8'));
       if (data.review_status !== 'published' || typeof data.title !== 'string') continue;
       const relative = path.relative(articleDirectory, file).split(path.sep).join('/');
       const slug = relative.replace(/\.mdx?$/, '').replace(/(^|\/)index$/, '');

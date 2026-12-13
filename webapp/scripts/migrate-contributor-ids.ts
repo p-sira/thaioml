@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { createClerkClient } from '@clerk/backend';
 import { loadEnvConfig } from '@next/env';
 import matter from 'gray-matter';
+import { readArticleFrontmatter } from '../src/lib/article-frontmatter';
 import { parseHistoricalArticleDocument } from '../src/lib/article-document';
 import { editorialUserId } from '../src/lib/editorial-access';
 import { articleRevisionFingerprint } from '../src/lib/editorial-review';
@@ -32,7 +33,7 @@ async function main() {
       .map(entry => {
         const file = resolve(entry.parentPath, entry.name);
         const raw = readFileSync(file, 'utf8');
-        return { file, raw, parsed: matter(raw) };
+        return { file, raw, parsed: readArticleFrontmatter(raw) };
       }),
   );
   const handles = new Set<string>();
@@ -91,8 +92,8 @@ async function main() {
     }
     if (!changed) continue;
     data.contributor_names = labels;
-    const output = matter.stringify(content, data);
-    if (matter(output).content !== content) throw new Error(`Article body changed in ${file}`);
+    const output = matter.stringify({ content }, data, { language: 'yaml' });
+    if (readArticleFrontmatter(output).content !== content) throw new Error(`Article body changed in ${file}`);
     changes.push({ file, output });
   }
   for (const { file, output } of changes) writeFileSync(file, output);

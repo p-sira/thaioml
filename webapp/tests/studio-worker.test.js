@@ -64,7 +64,7 @@ it('does not cache missing or unversioned assets as immutable', async () => {
 
 it('keeps server actions and draft routes on OpenNext', async () => {
   await request('/studio', { method: 'POST' });
-  await request('/studio/webapp/content/docs/editorial/topic.md');
+  await request('/studio/editorial/topic.md');
   expect(openNext.fetch).toHaveBeenCalledTimes(2);
 });
 

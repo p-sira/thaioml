@@ -29,8 +29,8 @@ export interface DashboardClientProps {
   pagination?: { hasMore: boolean; loading: boolean; error: boolean; loadMore: () => void };
 }
 
-const isPublished = (article: EditorialArticle) => article.path.startsWith('webapp/content/docs/articles/');
-const revisionPath = (article: EditorialArticle) => article.path.replace('webapp/content/docs/articles/', 'webapp/content/docs/editorial/');
+const isPublished = (article: EditorialArticle) => article.path.startsWith('articles/');
+const revisionPath = (article: EditorialArticle) => article.path.replace('articles/', 'editorial/');
 const articleHref = (article: EditorialArticle) => `/studio/${revisionPath(article)}${isPublished(article) ? '?revise=1' : ''}`;
 
 function ArticleCard({ article, currentUser }: { article: EditorialArticle; currentUser: string }) {

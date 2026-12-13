@@ -1,11 +1,17 @@
 name: Deploy Frontend to Cloudflare
 
 on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
   push:
     branches: ["main"]
     paths:
       - "webapp/**"
       - ".github/workflows/deploy-frontend.yml"
+
+permissions:
+  contents: read
 
 concurrency:
   group: frontend-production
@@ -13,6 +19,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       NEXT_DEPLOYMENT_ID: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -26,7 +33,39 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Fetch private content history
+        id: content
+        working-directory: ${{ github.workspace }}
+        env:
+          CONTENT_REPOSITORY: ${{ vars.THAIOML_EDITORIAL_REPOSITORY }}
+          CONTENT_READ_TOKEN: ${{ secrets.THAIOML_CONTENT_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${CONTENT_READ_TOKEN:?Set THAIOML_CONTENT_READ_TOKEN}"
+          [[ "$CONTENT_REPOSITORY" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]]
+          [[ "${CONTENT_REPOSITORY,,}" != "${GITHUB_REPOSITORY,,}" ]]
+          # Fetch objects only; no checkout, hooks, submodules, or content-repository workflows.
+          repo="$RUNNER_TEMP/thaioml-content.git"
+          git init --bare "$repo"
+          auth=$(printf 'x-access-token:%s' "$CONTENT_READ_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -C "$repo" -c "http.extraHeader=AUTHORIZATION: basic $auth" fetch --no-tags "https://github.com/$CONTENT_REPOSITORY.git" refs/heads/editorial
+          git -C "$repo" update-ref HEAD "$(git -C "$repo" rev-parse FETCH_HEAD)"
+          # Include publication history as well as the current tree in the deployment identity.
+          digest=$(git -C "$repo" log --first-parent --format=%H -- articles media/articles | sha256sum | cut -d' ' -f1)
+          echo "THAIOML_CONTENT_REPOSITORY_DIR=$repo" >> "$GITHUB_ENV"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Check last successful deployment
+        id: deployed
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/thaioml-deployed
+          key: thaioml-deployed-${{ github.sha }}-${{ steps.content.outputs.digest }}
+
       - name: Setup Node.js
+        if: steps.deployed.outputs.cache-hit != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -34,9 +73,15 @@ jobs:
           cache-dependency-path: webapp/package-lock.json
 
       - name: Install Dependencies
+        if: steps.deployed.outputs.cache-hit != 'true'
         run: npm ci
 
+      - name: Import validated published content
+        if: steps.deployed.outputs.cache-hit != 'true'
+        run: npm run import:published-content
+
       - name: Build Next.js & OpenNext
+        if: steps.deployed.outputs.cache-hit != 'true'
         env:
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_CLERK_SIGN_IN_URL: "/sign-in"
@@ -47,6 +92,7 @@ jobs:
         run: npm run build:worker
 
       - name: Deploy to Cloudflare Workers
+        if: steps.deployed.outputs.cache-hit != 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -66,3 +112,14 @@ jobs:
             --var "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" \
             --var "THAIOML_EDITORIAL_REPOSITORY:$THAIOML_EDITORIAL_REPOSITORY" \
             --secrets-file "$secrets_file"
+
+      - name: Record successful deployment
+        if: steps.deployed.outputs.cache-hit != 'true'
+        run: touch "$RUNNER_TEMP/thaioml-deployed"
+
+      - name: Cache successful deployment marker
+        if: steps.deployed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/thaioml-deployed
+          key: thaioml-deployed-${{ github.sha }}-${{ steps.content.outputs.digest }}

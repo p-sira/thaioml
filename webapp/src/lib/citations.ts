@@ -1,3 +1,4 @@
+import { ArticleInputError } from './article-input-error';
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token';
 import { parseArticleDocument } from './article-document';
@@ -102,5 +103,5 @@ export function numberReferences(references: ArticleReference[], groups: string[
 export function validateCitationDocument(content: string): void {
   const { data, content: body } = parseArticleDocument(content);
   const errors = citationErrors(data.references, citationGroups(body));
-  if (errors.length) throw new Error(errors.join('\n'));
+  if (errors.length) throw new ArticleInputError(errors.join('\n'));
 }

@@ -1,4 +1,4 @@
-import { uploadArticleMedia } from '@/app/actions/github';
+import { uploadArticleMedia } from '@/lib/studio-github';
 import { maxImageBytes } from '@/lib/article-media';
 import { auth } from '@clerk/nextjs/server';
 

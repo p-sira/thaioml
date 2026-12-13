@@ -1,4 +1,6 @@
+import { ArticleInputError } from './article-input-error';
 import matter from 'gray-matter';
+import { readArticleFrontmatter } from './article-frontmatter';
 import MarkdownIt from 'markdown-it';
 
 /** Reserved, terminal Markdown fences. Their payload is JSON, never teaching text. */
@@ -17,23 +19,23 @@ export function isArticleContainer(value: string | null | undefined): value is C
 
 export function readArticleContainer(data: Record<string, unknown>, name: Container, payload: string) {
   const key = articleContainerKeys[name];
-  if (Object.hasOwn(data, key)) throw new Error(`Duplicate article field: ${key}.`);
+  if (Object.hasOwn(data, key)) throw new ArticleInputError(`Duplicate article field: ${key}.`);
   try {
     data[key] = JSON.parse(payload);
   } catch {
-    throw new Error(`Invalid JSON in ${name}.`);
+    throw new ArticleInputError(`Invalid JSON in ${name}.`);
   }
 }
 
 export function assertContainerFrontmatter(data: Record<string, unknown>) {
   for (const key of Object.values(articleContainerKeys)) {
-    if (Object.hasOwn(data, key)) throw new Error(`${key} must be stored in its article body container, not in frontmatter.`);
+    if (Object.hasOwn(data, key)) throw new ArticleInputError(`${key} must be stored in its article body container, not in frontmatter.`);
   }
 }
 
 /** Only root-level, closed, terminal fences count; ordinary code remains untouched. */
 function parseDocument(source: string, historical: boolean) {
-  const parsed = matter(source, {});
+  const parsed = readArticleFrontmatter(source);
   const data = { ...parsed.data };
   const content = parsed.content;
   if (!historical) assertContainerFrontmatter(data);
@@ -46,12 +48,12 @@ function parseDocument(source: string, historical: boolean) {
       const [start, end] = token.map!;
       const closing = lines[end - 1].trim();
       if (!closing.startsWith(token.markup) || !closing.split('').every(char => char === token.markup[0])) {
-        throw new Error(`Unclosed ${token.info} container.`);
+        throw new ArticleInputError(`Unclosed ${token.info} container.`);
       }
       firstLine ??= start;
       readArticleContainer(data, token.info.trim() as Container, token.content);
     } else if (firstLine !== undefined) {
-      throw new Error('Article containers must be at the end of the document.');
+      throw new ArticleInputError('Article containers must be at the end of the document.');
     }
   }
   return { data, content: firstLine === undefined ? content : lines.slice(0, firstLine).join('').replace(/(?:\r?\n)+$/, '\n') };
@@ -69,7 +71,7 @@ export function parseHistoricalArticleDocument(source: string) {
 /** Persist structured evidence after the editable Markdown body. */
 export function stringifyArticleDocument(body: string, data: Record<string, unknown>) {
   if (containerMarker.test(body) && parseBlocks(body).some(token => token.type === 'fence' && token.level === 0 && isArticleContainer(token.info.trim()))) {
-    throw new Error('Reserved article containers cannot be added to teaching text.');
+    throw new ArticleInputError('Reserved article containers cannot be added to teaching text.');
   }
   const frontmatter = { ...data };
   const containers: string[] = [];
@@ -81,5 +83,5 @@ export function stringifyArticleDocument(body: string, data: Record<string, unkn
     containers.push('```' + name + '\n' + JSON.stringify(value, null, 2) + '\n```');
   }
   const content = containers.length ? body.replace(/(?:\r?\n)+$/, '') + '\n\n' + containers.join('\n\n') + '\n' : body;
-  return matter.stringify(content, frontmatter);
+  return matter.stringify({ content }, frontmatter, { language: 'yaml' });
 }

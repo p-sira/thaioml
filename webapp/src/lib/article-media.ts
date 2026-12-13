@@ -1,3 +1,4 @@
+import { ArticleInputError } from './article-input-error';
 import MarkdownIt from 'markdown-it';
 
 export const mediaIdPattern = /^[a-f0-9]{64}\.(png|jpg|webp|gif)$/;
@@ -8,21 +9,21 @@ export type MediaState = 'available' | 'retained';
 export type MediaInventory = Record<string, MediaState>;
 
 export function mediaPath(slug: string, id: string) {
-  if (!mediaSlugPattern.test(slug) || !mediaIdPattern.test(id)) throw new Error('Invalid image identifier.');
+  if (!mediaSlugPattern.test(slug) || !mediaIdPattern.test(id)) throw new ArticleInputError('Invalid image identifier.');
   return `/api/media/${slug}/${id}`;
 }
 export function publicMediaPath(slug: string, id: string) {
   return mediaPath(slug, id).replace('/api/media/', '/media/');
 }
 export function privateMediaFile(slug: string, id: string) {
-  return 'webapp/media/editorial/' + mediaPath(slug, id).slice('/api/media/'.length);
+  return 'media/editorial/' + mediaPath(slug, id).slice('/api/media/'.length);
 }
 export function publicMediaFile(slug: string, id: string) {
-  return 'webapp/public' + publicMediaPath(slug, id);
+  return 'media/articles/' + mediaPath(slug, id).slice('/api/media/'.length);
 }
 export function articleSlug(path: string) {
-  const match = /^webapp\/content\/docs\/(?:editorial|articles)\/([A-Za-z0-9][A-Za-z0-9_-]*)\.md$/.exec(path);
-  if (!match) throw new Error('Invalid article path.');
+  const match = /^(?:editorial|articles)\/([A-Za-z0-9][A-Za-z0-9_-]*)\.md$/.exec(path);
+  if (!match) throw new ArticleInputError('Invalid article path.');
   return match[1];
 }
 export function parseMediaPath(src: string) {
@@ -32,10 +33,10 @@ export function parseMediaPath(src: string) {
 }
 export function mediaInventory(value: unknown): MediaInventory {
   if (value === undefined) return {};
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid media inventory.');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ArticleInputError('Invalid media inventory.');
   const entries = Object.entries(value);
   if (entries.some(([id, state]) => !mediaIdPattern.test(id) || !['available', 'retained'].includes(String(state)) || typeof state !== 'string')) {
-    throw new Error('Invalid media inventory.');
+    throw new ArticleInputError('Invalid media inventory.');
   }
   return Object.fromEntries(entries) as MediaInventory;
 }
@@ -46,16 +47,16 @@ export function referencedMedia(body: string, slug: string, strict = true): stri
   function visit(tokens: ReturnType<typeof markdown.parse>) {
     for (const token of tokens) {
       if (strict && ['html_inline', 'html_block'].includes(token.type) && /<(?:img|picture|svg|video|audio|iframe|object|embed|source)\b/i.test(token.content)) {
-        throw new Error('Use Studio image insertion instead of raw HTML media.');
+        throw new ArticleInputError('Use Studio image insertion instead of raw HTML media.');
       }
       if (token.type === 'image') {
         const src = token.attrGet('src') || '';
         const media = parseMediaPath(src);
         if (!media) {
-          if (strict || src.includes('/api/media/')) throw new Error('Import images through Studio before embedding them.');
+          if (strict || src.includes('/api/media/')) throw new ArticleInputError('Import images through Studio before embedding them.');
         } else {
-          if (media.slug !== slug) throw new Error('Images belong to their original article. Import a separate copy for this article.');
-          if (strict && (!token.content.trim() || !token.attrGet('title')?.trim())) throw new Error('Images require alternative text and a caption with attribution.');
+          if (media.slug !== slug) throw new ArticleInputError('Images belong to their original article. Import a separate copy for this article.');
+          if (strict && (!token.content.trim() || !token.attrGet('title')?.trim())) throw new ArticleInputError('Images require alternative text and a caption with attribution.');
           ids.add(media.id);
         }
       }
@@ -68,7 +69,7 @@ export function referencedMedia(body: string, slug: string, strict = true): stri
 export function validateArticleMedia(body: string, slug: string, inventory: MediaInventory) {
   const ids = referencedMedia(body, slug);
   for (const id of ids) {
-    if (!['available', 'retained'].includes(inventory[id])) throw new Error('An image is missing or was removed from storage. Import it again.');
+    if (!['available', 'retained'].includes(inventory[id])) throw new ArticleInputError('An image is missing or was removed from storage. Import it again.');
   }
   return ids;
 }
@@ -76,13 +77,13 @@ export function publicationMedia(body: string, slug: string, inventory: MediaInv
   const ids = validateArticleMedia(body, slug, inventory);
   const referenced = new Set(ids);
   if (Object.entries(inventory).some(([id, state]) => state === 'available' && !referenced.has(id))) {
-    throw new Error('Remove unused uploads before publishing.');
+    throw new ArticleInputError('Remove unused uploads before publishing.');
   }
   return Object.fromEntries(ids.map(id => [id, 'retained']));
 }
 export function removeUnusedMedia(body: string, slug: string, inventory: MediaInventory, id: string): MediaInventory {
-  if (!mediaIdPattern.test(id) || !inventory[id]) throw new Error('Image is not registered in this draft.');
-  if (referencedMedia(body, slug).includes(id)) throw new Error('Remove the image from the article and save it before deleting from storage.');
+  if (!mediaIdPattern.test(id) || !inventory[id]) throw new ArticleInputError('Image is not registered in this draft.');
+  if (referencedMedia(body, slug).includes(id)) throw new ArticleInputError('Remove the image from the article and save it before deleting from storage.');
   const next = { ...inventory };
   delete next[id];
   return next;

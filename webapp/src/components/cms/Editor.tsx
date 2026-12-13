@@ -618,9 +618,9 @@ export default function Editor({
       if (
         !reviewRequest &&
         dataToSave.review_status === 'published' &&
-        filePath.includes('/editorial/')
+        filePath.startsWith('editorial/')
       ) {
-        const newPath = filePath.replace('/editorial/', '/articles/');
+        const newPath = filePath.replace(/^editorial\//, 'articles/');
         const result = await moveMarkdownFile(
           filePath,
           newPath,
@@ -628,11 +628,12 @@ export default function Editor({
           `Publish ${filePath} to articles`,
           savedSha,
         );
+        if (!result.success) throw new Error(result.error);
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
         setFrontmatter(parseArticleDocument(result.content).data);
         alert(
-          'Publication PR created. An editor must merge it before the article is published.'
+          'Article published to the content repository. The public library will update after the next successful deployment.'
         );
         router.push('/studio');
       } else {
@@ -643,6 +644,7 @@ export default function Editor({
           savedSha,
           reviewRequest,
         );
+        if (!result.success) throw new Error(result.error);
         const canonical = parseArticleDocument(result.content);
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
@@ -690,6 +692,7 @@ export default function Editor({
     setIsSaving(true);
     try {
       const result = await removeArticleMedia(filePath, savedSha, id);
+      if (!result.success) throw new Error(result.error);
       setSavedContent(result.content);
       setSavedSha(result.sha);
       setFrontmatter(parseArticleDocument(result.content).data);

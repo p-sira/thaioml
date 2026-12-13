@@ -48,3 +48,7 @@ next-env.d.ts
 
 # APM dependencies
 apm_modules/
+
+# Imported published content (authoritative Git history is in the private content repository)
+/content/docs/articles/
+/public/media/
