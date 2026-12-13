@@ -12,6 +12,7 @@ import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor } f
 import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import { RecordStudioVisit } from '../studio-history';
+import { studioArticleFilePath } from '@/lib/studio-article-route';
 
 async function activeAuthorCanEdit(content: string, currentUserId: string) {
   const { data } = readArticleFrontmatter(content);
@@ -48,8 +49,8 @@ export default async function EditorRoute({
   const resolvedParams = await params;
   const resolvedSearchParams = await searchParams;
   
-  const filePath = resolvedParams.slug.join('/');
-  if (!/^editorial\/[A-Za-z0-9][A-Za-z0-9_-]*\.md$/.test(filePath)) notFound();
+  const filePath = studioArticleFilePath(resolvedParams.slug);
+  if (!filePath) notFound();
 
   const source = await getMarkdownFile(filePath);
   if (source.forbidden) notFound();

@@ -66,8 +66,9 @@ it('does not cache missing or unversioned assets as immutable', async () => {
 
 it('keeps server actions and draft routes on OpenNext', async () => {
   await request('/studio', { method: 'POST' });
+  await request('/studio/editorial/topic');
   await request('/studio/editorial/topic.md');
-  expect(openNext.fetch).toHaveBeenCalledTimes(2);
+  expect(openNext.fetch).toHaveBeenCalledTimes(3);
 });
 
 it('rejects invalid sessions and readers before GitHub access', async () => {

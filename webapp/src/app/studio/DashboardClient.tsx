@@ -13,6 +13,7 @@ import { ALL_ARTICLES, buildEditorialFolders, editorialFolderValues, findEditori
 import { canEditEditorialMetadata, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from '@/lib/editorial-access';
 import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { useRecentArticlePaths } from './studio-history';
+import { studioArticleHref } from '@/lib/studio-article-route';
 
 export interface DashboardClientProps {
   articles: EditorialArticle[];
@@ -35,7 +36,7 @@ export interface DashboardClientProps {
 
 const isPublished = (article: EditorialArticle) => article.path.startsWith('articles/');
 const revisionPath = (article: EditorialArticle) => article.path.replace('articles/', 'editorial/');
-const articleHref = (article: EditorialArticle) => `/studio/${revisionPath(article)}${isPublished(article) ? '?revise=1' : ''}`;
+const articleHref = (article: EditorialArticle) => `${studioArticleHref(revisionPath(article))}${isPublished(article) ? '?revise=1' : ''}`;
 
 function ArticleCard({ article, currentUser }: { article: EditorialArticle; currentUser: string }) {
   const { data } = article;

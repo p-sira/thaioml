@@ -7,6 +7,7 @@ import SnomedCandidateList from '@/components/cms/SnomedCandidateList';
 import { Loader2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { FormField, fieldStyles } from '@/components/ui/FormField';
+import { studioArticleHref } from '@/lib/studio-article-route';
 
 export default function NewArticleForm() {
   const router = useRouter();
@@ -19,7 +20,7 @@ export default function NewArticleForm() {
     const kebabTitle = candidate.term.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
     const slug = `${kebabTitle || 'article'}-${candidate.id}.md`;
     const articleTitle = candidates.length > 1 ? candidate.term : title.trim();
-    router.push(`/studio/editorial/${slug}?title=${encodeURIComponent(articleTitle)}&snomed_id=${candidate.id}`);
+    router.push(`${studioArticleHref(`editorial/${slug}`)}?title=${encodeURIComponent(articleTitle)}&snomed_id=${candidate.id}`);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

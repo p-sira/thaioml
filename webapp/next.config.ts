@@ -29,6 +29,7 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: '/cms', destination: '/studio', permanent: true },
+      { source: '/studio/editorial/:slug([A-Za-z0-9][A-Za-z0-9_-]*).md', destination: '/studio/editorial/:slug', permanent: true },
       { source: '/editorial/:path*', destination: '/studio/:path*', permanent: true },
     ];
   },

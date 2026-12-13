@@ -21,5 +21,5 @@ it('creates an article only after an ambiguous candidate is selected', async () 
   const second = await screen.findByRole('button', { name: /Dermatomyositis \(disorder\)/ });
   expect(mockPush).not.toHaveBeenCalled();
   fireEvent.click(second);
-  expect(mockPush).toHaveBeenCalledWith('/studio/editorial/dermatomyositis-456.md?title=Dermatomyositis&snomed_id=456');
+  expect(mockPush).toHaveBeenCalledWith('/studio/editorial/dermatomyositis-456?title=Dermatomyositis&snomed_id=456');
 });

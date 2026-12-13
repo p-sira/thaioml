@@ -5,6 +5,7 @@ import { editorialActor } from '@/lib/editorial-access';
 import { findEditorialConcept } from '@/lib/editorial-concept';
 import { conceptId, type TerminologyIndex } from '@/lib/terminology';
 import terminology from '../../../../../.source/terminology.json';
+import { studioArticleHref } from '@/lib/studio-article-route';
 
 export default async function StudioConcept({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -18,7 +19,7 @@ export default async function StudioConcept({ params }: { params: Promise<{ id: 
     console.error('Studio concept lookup failed', error instanceof Error ? error.message : 'Unknown error');
     unavailable = true;
   }
-  if (path) redirect(`/studio/${path}`);
+  if (path) redirect(studioArticleHref(path));
 
   const concept = (terminology as TerminologyIndex)[id];
   if (concept?.article) redirect(concept.article);
