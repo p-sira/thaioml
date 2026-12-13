@@ -13,7 +13,7 @@ import { Citation } from '@/components/cms/extensions/Citation';
 import { CommentMark } from '@/components/cms/extensions/CommentMark';
 import { HighlightMark } from '@/components/cms/extensions/HighlightMark';
 import { TextColorMark } from '@/components/cms/extensions/TextColorMark';
-import { markdownTableExtensions, markdownTableIssue, tableSnapshot, validateMarkdownTableRoundTrip } from '@/components/cms/extensions/MarkdownTable';
+import { canMergeMarkdownCells, mergeMarkdownCells, markdownTableExtensions, markdownTableIssue, tableSnapshot, validateMarkdownTableRoundTrip } from '@/components/cms/extensions/MarkdownTable';
 import { saveMarkdownFile } from '@/app/actions/github';
 import { installCitationRule } from '@/lib/citations';
 
@@ -97,6 +97,55 @@ describe('Studio Markdown tables', () => {
       expect(editor.commands.deleteTable()).toBe(true);
       expect(editor.view.dom.querySelector('table')).toBeNull();
       expect(markdown(editor)).toContain('After.');
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('merges a rectangle of populated cells, preserves their inline content and splits it after reloading', () => {
+    const editor = makeEditor('| A | B | C |\n| --- | --- | --- |\n| **First** | [Term](snomed:123) | Z |\n| [@a] | `x\\|y` | W |');
+    try {
+      const positions: number[] = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'tableCell') positions.push(pos);
+      });
+      editor.commands.setCellSelection({ anchorCell: positions[0], headCell: positions[4] });
+      expect(editor.isActive('table')).toBe(true);
+      expect(canMergeMarkdownCells(editor)).toBe(true);
+      expect(mergeMarkdownCells(editor)).toBe(true);
+      const merged = editor.view.dom.querySelector('td[colspan="2"][rowspan="2"]');
+      expect(merged).toHaveTextContent('FirstTerm[@a]x|y');
+      expect(merged?.querySelectorAll('br')).toHaveLength(3);
+      const saved = markdown(editor);
+      expect(saved).toContain('| ^^ || W |');
+      expect(saved).toContain('[Term](snomed:123)');
+      expect(saved).toContain('[@a]');
+      validateMarkdownTableRoundTrip(editor, saved);
+      editor.commands.setContent(saved);
+      expect(editor.view.dom.querySelector('td[colspan="2"][rowspan="2"]')).not.toBeNull();
+      editor.commands.setTextSelection(firstCell(editor));
+      expect(editor.commands.splitCell()).toBe(true);
+      expect(editor.view.dom.querySelectorAll('td')).toHaveLength(6);
+      validateMarkdownTableRoundTrip(editor, markdown(editor));
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('allows horizontal header spans, but forbids merging across the header/body boundary', () => {
+    const editor = makeEditor('| A | B |\n| :--- | ---: |\n| X | Y |');
+    try {
+      const positions: number[] = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'tableHeader' || node.type.name === 'tableCell') positions.push(pos);
+      });
+      editor.commands.setCellSelection({ anchorCell: positions[0], headCell: positions[2] });
+      expect(canMergeMarkdownCells(editor)).toBe(false);
+      editor.commands.setCellSelection({ anchorCell: positions[0], headCell: positions[1] });
+      expect(mergeMarkdownCells(editor)).toBe(true);
+      expect(markdown(editor)).toContain('| A<br>B ||');
+      expect(markdown(editor)).toContain('| :--- | ---: |');
+      validateMarkdownTableRoundTrip(editor, markdown(editor));
     } finally {
       editor.destroy();
     }

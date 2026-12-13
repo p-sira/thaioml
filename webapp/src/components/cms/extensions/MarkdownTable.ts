@@ -1,26 +1,47 @@
 import { createDocument, getHTMLFromFragment, type Editor } from '@tiptap/core';
 import { Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { CellSelection, TableMap, selectedRect } from '@tiptap/pm/tables';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import type { MarkdownNodeSpec, MarkdownStorage } from 'tiptap-markdown';
+import multiMarkdownTable from 'markdown-it-multimd-table';
+import type MarkdownIt from 'markdown-it';
 
 type Alignment = 'left' | 'center' | 'right' | null;
 const alignment = (cell: ProseMirrorNode): Alignment =>
   ['left', 'center', 'right'].includes(cell.attrs.align) ? cell.attrs.align : null;
 const separators: Record<NonNullable<Alignment>, string> = { left: ':---', center: ':---:', right: '---:' };
 
+function columnAlignments(table: ProseMirrorNode, map: TableMap): Alignment[] {
+  return Array.from({ length: map.width }, (_, col) => {
+    const headerPos = map.map[col];
+    const header = table.nodeAt(headerPos)!;
+    if (map.findCell(headerPos).left === col) return alignment(header);
+    // A merged header has only one alignment attribute. Retain the alignment
+    // of its covered columns from the visible body cells where possible.
+    for (let row = 1; row < map.height; row++) {
+      const pos = map.map[row * map.width + col];
+      if (map.findCell(pos).left === col) {
+        const value = alignment(table.nodeAt(pos)!);
+        if (value) return value;
+      }
+    }
+    return alignment(header);
+  });
+}
+
 function tableIssue(table: ProseMirrorNode): string | null {
   const header = table.firstChild;
   if (!header?.childCount) return 'A table needs a header row.';
-  for (let row = 0; row < table.childCount; row++) {
-    const cells = table.child(row);
-    if (cells.childCount !== header.childCount) return 'Every table row must have the same number of columns.';
-    for (let col = 0; col < cells.childCount; col++) {
-      const cell = cells.child(col);
-      if (cell.attrs.colspan !== 1 || cell.attrs.rowspan !== 1) return 'Merged cells are not supported in Markdown tables.';
-      if (cell.type.name !== (row === 0 ? 'tableHeader' : 'tableCell')) return 'Only the first row may contain header cells.';
-      if (cell.childCount !== 1 || cell.firstChild?.type.name !== 'paragraph') return 'Use inline text and formatting within each table cell; lists and multiple paragraphs are not supported.';
-      if (row && alignment(cell) && alignment(cell) !== alignment(header.child(col))) return 'Markdown tables require one alignment per column.';
-    }
+  const map = TableMap.get(table);
+  if (map.problems?.length) return 'Every table row must cover the same number of columns without overlaps.';
+  const alignments = columnAlignments(table, map);
+  for (const pos of new Set(map.map)) {
+    const cell = table.nodeAt(pos)!;
+    const { top: row, left: col } = map.findCell(pos);
+    if (cell.type.name !== (row === 0 ? 'tableHeader' : 'tableCell')) return 'Only the first row may contain header cells.';
+    if (!row && cell.attrs.rowspan !== 1) return 'Header cells cannot be merged vertically with body cells.';
+    if (cell.childCount !== 1 || cell.firstChild?.type.name !== 'paragraph') return 'Use inline text and formatting within each table cell; lists and multiple paragraphs are not supported.';
+    if (row && alignment(cell) && alignment(cell) !== alignments[col]) return 'Markdown tables require one alignment per column.';
   }
   return null;
 }
@@ -44,9 +65,32 @@ export function markdownTableIssue(doc: ProseMirrorNode): string | null {
   return null;
 }
 
+const configuredParsers = new WeakSet<MarkdownIt>();
+
 // Use the normal inline serializer for links, marks and citation atoms.
 // The default table serializer drops alignment and literal pipe delimiters.
 const markdown: MarkdownNodeSpec = {
+  parse: {
+    setup(md) {
+      if (configuredParsers.has(md)) return;
+      configuredParsers.add(md);
+      md.use(multiMarkdownTable, { rowspan: true, multibody: false, autolabel: false });
+      // MultiMarkdown recognizes pipes inside code spans without unescaping
+      // them. GFM and the publication parser expect escaped table pipes.
+      md.core.ruler.after('inline', 'thaioml_table_code_pipes', state => {
+        let inTable = 0;
+        for (const token of state.tokens) {
+          if (token.type === 'table_open') inTable++;
+          else if (token.type === 'table_close') inTable--;
+          else if (inTable && token.type === 'inline') {
+            for (const child of token.children ?? []) {
+              if (child.type === 'code_inline') child.content = child.content.replace(/\\\|/g, '|');
+            }
+          }
+        }
+      });
+    },
+  },
   serialize(state, table) {
     if (tableIssue(table)) {
       // Keep complex pasted tables visible, but block changed-body saves until
@@ -59,26 +103,32 @@ const markdown: MarkdownNodeSpec = {
     const previous = buffer.inTable;
     buffer.inTable = true;
     try {
-      table.forEach((row, _, index) => {
-        state.write('| ');
-        row.forEach((cell, _, col) => {
-          if (col) state.write(' | ');
-          const start = buffer.out.length;
-          state.renderInline(cell.firstChild!, false);
-          buffer.out = buffer.out.slice(0, start) + buffer.out.slice(start).replace(/\|/g, '\\|');
-        });
-        state.write(' |');
+      const map = TableMap.get(table);
+      const alignments = columnAlignments(table, map);
+      for (let row = 0; row < map.height; row++) {
+        state.write('|');
+        for (let col = 0; col < map.width;) {
+          const pos = map.map[row * map.width + col];
+          const cell = table.nodeAt(pos)!;
+          const rect = map.findCell(pos);
+          state.write(' ');
+          if (rect.top < row) state.write('^^');
+          else {
+            const start = buffer.out.length;
+            state.renderInline(cell.firstChild!, false);
+            const content = buffer.out.slice(start).replace(/\|/g, '\\|');
+            buffer.out = buffer.out.slice(0, start) + (content === '^^' ? '\\^\\^' : content);
+          }
+          state.write(' ' + '|'.repeat(rect.right - rect.left));
+          col = rect.right;
+        }
         state.ensureNewLine();
-        if (index === 0) {
-          const columns: string[] = [];
-          row.forEach(cell => {
-            const align = alignment(cell);
-            columns.push(align ? separators[align] : '---');
-          });
+        if (row === 0) {
+          const columns = alignments.map(align => align ? separators[align] : '---');
           state.write('| ' + columns.join(' | ') + ' |');
           state.ensureNewLine();
         }
-      });
+      }
     } finally {
       buffer.inTable = previous;
     }
@@ -92,16 +142,47 @@ export const MarkdownTable = Table.extend({
 
 export const markdownTableExtensions = [MarkdownTable, TableRow, TableHeader, TableCell];
 
+export function canMergeMarkdownCells(editor: Editor) {
+  if (!editor.can().mergeCells()) return false;
+  const { top, bottom } = selectedRect(editor.state);
+  return top > 0 || bottom === 1;
+}
+
+export function mergeMarkdownCells(editor: Editor) {
+  if (!canMergeMarkdownCells(editor)) return false;
+  return editor.chain().focus().mergeCells().command(({ tr }) => {
+    // Native merge retains each source paragraph. Represent those paragraphs
+    // as line breaks in the single paragraph supported by our table format.
+    if (!(tr.selection instanceof CellSelection)) return true;
+    const { $anchorCell } = tr.selection;
+    const cell = $anchorCell.nodeAfter;
+    if (!cell || cell.childCount < 2) return true;
+    const schema = editor.schema;
+    let content = Fragment.empty;
+    for (let i = 0; i < cell.childCount; i++) {
+      const block = cell.child(i);
+      if (block.type !== schema.nodes.paragraph) return true;
+      if (i) content = content.append(Fragment.from(schema.nodes.hardBreak.create()));
+      content = content.append(block.content);
+    }
+    tr.replaceWith($anchorCell.pos + 1, $anchorCell.pos + cell.nodeSize - 1, schema.nodes.paragraph.create(null, content));
+    return true;
+  }).run();
+}
+
 // Newly inserted cells may have null alignment; the header is authoritative.
 export function tableSnapshot(doc: ProseMirrorNode) {
   return tables(doc).map(table => {
     const rows: unknown[][] = [];
-    const header = table.firstChild!;
-    table.forEach(row => {
+    const map = TableMap.get(table);
+    const alignments = columnAlignments(table, map);
+    table.forEach((row, rowOffset) => {
       const cells: unknown[] = [];
-      row.forEach((cell, _, col) => cells.push({
+      row.forEach((cell, cellOffset) => cells.push({
         type: cell.type.name,
-        alignment: alignment(header.child(col)),
+        alignment: alignments[map.findCell(rowOffset + cellOffset + 1).left],
+        colspan: cell.attrs.colspan,
+        rowspan: cell.attrs.rowspan,
         content: cell.content.toJSON(),
       }));
       rows.push(cells);

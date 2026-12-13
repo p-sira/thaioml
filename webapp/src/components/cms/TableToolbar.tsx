@@ -2,6 +2,7 @@
 
 import { useEditorState, type Editor } from '@tiptap/react';
 import { Table2 } from 'lucide-react';
+import { canMergeMarkdownCells, mergeMarkdownCells } from './extensions/MarkdownTable';
 
 export default function TableToolbar({ editor }: { editor: Editor }) {
   const controls = useEditorState({
@@ -12,6 +13,8 @@ export default function TableToolbar({ editor }: { editor: Editor }) {
       canInsert: current.can().insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
       canDeleteRow: current.can().deleteRow(),
       canDeleteColumn: current.can().deleteColumn(),
+      canMerge: canMergeMarkdownCells(current),
+      canSplit: current.can().splitCell(),
     }),
   });
   const style = 'px-2 py-1 rounded text-xs text-foreground-muted hover:text-foreground hover:bg-border/60 disabled:opacity-40 transition';
@@ -25,6 +28,8 @@ export default function TableToolbar({ editor }: { editor: Editor }) {
       {controls.inTable && <>
         <button type="button" className={style} onClick={() => editor.chain().focus().addRowAfter().run()}>Add row below</button>
         <button type="button" className={style} onClick={() => editor.chain().focus().addColumnAfter().run()}>Add column right</button>
+        <button type="button" className={style} disabled={!controls.canMerge} title="Select adjacent cells to merge" onClick={() => mergeMarkdownCells(editor)}>Merge cells</button>
+        <button type="button" className={style} disabled={!controls.canSplit} onClick={() => editor.chain().focus().splitCell().run()}>Split cell</button>
         <button type="button" className={style} disabled={controls.inHeader || !controls.canDeleteRow}
           onClick={() => editor.chain().focus().deleteRow().run()}>Delete row</button>
         <button type="button" className={style} disabled={!controls.canDeleteColumn}

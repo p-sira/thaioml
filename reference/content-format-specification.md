@@ -104,7 +104,15 @@ Highlight colors: `amber`, `emerald`, `sky`, `purple`, `rose`, `accent`. Text co
 
 ### Tables
 
-Use GFM pipe tables with one header row, a rectangular grid and one paragraph per cell. Inline formatting, SNOMED links, citations, literal escaped pipes and column alignment are supported. Studio provides an insert-table control and row/column insertion and deletion. Complex HTML tables, merged cells and multiple block elements per cell are not supported; Studio blocks saves of changed bodies when a table cannot be serialized and parsed back without changing its structure or cell content. Metadata-only saves preserve the original Markdown body.
+Use pipe tables with one header row, a rectangular grid and one paragraph per cell. Inline formatting, SNOMED links, citations, literal escaped pipes and column alignment are supported. Ordinary tables use GFM syntax; merged cells use MultiMarkdown spans. Consecutive closing pipes (`||`) extend a cell across columns, and `^^` continues the cell above into the next body row. Keep a space between pipes for an ordinary empty cell. Select adjacent cells in Studio and use Merge cells or Split cell; vertical merges cannot cross the header/body boundary. When merging populated cells, their paragraphs are joined with line breaks. Complex HTML tables and multiple block elements per cell remain unsupported. Studio blocks saves of changed bodies when a table cannot be serialized and parsed back without changing its structure or cell content. Metadata-only saves preserve the original Markdown body.
+
+```markdown
+| Category | Finding | Context |
+| --- | --- | --- |
+| First | A | B |
+| ^^ | C | D |
+| Second | Shared finding and context ||
+```
 
 ### Media
 
@@ -139,7 +147,7 @@ Published article links in rendered library documents display the target article
 
 ### Current rendering boundaries
 
-Stored syntax does not guarantee identical Studio and public presentation. The current public page supplies no custom Mermaid or GitHub-alert component: Mermaid remains code, exam alerts remain blockquotes; terminology links are resolved by the build plugin. Studio supports managed Markdown images but does not provide dedicated Mermaid editing. Check round-trip preservation before editing Mermaid blocks in Studio. The current `.md` compiler removes raw HTML tags, so highlight/color/comment wrappers retain their text but lose their markup publicly; Studio retains the wrappers and theme classes. Raw HTML line breaks in cells may also lose their formatting in the public renderer. These limitations must be updated when support changes.
+Stored syntax does not guarantee identical Studio and public presentation. The current public page supplies no custom Mermaid or GitHub-alert component: Mermaid remains code, exam alerts remain blockquotes; terminology links are resolved by the build plugin. Studio supports managed Markdown images but does not provide dedicated Mermaid editing. Check round-trip preservation before editing Mermaid blocks in Studio. The current `.md` compiler removes raw HTML tags, so highlight/color/comment wrappers retain their text but lose their markup publicly; Studio retains the wrappers and theme classes. Plain `<br>` tags within table cells are converted to Markdown line breaks in both public articles and Studio Preview. These limitations must be updated when support changes.
 
 Studio's read-only Preview mode renders the current unsaved teaching body using the publication citation and terminology plugins, the deployed terminology index, and library article styling. Private images use the authenticated media route. The preview does not execute raw HTML or MDX, and returning to the rich-text or Markdown editor preserves its existing state. Publication-specific credits, version information, and page navigation are omitted.
 

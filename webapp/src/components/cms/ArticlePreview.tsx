@@ -9,6 +9,8 @@ import remarkRehype from 'remark-rehype';
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
 import type { Root } from 'hast';
 import { remarkCitations } from '@/lib/remark-citations';
+import { remarkArticleTables } from '@/lib/remark-article-tables';
+import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
 import { articlePreviewAttributes } from '@/lib/article-preview';
 import { articleSlug, parseMediaPath } from '@/lib/article-media';
@@ -24,9 +26,11 @@ const articles = new Map(publishedArticles.map(({ path, data: { title, abstract 
 
 // Parse Markdown as data. Never evaluate draft MDX, HTML or JavaScript.
 const processor = unified().use(remarkParse).use(remarkGfm)
+  .use(remarkArticleTables)
   .use(remarkCitations).use(remarkThaiOMLLinker, terminology as TerminologyIndex)
   .use(remarkRehype, {
     handlers: {
+      ...flexiTableHandlers(),
       // Only the citation plugin produces this node; raw draft MDX is not parsed.
       mdxJsxTextElement(state, node) {
         return { type: 'element', tagName: 'sup', properties: {}, children: state.all(node) };
