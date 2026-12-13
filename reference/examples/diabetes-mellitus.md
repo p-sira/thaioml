@@ -14,9 +14,9 @@ tags:
   - diagnosis
   - glycemic-control
 editorial_division:
-  - Endocrinology
+  - Medicine
 editorial_section:
-  - Endocrinology / Diabetes
+  - Medicine / Endocrinology and Metabolism
 review_status: drafting
 abstract: >-
   Internal format example: diagnosis, insulin physiology and complication

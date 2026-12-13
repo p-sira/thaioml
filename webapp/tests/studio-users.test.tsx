@@ -55,7 +55,7 @@ it('lets a division editor manage sections and medical verification for another 
   target.publicMetadata.editorialSections = ['Bacteria'];
   target.privateMetadata.thaiomlCredentials = { verifiedMD: true, specialties: [] };
   getUserList.mockResolvedValue({ data: [target], totalCount: 1 });
-  jest.mocked(assignEditorialSections).mockResolvedValue({ error: null, sections: ['Bacteria', 'Viruses'] });
+  jest.mocked(assignEditorialSections).mockResolvedValue({ error: null, sections: ['Bacteria', 'Medicine / Cardiology'] });
 
   render(await search());
   fireEvent.click(screen.getByText('Medical verification'));
@@ -63,9 +63,10 @@ it('lets a division editor manage sections and medical verification for another 
   expect(screen.getByRole('checkbox', { name: 'Medical reviewer' })).toBeEnabled();
   expect(screen.queryByRole('checkbox', { name: 'Student reviewer' })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Author' })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Add editorial sections'), { target: { value: 'Viruses' } });
+  fireEvent.change(screen.getByLabelText('Editorial division'), { target: { value: 'Medicine' } });
+  fireEvent.change(screen.getByLabelText('Medicine section'), { target: { value: 'Medicine / Cardiology' } });
   fireEvent.click(screen.getByRole('button', { name: 'Assign Sections' }));
   expect(await screen.findByText('Sections assigned.')).toBeVisible();
-  expect(screen.getByText('Current editorial sections: Bacteria, Viruses')).toBeVisible();
-  expect(assignEditorialSections).toHaveBeenCalledWith('user_target', 'Viruses');
+  expect(screen.getByText('Current editorial sections: Bacteria, Medicine / Cardiology')).toBeVisible();
+  expect(assignEditorialSections).toHaveBeenCalledWith('user_target', ['Medicine / Cardiology']);
 });

@@ -30,11 +30,17 @@ const professorRequest: ReviewRequest = { kind: 'professional', reviewer: 'user_
 
 describe('Editorial credits and review custody', () => {
   it('uses saved section labels to authorize editorial decisions on an existing draft', async () => {
-    const actor = { userId: 'user_sira', roles: ['section_editor', 'author'], scope: { divisions: [], sections: ['Bacteria'] } };
-    const labeled = edit(initial, { editorial_section: ['Bacteria'] });
+    const actor = {
+      userId: 'user_sira', roles: ['section_editor', 'author'],
+      scope: { divisions: [], sections: ['Medicine / Cardiology'] },
+    };
+    const labeled = edit(initial, { editorial_division: ['Medicine'], editorial_section: ['Medicine / Cardiology'] });
     const approval = edit(labeled, { review_status: 'approved' });
     await expect(save(initial, labeled, actor)).rejects.toThrow('gain editorial access');
     await expect(save(labeled, approval, actor)).resolves.toContain('review_status: approved');
+
+    const pediatric = edit(initial, { editorial_division: ['Pediatrics'], editorial_section: ['Pediatrics / Cardiology'] });
+    await expect(save(pediatric, edit(pediatric, { review_status: 'approved' }), actor)).rejects.toThrow('requires an editor');
   });
 
   it('approves and permits publication after student review, preserving the review in history when the student becomes a co-author', async () => {
@@ -112,14 +118,29 @@ describe('Editorial credits and review custody', () => {
 
   it('allows editorial folder placement without invalidating independent medical review', async () => {
     const reviewed = await save(initial, initial, professor, professorRequest);
-    const reorganized = edit(reviewed, { editorial_division: 'Medical Microbiology, Microbiology', editorial_section: ['Bacteria'] });
-    await expect(save(reviewed, reorganized, professor)).rejects.toThrow('active author or an editor');
-    const saved = await save(reviewed, reorganized);
+    const legacy = edit(reviewed, { editorial_division: 'Medical Microbiology', editorial_section: 'Bacteria' });
+    const reorganized = edit(legacy, {
+      editorial_division: ['Microbiology', 'Medicine'], editorial_section: ['Bacteria', 'Medicine / Cardiology'],
+    });
+    await expect(save(legacy, reorganized, professor)).rejects.toThrow('active author or an editor');
+    const saved = await save(legacy, reorganized);
     expect(matter(saved).data).toMatchObject({
-      editorial_division: ['Microbiology'], editorial_section: ['Bacteria'], review_status: 'approved', reviewers: ['user_prof'],
+      editorial_division: ['Microbiology', 'Medicine'], editorial_section: ['Bacteria', 'Medicine / Cardiology'], review_status: 'approved', reviewers: ['user_prof'],
     });
     expect(matter(saved).data.review_history).toEqual(matter(reviewed).data.review_history);
     await expect(save(reviewed, edit(reviewed, { editorial_section: { invalid: true } }))).rejects.toThrow('text labels');
+  });
+
+  it('requires predefined folder labels and their parent division on article saves', async () => {
+    await expect(save(initial, edit(initial, { editorial_division: ['Teaching'] }))).rejects.toThrow('predefined list');
+    await expect(save(initial, edit(initial, { editorial_section: ['Medicine / Urology'] }))).rejects.toThrow('predefined list');
+    const missingParent = edit(initial, { editorial_division: ['Pediatrics'], editorial_section: ['Medicine / Cardiology'] });
+    await expect(save(initial, missingParent)).rejects.toThrow('Select the division');
+    await expect(save(missingParent, missingParent)).resolves.toContain('Medicine / Cardiology');
+
+    const placed = edit(missingParent, { editorial_division: ['Medicine', 'Pediatrics'] });
+    await expect(save(initial, placed)).resolves.toContain('Medicine / Cardiology');
+    await expect(save(placed, missingParent)).rejects.toThrow('Select the division');
   });
 
   it('rejects new review assignments for authors or users lacking the relevant role', async () => {

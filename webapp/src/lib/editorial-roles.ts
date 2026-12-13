@@ -36,5 +36,3 @@ export function canAssignEditorialRole(roles: string[], role: AssignableEditoria
   }
   return isUnrestrictedEditor(roles);
 }
-
-export const editorialSectionsInputLimit = 2000;

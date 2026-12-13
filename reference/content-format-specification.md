@@ -23,7 +23,7 @@ Workflow: `pitch → accepted → drafting → in_review → approved → publis
 | `snomed_id`, legacy `id` | Verified concept ID stored as a string. New Studio drafts use `snomed_id`; do not normalize unrelated legacy files. |
 | `snomed_fsn`, `type` | Optional strings: SNOMED fully specified name and category (`disorder`, `drug`, `substance`, `procedure`, `anatomy`). |
 | `parents`, `synonyms`, `specialty`, `tags` | Optional string arrays. Terminology IDs remain strings. |
-| `editorial_division`, `editorial_section` | Optional string arrays for overlapping Studio virtual folders. Legacy scalar labels are accepted. |
+| `editorial_division`, `editorial_section` | Optional string arrays for overlapping Studio virtual folders. New section labels use the full `Division / Section` path. Existing scalar and custom labels are supported. |
 | `abstract` | String: concise, reader-facing article summary (also used for editorial pitches and published article-link previews). |
 | `active_author`, `assigned_editor` | Clerk user ID strings identifying current workflow assignments. |
 | `authors`, `editors` | Cumulative arrays of credited contributors’ Clerk user IDs, independent of current assignments. |
@@ -52,7 +52,11 @@ The article footer shows the version, first publication date, latest substantive
 
 Article storage and slugs remain flat. Studio builds overlapping folders from specialties, explicit editorial divisions and sections, selected concept parents and tags, and classification links in recognized educational hubs. For example, an article may appear in both Microbiology / Bacteria and Infectious Diseases / Microbiology / Bacteria. Folder counts deduplicate articles within each folder; All articles includes every accessible draft. Search, workflow status and assignment tabs filter the selected folder. Uncategorized contains drafts without a folder.
 
-Active authors and editors can edit the explicit fields in Studio's metadata panel. Known sections use canonical paths; a custom section may specify a slash-separated path such as `Endocrinology / Diabetes`, or a single section under the sole explicit division. Division and section editor access uses explicit labels, with a full label match for slash-separated sections. Studio derives extra folder membership from hubs the viewer can access. Changes to folder placement leave assignments, file paths, and medical review validity intact. An author who also holds a scoped editor role cannot relabel an existing draft to grant themselves editorial access.
+Active authors and editors can select an editorial division in Studio's metadata panel, then select one of its sections or add the division alone. Selecting a section saves both the division (such as `Medicine`) and the full section path (such as `Medicine / Endocrinology and Metabolism`). An article can belong to multiple folders. Studio validates new labels against the [editorial taxonomy](../webapp/src/lib/editorial-taxonomy.ts) and preserves existing labels until removed.
+
+The clinical groups draw on the [Medical Council of Thailand's specialty and subspecialty listings](https://tmc.or.th/tcgme/file_download/%E0%B8%AA%E0%B8%B2%E0%B8%82%E0%B8%B2-%E0%B8%AD%E0%B8%99%E0%B8%B8%E0%B8%AA%E0%B8%B2%E0%B8%82%E0%B8%B2%20%E0%B8%97%E0%B8%B5%E0%B9%88%E0%B9%81%E0%B8%9E%E0%B8%97%E0%B8%A2%E0%B8%AA%E0%B8%A0%E0%B8%B2%E0%B8%A3%E0%B8%B1%E0%B8%9A%E0%B8%A3%E0%B8%AD%E0%B8%87%20TMC.pdf) and the [Royal College of Physicians](https://www.www2.rcpt.org/web/content/about-rcpt), [Royal College of Pediatricians](https://www.thaipediatrics.org/700/), and [Royal College of Orthopaedic Surgeons](https://www.rcost.or.th/th/%E0%B8%AD%E0%B8%99%E0%B8%B8%E0%B8%AA%E0%B8%B2%E0%B8%82%E0%B8%B2) groupings. Medical Science groups preclinical disciplines for Studio.
+
+Division and section editor access uses explicit labels. Section scopes match the full stored label, so `Medicine / Cardiology` and `Pediatrics / Cardiology` have independent scopes. Studio derives extra folder membership from hubs the viewer can access. Changes to folder placement leave assignments, file paths, and medical review validity intact. An author who also holds a scoped editor role cannot relabel an existing draft to grant themselves editorial access.
 
 ### Credit and review history
 

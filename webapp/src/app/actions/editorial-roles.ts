@@ -3,7 +3,8 @@
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { getUserRoles } from '@/lib/auth';
 import { editorialFolderValues } from '@/lib/editorial-folders';
-import { canAssignEditorialRole, canManageEditorialUsers, editorialSectionsInputLimit, isAssignableEditorialRole } from '@/lib/editorial-roles';
+import { editorialSectionDivisions, isEditorialSection } from '@/lib/editorial-taxonomy';
+import { canAssignEditorialRole, canManageEditorialUsers, isAssignableEditorialRole } from '@/lib/editorial-roles';
 
 const userId = /^user_[a-zA-Z0-9]{1,100}$/;
 
@@ -53,11 +54,10 @@ export async function assignEditorialSections(targetUserId: string, labels: unkn
     if (actor.id === targetUserId) {
       return { error: 'Another eligible editor must assign your editorial sections.' };
     }
-    if (typeof labels !== 'string' || labels.length > editorialSectionsInputLimit || /[\p{Cc}\p{Cf}]/u.test(labels)) {
-      return { error: 'Enter valid section labels separated by commas.' };
+    if (!Array.isArray(labels) || !labels.length || labels.length > editorialSectionDivisions.size
+      || !labels.every(isEditorialSection)) {
+      return { error: 'Select one or more predefined editorial sections.' };
     }
-    const requested = editorialFolderValues(labels);
-    if (!requested.length) return { error: 'Enter at least one section label.' };
 
     const client = await clerkClient();
     const target = await client.users.getUser(targetUserId);
@@ -65,7 +65,7 @@ export async function assignEditorialSections(targetUserId: string, labels: unkn
       return { error: 'Choose a section editor with a username.' };
     }
     const existing = editorialFolderValues(target.publicMetadata.editorialSections);
-    const sections = editorialFolderValues([...existing, ...requested]);
+    const sections = editorialFolderValues([...existing, ...labels]);
     if (sections.length === existing.length) return { error: null, sections: existing };
 
     const updated = await client.users.updateUserMetadata(target.id, { publicMetadata: { editorialSections: sections } });

@@ -5,8 +5,6 @@ const MICRO = 'Microbiology';
 const SYSTEM = 'Infections by system';
 const ANTIMICROBIALS = 'Antimicrobials';
 
-export const EDITORIAL_DIVISIONS = [ID, MICRO, 'Pharmacology'] as const;
-export const EDITORIAL_SECTIONS = ['Bacteria', 'Viruses', 'Fungi', 'Protozoa', 'Helminths', SYSTEM, ANTIMICROBIALS] as const;
 export const ALL_ARTICLES = 'all';
 export const UNCATEGORIZED = 'uncategorized';
 
@@ -35,7 +33,7 @@ export function editorialFolderValues(value: unknown): string[] {
 
 const knownPaths = new Map<string, string[]>([
   [key(MICRO), [MICRO]],
-  ...EDITORIAL_SECTIONS.slice(0, 5).map(label => [key(label), [MICRO, label]] as [string, string[]]),
+  ...['Bacteria', 'Viruses', 'Fungi', 'Protozoa', 'Helminths'].map(label => [key(label), [MICRO, label]] as [string, string[]]),
   [key(SYSTEM), [ID, SYSTEM]],
   [key(ANTIMICROBIALS), [ID, ANTIMICROBIALS]],
   ['laboratory diagnosis', [MICRO, 'Laboratory diagnosis']],

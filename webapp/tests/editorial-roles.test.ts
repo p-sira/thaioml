@@ -22,7 +22,7 @@ it.each([null, [], ['author'], ['student_reviewer'], ['reviewer'], ['section_edi
   jest.mocked(currentUser).mockResolvedValue(roles === null ? null : account('user_actor', roles));
   expect((await assignEditorialRoles('user_target', ['reviewer'])).error).toBeTruthy();
   expect((await assignEditorialRoles('user_actor', ['student_reviewer', 'reviewer'])).error).toBeTruthy();
-  expect((await assignEditorialSections('user_target', 'Bacteria')).error).toBeTruthy();
+  expect((await assignEditorialSections('user_target', ['Medicine / Cardiology'])).error).toBeTruthy();
   expect(clerkClient).not.toHaveBeenCalled();
 });
 
@@ -50,25 +50,25 @@ it.each(['division_editor', 'editor_in_chief', 'admin', 'editor'])('allows %s to
     ...target, publicMetadata: { ...target.publicMetadata, ...publicMetadata },
   }));
 
-  expect(await assignEditorialSections('user_target', ' BACTERIA, Teaching / Revision ')).toEqual({
-    error: null, sections: ['Bacteria', 'Teaching / Revision'],
+  expect(await assignEditorialSections('user_target', ['Medicine / Cardiology', 'Orthopedics / Spine'])).toEqual({
+    error: null, sections: ['Bacteria', 'Medicine / Cardiology', 'Orthopedics / Spine'],
   });
   expect(updateUserMetadata).toHaveBeenCalledWith('user_target', {
-    publicMetadata: { editorialSections: ['Bacteria', 'Teaching / Revision'] },
+    publicMetadata: { editorialSections: ['Bacteria', 'Medicine / Cardiology', 'Orthopedics / Spine'] },
   });
 });
 
 it('rejects self-assignment, invalid labels and targets without a section editor role', async () => {
   jest.mocked(currentUser).mockResolvedValue(account('user_actor', ['division_editor', 'section_editor']));
-  expect((await assignEditorialSections('user_actor', 'Bacteria')).error).toBeTruthy();
-  expect((await assignEditorialSections('user_target', ' , ')).error).toBeTruthy();
+  expect((await assignEditorialSections('user_actor', ['Medicine / Cardiology'])).error).toBeTruthy();
+  expect((await assignEditorialSections('user_target', ['Medicine / Urology'])).error).toBeTruthy();
   expect((await assignEditorialSections('user_target', ['Bacteria'])).error).toBeTruthy();
   expect(clerkClient).not.toHaveBeenCalled();
-  expect((await assignEditorialSections('user_target', 'Bacteria')).error).toBeTruthy();
+  expect((await assignEditorialSections('user_target', ['Medicine / Cardiology'])).error).toBeTruthy();
   const target = account('user_target', ['section_editor']);
-  target.publicMetadata.editorialSections = ['Bacteria'];
+  target.publicMetadata.editorialSections = ['Medicine / Cardiology'];
   getUser.mockResolvedValue(target);
-  expect(await assignEditorialSections('user_target', 'bacteria')).toEqual({ error: null, sections: ['Bacteria'] });
+  expect(await assignEditorialSections('user_target', ['Medicine / Cardiology'])).toEqual({ error: null, sections: ['Medicine / Cardiology'] });
   expect(updateUserMetadata).not.toHaveBeenCalled();
 });
 

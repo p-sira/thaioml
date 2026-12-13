@@ -10,7 +10,10 @@ import MediaPanel from './MediaPanel';
 import { MarkdownImage, validateMarkdownImageRoundTrip } from './extensions/MarkdownImage';
 import { articleSlug, mediaInventory } from '@/lib/article-media';
 import { importImageUrl } from '@/lib/import-image';
-import { EDITORIAL_DIVISIONS, EDITORIAL_SECTIONS, editorialFolderValues } from '@/lib/editorial-folders';
+import { editorialFolderValues } from '@/lib/editorial-folders';
+import { editorialSectionDivisions } from '@/lib/editorial-taxonomy';
+import EditorialFolderPicker, { EditorialFolderLabels } from './EditorialFolderPicker';
+import { FormField, fieldStyles } from '@/components/ui/FormField';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
@@ -591,10 +594,8 @@ export default function Editor({
         ...frontmatter,
         comments,
       };
-      for (const field of ['specialty', 'editorial_division', 'editorial_section']) {
-        if (typeof dataToSave[field] === 'string' && dataToSave[field] !== savedDocument.data[field]) {
-          dataToSave[field] = editorialFolderValues(dataToSave[field]);
-        }
+      if (typeof dataToSave.specialty === 'string' && dataToSave.specialty !== savedDocument.data.specialty) {
+        dataToSave.specialty = editorialFolderValues(dataToSave.specialty);
       }
 
       // The server records reviews against the already persisted document, not
@@ -721,6 +722,28 @@ export default function Editor({
 
   const handleFrontmatterChange = (key: string, value: unknown) => {
     setFrontmatter(prev => ({ ...prev, [key]: value }));
+  };
+
+  const addEditorialFolder = (division: string, section?: string) => {
+    setFrontmatter(previous => ({
+      ...previous,
+      editorial_division: editorialFolderValues([...editorialFolderValues(previous.editorial_division), division]),
+      ...(section && {
+        editorial_section: editorialFolderValues([...editorialFolderValues(previous.editorial_section), section]),
+      }),
+    }));
+  };
+
+  const removeEditorialDivision = (division: string) => {
+    setFrontmatter(previous => {
+      const sections = editorialFolderValues(previous.editorial_section);
+      const remaining = sections.filter(section => editorialSectionDivisions.get(section)?.toLowerCase() !== division.toLowerCase());
+      return {
+        ...previous,
+        editorial_division: editorialFolderValues(previous.editorial_division).filter(label => label !== division),
+        ...(remaining.length !== sections.length && { editorial_section: remaining }),
+      };
+    });
   };
 
   const handleAutoSuggestSnomed = async () => {
@@ -1499,36 +1522,19 @@ export default function Editor({
               </details>
               <div className="space-y-3 border-t border-border pt-3">
                 <h3 className="text-sm font-semibold text-foreground">Virtual folders</h3>
-                {([
-                  ['specialty', 'Specialties', []],
-                  ['editorial_division', 'Editorial divisions', EDITORIAL_DIVISIONS],
-                  ['editorial_section', 'Editorial sections', EDITORIAL_SECTIONS],
-                ] as const).map(([field, label, suggestions]) => (
-                  <div key={field}>
-                    <label htmlFor={`folder-${field}`} className="block text-sm font-medium text-foreground mb-1">{label}</label>
-                    <input
-                      id={`folder-${field}`}
-                      type="text"
-                      value={typeof frontmatter[field] === 'string' ? frontmatter[field] : editorialFolderValues(frontmatter[field]).join(', ')}
-                      onChange={e => handleFrontmatterChange(field, e.target.value)}
-                      disabled={!canEditContent}
-                      className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
-                      placeholder={field === 'editorial_section' ? 'Bacteria, Teaching / Revision' : field === 'editorial_division' ? 'Microbiology, Infectious Diseases' : 'Pediatrics, Endocrinology'}
-                    />
-                    {suggestions.length > 0 && <div className="flex flex-wrap gap-1 mt-1">
-                      {suggestions.map(suggestion => {
-                        const values = editorialFolderValues(frontmatter[field]);
-                        const selected = values.some(value => value.toLowerCase() === suggestion.toLowerCase());
-                        return <button type="button" key={suggestion} aria-pressed={selected} disabled={!canEditContent}
-                          className={`rounded border border-border px-2 py-0.5 text-xs ${selected ? 'bg-surface text-accent font-medium' : 'text-foreground-muted'}`}
-                          onClick={() => handleFrontmatterChange(field, (selected ? values.filter(value => value.toLowerCase() !== suggestion.toLowerCase()) : [...values, suggestion]).join(', '))}>
-                          {suggestion}
-                        </button>;
-                      })}
-                    </div>}
-                  </div>
-                ))}
-                <p className="text-xs text-foreground-muted">Separate multiple values with commas. Custom sections can use Division / Section paths. Folder membership does not move files or change assignments.</p>
+                <EditorialFolderLabels labels={editorialFolderValues(frontmatter.editorial_division)}
+                  disabled={!canEditContent || isSaving} onRemove={canEditContent ? removeEditorialDivision : undefined} />
+                <EditorialFolderLabels labels={editorialFolderValues(frontmatter.editorial_section)}
+                  disabled={!canEditContent || isSaving} onRemove={canEditContent ? section => handleFrontmatterChange(
+                    'editorial_section', editorialFolderValues(frontmatter.editorial_section).filter(label => label !== section),
+                  ) : undefined} />
+                {canEditContent && <EditorialFolderPicker disabled={isSaving} onSelect={addEditorialFolder} />}
+                <FormField label="Specialties" htmlFor="folder-specialty">
+                  <input id="folder-specialty" className={fieldStyles} type="text"
+                    value={typeof frontmatter.specialty === 'string' ? frontmatter.specialty : editorialFolderValues(frontmatter.specialty).join(', ')}
+                    onChange={event => handleFrontmatterChange('specialty', event.target.value)}
+                    disabled={!canEditContent || isSaving} placeholder="Pediatrics, Endocrinology" />
+                </FormField>
               </div>
 
               <div className="mb-3">

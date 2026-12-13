@@ -141,21 +141,29 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('edits overlapping virtual folder labels and saves them as arrays', async () => {
-    render(<Editor initialContent={sampleMarkdown} filePath="webapp/content/docs/editorial/hypertension.md"
+  it('replaces the division picker with its sections and saves overlapping folders', async () => {
+    const existing = sampleMarkdown.replace('review_status: drafting', 'review_status: drafting\neditorial_section: Bacteria');
+    render(<Editor initialContent={existing} filePath="webapp/content/docs/editorial/hypertension.md"
       isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
-    fireEvent.change(screen.getByLabelText('Editorial divisions'), {
-      target: { value: 'Medical Microbiology, Infectious Diseases' },
-    });
-    fireEvent.change(screen.getByLabelText('Editorial sections'), {
-      target: { value: 'Bacteria, Teaching / Revision' },
-    });
+    fireEvent.change(screen.getByLabelText('Editorial division'), { target: { value: 'Medicine' } });
+    expect(screen.queryByLabelText('Editorial division')).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Cardiology' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Urology' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change division' }));
+    fireEvent.change(screen.getByLabelText('Editorial division'), { target: { value: 'Medicine' } });
+    fireEvent.change(screen.getByLabelText('Medicine section'), { target: { value: 'Medicine / Cardiology' } });
+    fireEvent.change(screen.getByLabelText('Editorial division'), { target: { value: 'Orthopedics' } });
+    fireEvent.change(screen.getByLabelText('Orthopedics section'), { target: { value: 'Orthopedics / Spine' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Orthopedics' }));
+    expect(screen.queryByText('Orthopedics / Spine')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Editorial division'), { target: { value: 'Surgery' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Surgery only' }));
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalled());
     const saved = jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1];
-    expect(saved).toContain('editorial_division:\n  - Microbiology\n  - Infectious Diseases');
-    expect(saved).toContain('editorial_section:\n  - Bacteria\n  - Teaching / Revision');
+    expect(saved).toContain('editorial_division:\n  - Medicine\n  - Surgery');
+    expect(saved).toContain('editorial_section:\n  - Bacteria\n  - Medicine / Cardiology');
   });
 
   it('resolves a comment and updates frontmatter when saved to GitHub', async () => {

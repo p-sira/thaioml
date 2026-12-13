@@ -27,6 +27,14 @@ describe('Editorial virtual folders', () => {
     expect(editorialFolderValues([' Medical Microbiology ', 'Microbiology', 'constructor', null])).toEqual(['Microbiology', 'constructor']);
   });
 
+  it('keeps identically named sections under their own divisions', () => {
+    const adult = article('adult', { editorial_division: ['Medicine'], editorial_section: ['Medicine / Cardiology'] });
+    const pediatric = article('child', { editorial_division: ['Pediatrics'], editorial_section: ['Pediatrics / Cardiology'] });
+    const root = buildEditorialFolders([adult, pediatric]);
+    expect(findEditorialFolder(root, 'all/medicine/cardiology')?.articles).toEqual(new Set([adult.path]));
+    expect(findEditorialFolder(root, 'all/pediatrics/cardiology')?.articles).toEqual(new Set([pediatric.path]));
+  });
+
   it('uses only actual classification links to matching concepts and types in visible hubs', () => {
     const hub = article('bacteria', { snomed_id: '409822003', type: 'organism' });
     const microbe = article('microbe', { id: '123', type: 'organism' });

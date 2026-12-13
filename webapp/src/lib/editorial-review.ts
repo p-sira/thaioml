@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { parseArticleDocument, stringifyArticleDocument } from './article-document';
 import MarkdownIt from 'markdown-it';
 import { editorialFolderValues } from './editorial-folders';
+import { editorialDivisions, editorialSectionDivisions } from './editorial-taxonomy';
 import { canAccessEditorialMetadata, canEditEditorialMetadata, isEditorialRole, isUnrestrictedEditor, editorialUserId, name, names, type EditorialActor } from './editorial-access';
 
 export type ReviewKind = 'student' | 'professional';
@@ -142,8 +143,25 @@ export async function prepareEditorialDocument({
       && (!Array.isArray(value) || value.some(item => typeof item !== 'string'))) {
       throw new Error('Virtual folders must contain text labels.');
     }
-    data[key] = editorialFolderValues(value);
+    const prior = editorialFolderValues(before[key]);
+    const labels = editorialFolderValues(value);
+    const allowed = key === 'editorial_division' ? editorialDivisions : editorialSectionDivisions;
+    if (labels.some(label => !prior.includes(label) && !allowed.has(label))) {
+      throw new Error('Choose editorial divisions and sections from the predefined list.');
+    }
+    data[key] = labels;
   }
+
+  const divisions = editorialFolderValues(data.editorial_division).map(label => label.toLowerCase());
+  const priorDivisions = editorialFolderValues(before.editorial_division).map(label => label.toLowerCase());
+  const priorSections = editorialFolderValues(before.editorial_section);
+  for (const section of editorialFolderValues(data.editorial_section)) {
+    const division = editorialSectionDivisions.get(section)?.toLowerCase();
+    if (division && !divisions.includes(division) && (priorDivisions.includes(division) || !priorSections.includes(section))) {
+      throw new Error(`Select the division for ${section}.`);
+    }
+  }
+
   for (const key of creditKeys) {
     const prior = names(before[key]);
     const next = names(data[key]);
