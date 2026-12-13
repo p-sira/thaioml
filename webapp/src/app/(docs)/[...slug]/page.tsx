@@ -41,17 +41,24 @@ export default async function Page(props: {
     /* eslint-enable @next/next/no-img-element */
   }
 
+  function ArticleTable(props: ComponentPropsWithoutRef<'table'>) {
+    return <div className="my-4 overflow-x-auto">
+      <table {...props} className="my-0" />
+    </div>;
+  }
+
   return (
-    <div className="flex-1 w-full max-w-3xl mx-auto px-6 py-12">
+    <div className={`flex-1 w-full mx-auto ${isArticle ? 'max-w-5xl px-4 sm:px-6 lg:px-8 py-8 sm:py-10' : 'max-w-3xl px-6 py-12'}`}>
       {params.slug.length === 1 && params.slug[0] === 'contribute' && <ContributorRedirect />}
-      <ArticleAbstractPreviews key={page.url} className="prose prose-slate dark:prose-invert max-w-none
+      <ArticleAbstractPreviews key={page.url} className={`prose prose-slate dark:prose-invert max-w-none
         prose-headings:text-foreground prose-headings:font-semibold
         prose-p:text-foreground prose-p:leading-relaxed
         prose-code:text-foreground prose-code:bg-foreground/10 prose-code:rounded prose-code:px-1
         prose-pre:bg-foreground/5 prose-pre:border prose-pre:border-foreground/10
         prose-blockquote:border-foreground/30 prose-blockquote:text-foreground/70
-        prose-strong:text-foreground prose-li:text-foreground">
-        <MDX components={{ a: ArticleLink, img: ArticleImage, ...(isArticle ? { li: ArticleListItem } : {}) }} />
+        prose-strong:text-foreground prose-li:text-foreground
+        ${isArticle ? 'prose-h1:mb-5 prose-h2:mt-7 prose-h2:mb-3 prose-h3:mt-5 prose-h3:mb-2 prose-li:my-1' : ''}`}>
+        <MDX components={{ a: ArticleLink, img: ArticleImage, ...(isArticle ? { li: ArticleListItem, table: ArticleTable } : {}) }} />
       </ArticleAbstractPreviews>
       {isArticle && <ArticleCredits metadata={page.data} publication={(publications as Record<string, ArticlePublication>)[page.path.replace(/^articles\//, '')]} />}
     </div>
