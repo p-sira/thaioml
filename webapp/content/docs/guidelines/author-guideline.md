@@ -6,7 +6,7 @@ title: Author Guideline
 
 Authors (Contributors) are the primary creators of content on ThaiOML.
 
-- **Content Focus:** Articles must cater to medical students.
+- **Content Focus:** Articles must cater to medical students in Thailand. Prioritize locally relevant diseases, clinical practice, and Thai guidelines where supported by evidence; avoid unsupported claims about local prevalence or practice.
 - **Writing Style:** Follow the recommended style below, using concise bullets, meaningful headings, comparison tables where appropriate, and selective emphasis. Include high-yield facts specifically for the Thai National Licensing Exam (NL).
 - **Language:** Write the core content in English. Thai is permitted specifically for mnemonics. Thai is also allowed in parentheses for highly region-specific terms.
 - **Formatting & Visuals:** All content is written in Markdown. Integrate clinical images and `mermaid` flowcharts directly within the relevant bullet points rather than in separate figure sections.
@@ -27,7 +27,7 @@ Write information-dense but skimable teaching notes for medical students in dire
 
 ### Structure and language
 
-- Use the standard disease headings: Introduction, Pathophysiology, Presentation, Evaluation, Treatment, and Complications. For other topics, choose headings that follow their teaching structure.
+- Use the standard disease headings: Introduction, Pathophysiology, Presentation, Evaluation, Treatment, and Complications. Keep distinct clinical sections separate, especially Evaluation and Treatment. For other topics, choose headings that follow their teaching structure and omit empty sections.
 - Default to natural, concise fragments for definitions, findings, investigations, indications, and actions when the heading or parent bullet already supplies the subject and scope. Omit repeated disease names, obvious subjects, unnecessary linking verbs, generic introductions, and reminders.
 - Retain complete sentences when they best explain a mechanism, relationship, exception, or uncertainty. Preserve meaningful qualifiers and avoid ambiguous or telegraphic fragments.
 - Use short, specific group labels (e.g., Indications, Mechanism, Monitoring, Expected effect). Within long sections, use third-level headings for distinct clinical subjects when helpful.
