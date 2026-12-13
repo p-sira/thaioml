@@ -12,6 +12,7 @@ import ArticleListItem from '@/components/ArticleListItem';
 import ContributorRedirect from '@/components/ContributorRedirect';
 import { articlePreviewAttributes } from '@/lib/article-preview';
 import { parseMediaPath, publicMediaPath } from '@/lib/article-media';
+import { articleSocialMetadata } from '@/lib/social-metadata';
 import type { ComponentPropsWithoutRef } from 'react';
 
 export default async function Page(props: {
@@ -102,6 +103,11 @@ export async function generateMetadata(props: {
   const params = await props.params;
   const page = source.getPage(params.slug);
   if (!page) notFound();
+
+  if (params.slug[0] === 'articles') {
+    const publication = (publications as Record<string, ArticlePublication>)[page.path.replace(/^articles\//, '')];
+    return articleSocialMetadata(page.data, page.url, publication);
+  }
 
   return {
     title: page.data.title,

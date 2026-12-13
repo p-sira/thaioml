@@ -4,7 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "predev": "npm run generate:social-previews",
     "build": "next build",
+    "prebuild": "npm run generate:social-previews",
+    "generate:social-previews": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/generate-social-previews.tsx",
     "start": "next start",
     "lint": "eslint",
     "test": "jest",

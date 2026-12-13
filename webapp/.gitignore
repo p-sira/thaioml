@@ -42,6 +42,7 @@ next-env.d.ts
 /.source/
 /public/contribution-index/
 /public/studio-articles.json
+/public/social-preview/
 /.open-next/
 .wrangler/
 

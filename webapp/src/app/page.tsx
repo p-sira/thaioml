@@ -3,6 +3,7 @@ import { goToRandomArticle } from './actions/randomArticle'
 import { LibrarySearchBox } from '@/components/LibrarySearchBox'
 import { TrendingArticles } from '@/components/TrendingArticles'
 import { getPublishedArticleCount } from '@/lib/source'
+import { homeMetadata } from '@/lib/social-metadata'
 
 const disciplines = [
   { title: 'Clinical Microbiology', href: '/articles/medical-microbiology-394820005' },
@@ -12,6 +13,7 @@ const disciplines = [
 
 export const dynamic = 'force-static';
 export const revalidate = 86400;
+export const metadata = homeMetadata;
 
 export default async function Home() {
   return (
