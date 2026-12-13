@@ -4,7 +4,7 @@
   "main": "worker.js",
   "preview_urls": true,
   "rules": [
-    { "type": "Text", "globs": ["**/studio.html", "**/studio.rsc", "**/search.html", "**/search.rsc"], "fallthrough": true }
+    { "type": "Text", "globs": ["**/studio.html", "**/search.html"], "fallthrough": true }
   ],
   "compatibility_date": "2026-09-14",
   "compatibility_flags": [

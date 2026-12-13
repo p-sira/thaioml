@@ -2,9 +2,7 @@ import { env } from 'cloudflare:workers';
 import { createClerkClient } from '@clerk/backend';
 import { studioArticles } from './src/lib/studio-articles';
 import studioHtml from './.next/server/app/studio.html';
-import studioFlight from './.next/server/app/studio.rsc';
 import searchHtml from './.next/server/app/search.html';
-import searchFlight from './.next/server/app/search.rsc';
 import openNext from './.open-next/worker.js';
 
 // Next embeds the build's deployment ID in its prerendered HTML.
@@ -46,13 +44,12 @@ const worker = {
         return openNext.fetch(request, env, ctx);
       }
       const isSearch = pathname === '/search' || pathname === '/search/';
-      if (isSearch || pathname === '/studio' || pathname === '/studio/') {
-        const flight = request.headers.get('RSC') === '1';
-        const [html, rsc] = isSearch ? [searchHtml, searchFlight] : [studioHtml, studioFlight];
-        return new Response(request.method === 'HEAD' ? null : flight ? rsc : html, {
+      // Next selects the Flight response for the requested router state or segment.
+      if (!request.headers.has('RSC') && (isSearch || pathname === '/studio' || pathname === '/studio/')) {
+        return new Response(request.method === 'HEAD' ? null : isSearch ? searchHtml : studioHtml, {
           headers: {
-            'Content-Type': flight ? 'text/x-component' : 'text/html; charset=utf-8',
-            ...(!flight ? { 'Speculation-Rules': '"/speculation-rules.json"' } : {}),
+            'Content-Type': 'text/html; charset=utf-8',
+            'Speculation-Rules': '"/speculation-rules.json"',
             'Cache-Control': 'no-cache',
             Vary: 'RSC',
             ...(deploymentId ? { 'x-nextjs-deployment-id': deploymentId } : {}),
