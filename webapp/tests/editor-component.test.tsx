@@ -5,6 +5,7 @@ import * as githubActions from '@/app/actions/github';
 import { getSnomedSuggestion } from '@/app/actions/medical';
 import { EditorView } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
+import type { Editor as TiptapEditor } from '@tiptap/core';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 
 // Mock useRouter
@@ -18,6 +19,7 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/app/actions/github', () => ({
   saveMarkdownFile: jest.fn(async (_path: string, content: string) => ({ success: true, content, sha: 'saved-sha' })),
   moveMarkdownFile: jest.fn(),
+  loadArticleComparison: jest.fn(),
 }));
 
 // Mock medical actions
@@ -108,6 +110,127 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+  });
+
+  it('compares against the published body by default and can switch to the reviewed body', async () => {
+    const body = '# Heading\n\nUse aspirin for treatment.\n\n[Drug](snomed:123) is **important**.\n';
+    const edited = body.replace('aspirin', 'ibuprofen').replace('snomed:123', 'snomed:456').replace('**important**', '*important*');
+    const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting', review_history: [
+      { reviewer: 'user_prof', kind: 'professional', revision: 'a'.repeat(64), reviewed_at: '2026-12-10T12:00:00Z', recorded_by: 'user_prof' },
+    ] });
+    jest.mocked(githubActions.loadArticleComparison).mockImplementation(async (_path, base) => ({
+      success: true, comparison: base === 'published' ? { body } : { body: edited, reviewedAt: '2026-12-10T12:00:00Z' },
+    }));
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const toggle = screen.getByRole('button', { name: 'Show changes' });
+    const rich = () => container.querySelector('.ProseMirror')!;
+    fireEvent.click(toggle);
+    expect(await screen.findByText('No changes in the rich-text body.')).toBeVisible();
+    expect(screen.getByLabelText('Compare with')).toHaveValue('published');
+    expect(rich()).toHaveAttribute('contenteditable', 'false');
+    fireEvent.click(toggle);
+    expect(rich()).toHaveAttribute('contenteditable', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: edited } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(screen.getByRole('button', { name: 'Show changes' })).toHaveAttribute('aria-pressed', 'true');
+    await screen.findByText('Added or changed');
+    const removed = Array.from(rich().querySelectorAll('.article-diff-removed'));
+    expect(removed.map(node => node.textContent).join(' ')).toContain('aspirin');
+    expect(removed.some(node => node.getAttribute('title')?.includes('snomed:123'))).toBe(true);
+    expect(Array.from(rich().querySelectorAll('.article-diff-added')).map(node => node.textContent).join(' ')).toContain('ibuprofen');
+    expect(rich().querySelector('a[href="snomed:456"]')).not.toBeNull();
+    expect(rich().querySelector('em')).toHaveTextContent('important');
+    expect(screen.getByRole('button', { name: /save to github/i })).toBeDisabled();
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'reviewed' } });
+    expect(await screen.findByText('Reviewed 2026-12-10')).toBeVisible();
+    expect(screen.getByText('No changes in the rich-text body.')).toBeVisible();
+    expect(rich().querySelector('.article-diff-removed, .article-diff-added')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(rich().querySelector('.article-diff-removed, .article-diff-added')).toBeNull();
+    expect(rich()).toHaveAttribute('contenteditable', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await screen.findByRole('button', { name: 'Saved!' });
+    expect(parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]).content).toBe(edited);
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(await screen.findByText('Added or changed')).toBeVisible();
+    expect(screen.getByLabelText('Compare with')).toHaveValue('published');
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'reviewed' } });
+    expect(await screen.findByText('Reviewed 2026-12-10')).toBeVisible();
+    expect(githubActions.loadArticleComparison).toHaveBeenCalledTimes(2);
+    expect(githubActions.loadArticleComparison).toHaveBeenNthCalledWith(1, 'editorial/test.md', 'published');
+    expect(githubActions.loadArticleComparison).toHaveBeenNthCalledWith(2, 'editorial/test.md', 'reviewed');
+  });
+
+  it('preserves distant unchanged sections and displays changes to tables and citations', async () => {
+    const unchanged = 'Unchanged clinical information. '.repeat(150).trim();
+    const body = ['# Before', unchanged, '| Test | Result |', '| --- | --- |', '| A | Negative |', '', 'Evidence [@old].', '', 'Removed paragraph.'].join('\n\n').replace(/\|\n\n\|/g, '|\n|');
+    const edited = body.replace('# Before', '## After').replace('Negative', 'Positive').replace('[@old]', '[@new]').replace('\n\nRemoved paragraph.', '');
+    const source = stringifyArticleDocument(body, {
+      title: 'Draft', review_status: 'drafting',
+      references: [{ id: 'old', text: 'Old source' }, { id: 'new', text: 'New source' }],
+    });
+    jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body } });
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: edited } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const dom = container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor };
+    const doc = dom.editor.state.doc;
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    await screen.findByText('Added or changed');
+    expect(dom.querySelector('h2')).toHaveTextContent('After');
+    expect(dom.querySelector('table .article-diff-added')).toHaveTextContent('Positive');
+    expect(dom.querySelector('[data-citation-ids="new"]')).toHaveClass('article-diff-added');
+    expect(Array.from(dom.querySelectorAll('.article-diff-removed')).map(node => node.textContent).join(' ')).toContain('Removed paragraph.');
+    const unchangedParagraph = Array.from(dom.querySelectorAll('p')).find(node => node.textContent === unchanged);
+    expect(unchangedParagraph).toBeDefined();
+    expect(unchangedParagraph!.querySelector('.article-diff-added, .article-diff-removed')).toBeNull();
+    expect(unchangedParagraph).not.toHaveClass('article-diff-added');
+    act(() => { dom.editor.commands.insertContent('Unwanted edit'); });
+    expect(dom.editor.state.doc.eq(doc)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(dom.editor.state.doc.eq(doc)).toBe(true);
+  });
+
+  it('reports absent publication and review baselines without substituting the saved draft', async () => {
+    jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: null });
+    render(<Editor initialContent={sampleMarkdown} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(await screen.findByText('This article has no published revision.')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'reviewed' } });
+    expect(await screen.findByText('This article has no recorded review.')).toBeVisible();
+    expect(screen.queryByText('No changes in the rich-text body.')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'published' } });
+    expect(await screen.findByText('This article has no published revision.')).toBeVisible();
+    expect(githubActions.loadArticleComparison).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses the loaded published body when opening an unstaged revision', async () => {
+    render(<Editor initialContent={sampleMarkdown} initialSha="published-sha" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(await screen.findByText('No changes in the rich-text body.')).toBeVisible();
+    expect(githubActions.loadArticleComparison).not.toHaveBeenCalled();
+  });
+
+  it('does not refetch a pending comparison when the toggle is reopened', async () => {
+    let resolve!: (result: Awaited<ReturnType<typeof githubActions.loadArticleComparison>>) => void;
+    jest.mocked(githubActions.loadArticleComparison).mockReturnValueOnce(new Promise(result => { resolve = result; }));
+    render(<Editor initialContent={sampleMarkdown} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const toggle = screen.getByRole('button', { name: 'Show changes' });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(githubActions.loadArticleComparison).toHaveBeenCalledTimes(1);
+    await act(async () => resolve({ success: true, comparison: null }));
+    expect(await screen.findByText('This article has no published revision.')).toBeVisible();
   });
 
   it('keeps edited Markdown open and explains how to verify an interrupted save', async () => {

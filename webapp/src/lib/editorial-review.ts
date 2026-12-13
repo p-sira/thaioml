@@ -7,19 +7,13 @@ import MarkdownIt from 'markdown-it';
 import { editorialFolderValues } from './editorial-folders';
 import { editorialDivisions, editorialSectionDivisions } from './editorial-taxonomy';
 import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, isEditorialRole, isUnrestrictedEditor, editorialUserId, name, names, type EditorialActor } from './editorial-access';
+import { articleReviewHistory, type ReviewRecord } from './editorial';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
   kind: ReviewKind;
   reviewer: string;
   confirmed: true;
-}
-interface ReviewRecord {
-  reviewer: string;
-  kind: ReviewKind;
-  revision: string;
-  reviewed_at: string;
-  recorded_by: string;
 }
 
 const statuses = ['pitch', 'accepted', 'drafting', 'in_review', 'approved', 'published'];
@@ -60,16 +54,6 @@ export function articleRevisionFingerprint(body: string, data: Record<string, un
   }))).digest('hex');
 }
 
-function history(value: unknown): ReviewRecord[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((record): record is ReviewRecord =>
-    record && typeof record.reviewer === 'string' && editorialUserId.test(record.reviewer)
-    && ['student', 'professional'].includes(record.kind)
-    && typeof record.revision === 'string' && /^[a-f0-9]{64}$/.test(record.revision)
-    && typeof record.reviewed_at === 'string' && !Number.isNaN(Date.parse(record.reviewed_at))
-    && typeof record.recorded_by === 'string' && editorialUserId.test(record.recorded_by));
-}
-
 function same(a: unknown, b: unknown) {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 }
@@ -100,7 +84,7 @@ export function canAccessEditorialDocument(content: string, actor: EditorialActo
  */
 export async function prepareEditorialDocument({
   previous, proposed, actor, request, publishing = false, reviewerRoles,
-  now = new Date(),
+  now = new Date(), reviewSourceCommit,
 }: {
   previous: string | null;
   proposed: string;
@@ -109,6 +93,7 @@ export async function prepareEditorialDocument({
   publishing?: boolean;
   reviewerRoles: (userId: string) => Promise<string[]>;
   now?: Date;
+  reviewSourceCommit?: string;
 }): Promise<string> {
   if (!actor.userId || !actor.roles.some(isEditorialRole)) throw new ArticleInputError('Forbidden');
   const old = previous ? parseArticleDocument(previous) : null;
@@ -209,7 +194,7 @@ export async function prepareEditorialDocument({
   ))) throw new ArticleInputError('This workflow transition requires an editor.');
 
   // Never trust client-supplied review history, dates or reviewer credits.
-  const records = history(before.review_history);
+  const records = articleReviewHistory(before.review_history);
   if (request) {
     if (!old || changed || !['in_review', 'approved'].includes(oldStatus) || status !== oldStatus || publishing) {
       throw new ArticleInputError('Save the article in review before recording a review of that revision.');
@@ -228,7 +213,9 @@ export async function prepareEditorialDocument({
     const roles = reviewer === actor.userId ? actor.roles : await reviewerRoles(reviewer);
     if (!roles.includes(role)) throw new ArticleInputError('The reviewer does not have the required review role.');
     if (!records.some(record => record.kind === request.kind && record.reviewer === reviewer && record.revision === current)) {
-      records.push({ reviewer, kind: request.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.userId });
+      const record: ReviewRecord = { reviewer, kind: request.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.userId };
+      if (reviewSourceCommit && /^[a-f0-9]{40}$/.test(reviewSourceCommit)) record.source_commit = reviewSourceCommit;
+      records.push(record);
     }
     status = 'approved';
   }

@@ -75,6 +75,7 @@ Each completed review record contains:
 | `revision` | Opaque fingerprint computed by the server for the substantive content reviewed. |
 | `reviewed_at` | Server-recorded ISO timestamp of the confirmation. |
 | `recorded_by` | Authenticated Clerk user ID of the reviewer or the editor/administrator recording a proxy confirmation. |
+| `source_commit` | Optional server-recorded Git commit containing the saved draft that was reviewed. Older records may omit it. Used only to retrieve the comparison baseline; does not establish review credit. |
 
 The server computes the revision fingerprint conservatively from the body, author list, and content metadata, including references and terminology links. Assignment changes, editor credit, virtual folder division/section changes, and comments alone do not invalidate reviews; safe normalization of comment wrappers avoids treating annotation-only edits as substantive changes. Changes to the fingerprint invalidate current review credit and return approved articles to drafting unless an administrator or the editor-in-chief explicitly selects a different stage with an active author assigned. Earlier records remain in `review_history`. The server derives current review arrays and the medical review date from the valid confirmations; these fields cannot be supplied as proof of review by a client. Editorial approval and legacy status labels do not establish review credit. The stage override does not change review confirmation requirements.
 

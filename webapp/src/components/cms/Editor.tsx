@@ -21,7 +21,7 @@ import EditorialFolderMenu from './EditorialFolderMenu';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
-import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia } from '@/app/actions/github';
+import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia, loadArticleComparison } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import SnomedCandidateList from './SnomedCandidateList';
 import { SlashCommand, updateSlashCommandStorage } from './extensions/SlashCommand';
@@ -40,9 +40,11 @@ import SynonymEditor from './SynonymEditor';
 import { articleSynonyms, validateArticleSynonyms } from '@/lib/article-synonyms';
 import { defaultMatchCase, mappingTarget, mergeTerminologySuggestions, overlappingMapping, terminologyLinks, terminologyMatcher, terminologyTarget } from '@/lib/terminology';
 import { SnomedMappings, updateSnomedMappings } from './extensions/SnomedMappings';
+import { ArticleDiff, showArticleDiff, clearArticleDiff, lockArticleDiff } from './extensions/ArticleDiff';
+import type { ArticleComparison, ArticleComparisonBase } from '@/lib/article-comparison';
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
-import { contributorIds, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
+import { contributorIds, latestArticleReview, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
 import type { ArticlePublication } from '@/lib/article-publication';
 import {
   HighlightPickerDropdown,
@@ -86,6 +88,7 @@ import {
   Check,
   Eye,
   Pencil,
+  GitCompare,
 } from 'lucide-react';
 
 const ArticlePreview = lazy(() => import('./ArticlePreview'));
@@ -146,7 +149,12 @@ export default function Editor({
   const [rawMarkdown, setRawMarkdown] = useState<string | null>(null);
   const rawMode = rawMarkdown !== null;
   const [previewMode, setPreviewMode] = useState(false);
-  const richMode = !rawMode && !previewMode;
+  const [diffMode, setDiffMode] = useState(false);
+  const [diffBase, setDiffBase] = useState<ArticleComparisonBase>('published');
+  const [diffResult, setDiffResult] = useState<{ count: number; reviewedAt?: string } | { message: string } | null>(null);
+  const diffRequest = useRef(0);
+  const diffCache = useRef<Partial<Record<ArticleComparisonBase, { key: string; promise: Promise<ArticleComparison | null> }>>>({});
+  const richMode = !rawMode && !previewMode && !diffMode;
   const [reviewKind, setReviewKind] = useState<ReviewKind>('professional');
   const [reviewer, setReviewer] = useState('');
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
@@ -190,7 +198,7 @@ export default function Editor({
 
   const canEditContent = isEditor || (isAuthor && contributorIds(frontmatter.active_author).includes(normalizedUser.id));
   const overrideStage = isEditor && canOverrideStage && contributorIds(frontmatter.active_author).length > 0;
-  const canEditBody = canEditContent && frontmatter.review_status !== 'pitch' && !isSaving;
+  const canEditBody = canEditContent && frontmatter.review_status !== 'pitch' && !isSaving && !diffMode;
   const editorialSections = editorialFolderValues(frontmatter.editorial_section);
   const standaloneDivisions = editorialFolderValues(frontmatter.editorial_division).filter(division =>
     !editorialSections.some(section => editorialSectionDivisions.get(section)?.toLowerCase() === division.toLowerCase()),
@@ -291,6 +299,7 @@ export default function Editor({
         TextColorMark,
         Citation,
         SnomedMappings,
+        ArticleDiff,
       ],
       content: initialBody,
       editorProps: {
@@ -362,7 +371,7 @@ export default function Editor({
   // Listen to document clicks to synchronize active comment highlight
   useEffect(() => {
     const container = editorContainerRef.current;
-    if (!container) return;
+    if (!container || diffMode) return;
 
     const handleClick = (e: Event) => {
       const target = e.target as HTMLElement;
@@ -403,7 +412,7 @@ export default function Editor({
       container.removeEventListener('click', handleClick);
       container.removeEventListener('keydown', handleCitationKey, true);
     };
-  }, [editor, setIsSidebarOpen, frontmatter.review_status]);
+  }, [editor, setIsSidebarOpen, frontmatter.review_status, diffMode]);
 
   // Trigger creating a comment from current selection
   const handleTriggerAddComment = useCallback(() => {
@@ -451,7 +460,7 @@ export default function Editor({
   if (!editor) return null;
 
   function restoreBrowserDraft(draft: BrowserDraft) {
-    if (isSaving || hasUnsavedChanges || draft.baseSha !== savedSha || !editor) return;
+    if (isSaving || diffMode || hasUnsavedChanges || draft.baseSha !== savedSha || !editor) return;
     try {
       const { data } = parseArticleDocument(draft.metadata);
       if (rawMode) {
@@ -535,6 +544,61 @@ export default function Editor({
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Unable to switch editor mode.');
     }
+  };
+
+  const loadDiff = async (base: ArticleComparisonBase) => {
+    const request = ++diffRequest.current;
+    setDiffBase(base);
+    setDiffResult(null);
+    lockArticleDiff(editor);
+    try {
+      const review = latestArticleReview(savedDocument.data.review_history);
+      const key = base === 'published' ? 'published' : JSON.stringify(review ?? null);
+      let entry = diffCache.current[base];
+      if (!entry || entry.key !== key) {
+        // The initial unstaged source is either a published article or a new
+        // article. The editor already has everything needed for that baseline.
+        const known = base === 'published' && !initialIsStaged
+          ? (initialSha ? { body: initialDocument.content } : null)
+          : base === 'reviewed' && !review ? null : undefined;
+        const promise = known !== undefined ? Promise.resolve(known) : loadArticleComparison(filePath, base).then(result => {
+          if (!result.success) throw new Error(result.error);
+          return result.comparison;
+        });
+        entry = { key, promise };
+        diffCache.current[base] = entry;
+        // Share in-flight requests, but allow retry after a failure.
+        const pending = entry;
+        void promise.catch(() => {
+          if (diffCache.current[base] === pending) delete diffCache.current[base];
+        });
+      }
+      const comparison = await entry.promise;
+      if (request !== diffRequest.current || editor.isDestroyed) return;
+      if (!comparison) {
+        setDiffResult({ message: base === 'published' ? 'This article has no published revision.' : 'This article has no recorded review.' });
+      } else {
+        setDiffResult({
+          count: showArticleDiff(editor, comparison.body),
+          reviewedAt: comparison.reviewedAt,
+        });
+      }
+    } catch (error) {
+      if (request === diffRequest.current && !editor.isDestroyed) setDiffResult({ message: error instanceof Error ? error.message : 'Unable to load the comparison revision. Try again.' });
+    }
+  };
+
+  const toggleDiffMode = () => {
+    setSaveError('');
+    if (diffMode) {
+      diffRequest.current++;
+      clearArticleDiff(editor);
+      setDiffMode(false);
+      return;
+    }
+    setMediaOpen(false);
+    setDiffMode(true);
+    void loadDiff('published');
   };
 
   // Submit new pending comment
@@ -730,7 +794,7 @@ export default function Editor({
 
   // Save to GitHub
   const handleSave = async (reviewRequest?: { kind: ReviewKind; reviewer: string; confirmed: true }) => {
-    if (isSaving || (reviewRequest && !canRecordReview)) return;
+    if (isSaving || diffMode || (reviewRequest && !canRecordReview)) return;
     setIsSaving(true);
     setSaveSuccess(false);
     setSaveError('');
@@ -775,6 +839,7 @@ export default function Editor({
       });
       if (!result.success) throw new Error(result.error);
       if (publishing) {
+        diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: parseArticleDocument(result.content).content }) };
         browserDrafts.saved();
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
@@ -782,6 +847,13 @@ export default function Editor({
         setMessageDialog({ title: 'Article published', message: 'Article published to the content repository. The public library will update after the next successful deployment.', published: true });
       } else {
         const canonical = parseArticleDocument(result.content);
+        const review = latestArticleReview(canonical.data.review_history);
+        if (reviewRequest && review && JSON.stringify(review) !== JSON.stringify(latestArticleReview(savedDocument.data.review_history))) {
+          diffCache.current.reviewed = {
+            key: JSON.stringify(review),
+            promise: Promise.resolve({ body: canonical.content, reviewedAt: review.reviewed_at }),
+          };
+        }
         browserDrafts.saved();
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
@@ -989,7 +1061,7 @@ export default function Editor({
       <div className="flex-1 flex flex-col min-w-0 min-h-0" inert={isOverlayOpen}>
         {saveError && <p role="alert" className="p-3 text-red-600 whitespace-pre-line">{saveError}</p>}
         {browserDrafts.backupFailed && <p role="status" className="px-3 py-2 text-sm text-foreground-muted">Browser storage is unavailable. Copy any unsaved edits before closing or reloading.</p>}
-        <BrowserDraftRecovery drafts={browserDrafts.drafts} savedSha={savedSha} busy={isSaving || isLinking || isSuggesting}
+        <BrowserDraftRecovery drafts={browserDrafts.drafts} savedSha={savedSha} busy={isSaving || isLinking || isSuggesting || diffMode}
           dirty={hasUnsavedChanges} onRestore={restoreBrowserDraft} onDiscard={browserDrafts.discard} />
         {/* Full Rich Toolbar */}
         <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
@@ -1267,7 +1339,7 @@ export default function Editor({
 
           {/* Right Toolbar: Actions & Panels */}
           <div className="flex items-center gap-2 ml-auto">
-            {!previewMode && <button
+            {!previewMode && !diffMode && <button
               type="button"
               onClick={toggleMarkdownMode}
               aria-pressed={rawMode}
@@ -1278,7 +1350,18 @@ export default function Editor({
               <Code className="w-4 h-4" />
               <span>Markdown</span>
             </button>}
-            <button
+            {!rawMode && !previewMode && <button
+              type="button"
+              onClick={toggleDiffMode}
+              aria-pressed={diffMode}
+              disabled={!diffMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
+              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${diffMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
+              title="Compare the article body with its published or reviewed revision"
+            >
+              <GitCompare className="w-4 h-4" />
+              <span>Show changes</span>
+            </button>}
+            {!diffMode && <button
               type="button"
               onClick={() => { setMediaOpen(false); setPreviewMode(open => !open); }}
               aria-pressed={previewMode}
@@ -1288,7 +1371,7 @@ export default function Editor({
             >
               <Eye className="w-4 h-4" />
               <span>{previewMode ? 'Back to editor' : 'Preview'}</span>
-            </button>
+            </button>}
             {/* Sidebar toggle button */}
             {richMode && <button
               type="button"
@@ -1309,7 +1392,7 @@ export default function Editor({
             <button
               type="button"
               onClick={() => handleSave()}
-              disabled={isSaving || isLinking || isSuggesting}
+              disabled={isSaving || isLinking || isSuggesting || diffMode}
               className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
                 saveSuccess
                   ? 'bg-emerald-600 text-white'
@@ -1336,6 +1419,27 @@ export default function Editor({
           </div>
         </div>
 
+        {diffMode && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs border-b border-border bg-surface text-foreground-muted">
+          <label className="flex items-center gap-2">
+            Compare with
+            <select value={diffBase} onChange={event => void loadDiff(event.target.value as ArticleComparisonBase)} className="rounded-md border border-border bg-background px-2 py-1 text-foreground">
+              <option value="published">Last published</option>
+              <option value="reviewed">Last reviewed</option>
+            </select>
+          </label>
+          <span>Read-only</span>
+          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {diffResult === null ? <span className="flex items-center gap-1"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading comparison…</span>
+              : 'message' in diffResult ? <span>{diffResult.message}</span>
+              : <>
+                {diffResult.reviewedAt && <span>Reviewed {diffResult.reviewedAt.slice(0, 10)}</span>}
+                {diffResult.count > 0 ? <>
+                  <span className="theme-highlight-emerald px-1 rounded">Added or changed</span>
+                  <del className="theme-highlight-rose theme-text-red px-1 rounded">Removed</del>
+                </> : <span>No changes in the rich-text body.</span>}
+              </>}
+          </div>
+        </div>}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col">
         {mediaOpen && <MediaPanel editor={editor} slug={articleSlug(filePath)} inventory={mediaInventory(savedDocument.data.media_inventory)}
           busy={isSaving || isLinking || isSuggesting}
@@ -1467,7 +1571,7 @@ export default function Editor({
         ) : (
           <div
             ref={editorContainerRef}
-            hidden={!richMode}
+            hidden={rawMode || previewMode}
             className="flex-1 bg-background focus:outline-none [&>div]:min-h-full"
           >
             <EditorContent editor={editor} />

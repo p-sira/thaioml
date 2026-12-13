@@ -2,8 +2,9 @@
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { Octokit } from 'octokit';
 import matter from 'gray-matter';
-import { stringifyArticleDocument } from '@/lib/article-document';
-import { getMarkdownFile, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia } from '@/lib/studio-github';
+import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
+import { getMarkdownFile, getArticleComparison, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia } from '@/lib/studio-github';
+import { articleRevisionFingerprint } from '@/lib/editorial-review';
 import { moveMarkdownFile as publishAction, saveMarkdownFile as saveAction } from '@/app/actions/github';
 import { GET } from '@/app/api/studio/articles/route';
 import type { EditorialBatch } from '@/lib/editorial';
@@ -30,6 +31,7 @@ const draft = matter.stringify('# Bacteria\n\nTeaching content.\n', {
   assigned_reviewers: ['user_prof'], review_status: 'in_review',
 });
 const getContent = jest.fn();
+const listCommits = jest.fn();
 const getRepo = jest.fn();
 const getTree = jest.fn();
 const getRef = jest.fn();
@@ -46,7 +48,7 @@ const create = jest.fn();
 const requestReviewers = jest.fn();
 const getUserList = jest.fn();
 const getUser = jest.fn();
-const mockClient = { rest: { repos: { get: getRepo, getContent },
+const mockClient = { rest: { repos: { get: getRepo, getContent, listCommits },
   git: { getRef, getTree, createRef, getCommit, createBlob, createTree, createCommit, updateRef, getBlob }, pulls: { list, create, requestReviewers } } };
 const stored = (content: string, sha = 'saved-sha') => ({
   data: { type: 'file', content: Buffer.from(content).toString('base64'), sha },
@@ -135,9 +137,73 @@ describe('Editorial server actions', () => {
   it('blocks unassigned users from reading or mutating a draft', async () => {
     signIn('outsider', ['reviewer']);
     await expect(getMarkdownFile(draftPath)).resolves.toMatchObject({ content: null, forbidden: true });
+    await expect(getArticleComparison(draftPath, 'published')).rejects.toThrow('do not have access');
+    await expect(getArticleComparison(draftPath, 'reviewed')).rejects.toThrow('do not have access');
+    expect(listCommits).not.toHaveBeenCalled();
     await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('not assigned');
     expect(createRef).not.toHaveBeenCalled();
     expect(updateRef).not.toHaveBeenCalled();
+  });
+
+  it('loads the published body from the private editorial branch, independently of the draft', async () => {
+    signIn('sira', ['author']);
+    const published = stringifyArticleDocument('Published text.\n', { title: 'Bacteria', review_status: 'published' });
+    getContent.mockImplementation(async ({ path }) => path === draftPath ? stored(draft) : stored(published));
+    await expect(getArticleComparison(draftPath, 'published')).resolves.toEqual({ body: parseArticleDocument(published).content });
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: articlePath, ref: 'commit', repo: 'private-drafts' }));
+    expect(listCommits).not.toHaveBeenCalled();
+  });
+
+  it('finds the most recently reviewed content by verifying the recorded fingerprint in Git history', async () => {
+    signIn('sira', ['author']);
+    const original = parseArticleDocument(draft);
+    const reviewed = stringifyArticleDocument('Reviewed text.\n', original.data);
+    const parsed = parseArticleDocument(reviewed);
+    const record = { reviewer: 'user_prof', recorded_by: 'user_prof', kind: 'professional', reviewed_at: '2026-12-10T12:00:00Z', revision: articleRevisionFingerprint(parsed.content, parsed.data) };
+    const older = { ...record, reviewed_at: '2026-12-01T12:00:00Z', revision: articleRevisionFingerprint(original.content, original.data) };
+    const current = stringifyArticleDocument('New draft text.\n', { ...original.data, review_history: [record, older] });
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath && ref === 'commit') return stored(current);
+      if (path === draftPath && ref === 'old-review') return stored(draft, 'old-sha');
+      if (path === draftPath && ref === 'latest-review') return stored(reviewed, 'review-sha');
+      throw { status: 404 };
+    });
+    listCommits.mockResolvedValue({ data: [{ sha: 'old-review' }, { sha: 'latest-review' }] });
+    await expect(getArticleComparison(draftPath, 'reviewed')).resolves.toEqual({ body: parsed.content, reviewedAt: record.reviewed_at });
+    expect(listCommits).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, sha: 'commit', until: '2026-12-10T12:00:00.000Z', per_page: 2 }));
+  });
+
+  it('reads a newly recorded review directly from the trusted saved commit without searching history', async () => {
+    signIn('prof', ['reviewer']);
+    const sourceCommit = 'a'.repeat(40);
+    getRef.mockResolvedValue({ data: { object: { sha: sourceCommit } } });
+    const confirmed = await saveMarkdownFile(draftPath, draft, 'Review', 'saved-sha', request);
+    const parsed = parseArticleDocument(confirmed.content);
+    expect(parsed.data.review_history[0]).toMatchObject({ source_commit: sourceCommit, reviewer: 'user_prof' });
+    const current = stringifyArticleDocument('Revised body.\n', parsed.data);
+    getRef.mockResolvedValue({ data: { object: { sha: 'b'.repeat(40) } } });
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath && ref === sourceCommit) return stored(draft);
+      if (path === draftPath) return stored(current);
+      throw { status: 404 };
+    });
+    await expect(getArticleComparison(draftPath, 'reviewed')).resolves.toEqual({
+      body: parseArticleDocument(draft).content, reviewedAt: parsed.data.review_history[0].reviewed_at,
+    });
+    expect(listCommits).not.toHaveBeenCalled();
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, ref: sourceCommit }));
+  });
+
+  it('reports missing comparison baselines without falling back to the current draft', async () => {
+    signIn('sira', ['author']);
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(draft);
+      throw { status: 404 };
+    });
+    await expect(getArticleComparison(draftPath, 'published')).resolves.toBeNull();
+    await expect(getArticleComparison(draftPath, 'reviewed')).resolves.toBeNull();
+    expect(listCommits).not.toHaveBeenCalled();
+    await expect(getArticleComparison('../private.md', 'published')).rejects.toThrow('Invalid article path');
   });
 
   it('fails closed when private storage is missing, public, or inaccessible', async () => {

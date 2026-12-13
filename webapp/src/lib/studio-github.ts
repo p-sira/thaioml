@@ -3,7 +3,8 @@ import { ArticleInputError } from './article-input-error';
 
 import { Octokit } from 'octokit';
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
-import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
+import { parseArticleDocument, parseHistoricalArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
+import { readArticleFrontmatter } from '@/lib/article-frontmatter';
 import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
@@ -11,11 +12,13 @@ import { branchHead, EditorialBranchChangedError, gitBlobSha, listGitImages, rea
 import { upstreamStatus } from '@/lib/github-query';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from '@/lib/github-config';
-import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
+import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
 import {
   assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished,
-  prepareEditorialDocument, type ReviewRequest,
+  prepareEditorialDocument, articleRevisionFingerprint, type ReviewRequest,
 } from '@/lib/editorial-review';
+import { latestArticleReview } from '@/lib/editorial';
+import type { ArticleComparison, ArticleComparisonBase } from '@/lib/article-comparison';
 
 const getOctokit = () => new Octokit({
   auth: githubToken(),
@@ -210,7 +213,7 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
     if (reviewRequest && !initial.draftSha) throw new ArticleInputError('Save the editorial draft before recording a review.');
     report('validate contributor and review details');
     const proposed = trustedMediaDocument(initial.content, content, filePath);
-    const prepared = await prepareEditorialDocument({ previous: initial.content, proposed, actor, request: reviewRequest, reviewerRoles });
+    const prepared = await prepareEditorialDocument({ previous: initial.content, proposed, actor, request: reviewRequest, reviewerRoles, reviewSourceCommit: head });
     const canonical = await withContributorNames(initial.content, prepared);
     await commitEditorialFiles(octokit, repository, head, [{ path: filePath, content: canonical }],
       message || `Update ${filePath}`, commitIdentity(user), report);
@@ -234,6 +237,68 @@ export async function getMarkdownFile(filePath: string) {
     return { content: null, sha: null, isStaged: false, forbidden: true };
   }
   return { content, sha, isStaged: Boolean(draftSha), forbidden: false };
+}
+
+/** Resolve comparison targets from the authorized article at a pinned Git head.
+ * Review fingerprints describe content, not Git objects, so verify the
+ * fingerprint of a historical file rather than treating it as a blob SHA.
+ */
+export async function getArticleComparison(filePath: string, base: ArticleComparisonBase): Promise<ArticleComparison | null> {
+  assertArticlePath(filePath);
+  if (base !== 'published' && base !== 'reviewed') throw new ArticleInputError('Invalid comparison revision.');
+  const { actor } = await editorialUser();
+  const octokit = getOctokit();
+  const { repository, sha: head } = await getEditorialStore(octokit);
+  const publishedPath = filePath.replace(/^editorial\//, 'articles/');
+  const draft = await readFile(octokit, repository, filePath, head);
+  const source = draft ?? await readFile(octokit, repository, publishedPath, head);
+  if (!source) {
+    throw new ArticleInputError('The article is unavailable or you do not have access.', 403);
+  }
+  const { data } = readArticleFrontmatter(source.content);
+  if (!(draft ? canAccessEditorialMetadata(data, actor) : canEditEditorialMetadata(data, actor))) {
+    throw new ArticleInputError('The article is unavailable or you do not have access.', 403);
+  }
+  if (base === 'published') {
+    const published = draft ? await readFile(octokit, repository, publishedPath, head) : source;
+    return published ? { body: parseArticleDocument(published.content).content } : null;
+  }
+
+  const review = latestArticleReview(data.review_history);
+  if (!review) return null;
+  const match = (content: string) => {
+    const { content: body, data } = parseHistoricalArticleDocument(content);
+    return articleRevisionFingerprint(body, data) === review.revision ? { body, reviewedAt: review.reviewed_at } : null;
+  };
+
+  // New review records identify the exact commit of the confirmed saved draft.
+  // Resolve the same article path at that commit; never accept a client ref.
+  if (typeof review.source_commit === 'string' && /^[a-f0-9]{40}$/.test(review.source_commit)) {
+    const file = await readFile(octokit, repository, filePath, review.source_commit);
+    const result = file && match(file.content);
+    if (result) return result;
+    throw new ArticleInputError('The recorded reviewed revision could not be verified.');
+  }
+
+  // A review confirms the saved revision that existed when it was recorded.
+  // Restrict legacy lookups to that instant and a small number of candidates:
+  // Git commit timestamps have second precision, so adjacent saves can tie.
+  // Never scan an unbounded history inside a Worker request.
+  const until = new Date(review.reviewed_at).toISOString();
+  const checked = new Set<string>();
+  for (const path of [filePath, publishedPath]) {
+    const { data: commits } = await octokit.rest.repos.listCommits({
+      ...repository, sha: head, path, until, per_page: 2,
+    });
+    for (const commit of commits.slice(0, 2)) {
+      const file = await readFile(octokit, repository, path, commit.sha);
+      if (!file || checked.has(file.sha)) continue;
+      checked.add(file.sha);
+      const result = match(file.content);
+      if (result) return result;
+    }
+  }
+  throw new ArticleInputError('The exact reviewed revision could not be located near its recorded review date.');
 }
 
 export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null, report: (stage: string) => void = () => {}) {

@@ -43,6 +43,22 @@ export interface ReviewRecord {
   revision: string
   reviewed_at: string
   recorded_by: string
+  source_commit?: string
+}
+
+export function articleReviewHistory(value: unknown): ReviewRecord[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((record): record is ReviewRecord =>
+    record && typeof record.reviewer === 'string' && editorialUserId.test(record.reviewer)
+    && ['student', 'professional'].includes(record.kind)
+    && typeof record.revision === 'string' && /^[a-f0-9]{64}$/.test(record.revision)
+    && typeof record.reviewed_at === 'string' && !Number.isNaN(Date.parse(record.reviewed_at))
+    && typeof record.recorded_by === 'string' && editorialUserId.test(record.recorded_by));
+}
+
+export function latestArticleReview(value: unknown) {
+  return articleReviewHistory(value).reduce<ReviewRecord | undefined>((latest, record) =>
+    !latest || Date.parse(record.reviewed_at) >= Date.parse(latest.reviewed_at) ? record : latest, undefined);
 }
 
 export function contributorIds(value: unknown): string[] {
