@@ -2,11 +2,18 @@ import { env } from 'cloudflare:workers';
 import { createClerkClient } from '@clerk/backend';
 import { studioArticles } from './src/lib/studio-articles';
 import studioHtml from './.next/server/app/studio.html';
+import studioTree from './.next/server/app/studio.segments/_tree.segment.rsc';
+import studioPage from './.next/server/app/studio.segments/studio/__PAGE__.segment.rsc';
 import searchHtml from './.next/server/app/search.html';
 import openNext from './.open-next/worker.js';
 
 // Next embeds the build's deployment ID in its prerendered HTML.
 const deploymentId = studioHtml.match(/<html\b[^>]*\bdata-dpl-id="([^"]+)"/)?.[1];
+
+const studioSegments = new Map([
+  ['/_tree', studioTree],
+  ['/studio/__PAGE__', studioPage],
+]);
 
 const clerk = createClerkClient({
   publishableKey: env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
@@ -43,9 +50,29 @@ const worker = {
         }
         return openNext.fetch(request, env, ctx);
       }
+      const isStudio = pathname === '/studio' || pathname === '/studio/';
       const isSearch = pathname === '/search' || pathname === '/search/';
-      // Next selects the Flight response for the requested router state or segment.
-      if (!request.headers.has('RSC') && (isSearch || pathname === '/studio' || pathname === '/studio/')) {
+      const headers = request.headers;
+      // Only the two build-time segments of the public dashboard can skip OpenNext.
+      if (isStudio && request.method === 'GET' && deploymentId &&
+          headers.get('x-deployment-id') === deploymentId &&
+          headers.get('RSC') === '1' && headers.get('Next-Router-Prefetch') === '1' &&
+          !headers.has('Next-Router-State-Tree') && url.searchParams.size === 1 && url.searchParams.get('_rsc')) {
+        const body = studioSegments.get(headers.get('Next-Router-Segment-Prefetch'));
+        if (body) {
+          return new Response(body, {
+            headers: {
+              'Content-Type': 'text/x-component',
+              'Cache-Control': 'private, no-store',
+              Vary: 'rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch',
+              'x-nextjs-deployment-id': deploymentId,
+              'x-nextjs-postponed': '2',
+              'x-nextjs-prerender': '1',
+            },
+          });
+        }
+      }
+      if (!headers.has('RSC') && (isSearch || (isStudio && !headers.has('Next-Router-Segment-Prefetch')))) {
         return new Response(request.method === 'HEAD' ? null : isSearch ? searchHtml : studioHtml, {
           headers: {
             'Content-Type': 'text/html; charset=utf-8',

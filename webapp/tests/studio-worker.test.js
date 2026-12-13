@@ -7,6 +7,8 @@ import { loadEditorialBatch } from '@/lib/editorial-dashboard';
 jest.mock('cloudflare:workers', () => ({ env: {} }), { virtual: true });
 jest.mock('../.open-next/worker.js', () => ({ fetch: jest.fn() }), { virtual: true });
 jest.mock('../.next/server/app/studio.html', () => '<html data-dpl-id="current-build">Studio</html>', { virtual: true });
+jest.mock('../.next/server/app/studio.segments/_tree.segment.rsc', () => Uint8Array.of(1, 0, 255).buffer, { virtual: true });
+jest.mock('../.next/server/app/studio.segments/studio/__PAGE__.segment.rsc', () => Uint8Array.of(2, 0, 255).buffer, { virtual: true });
 jest.mock('../.next/server/app/search.html', () => 'Search HTML', { virtual: true });
 jest.mock('@clerk/backend', () => {
   const clerk = { authenticateRequest: jest.fn(), users: { getUser: jest.fn() } };
@@ -34,17 +36,64 @@ it('serves the static dashboard document without authorizing or loading drafts',
   expect(openNext.fetch).not.toHaveBeenCalled();
 });
 
-it.each(['/studio', '/search/'])('delegates Flight and segment prefetch requests for %s to Next.js', async (path) => {
-  for (const prefetchHeaders of [{}, { 'Next-Router-Prefetch': '1', 'Next-Router-Segment-Prefetch': '/_tree' }]) {
-    const headers = { RSC: '1', 'x-deployment-id': 'old-build', ...prefetchHeaders };
-    const response = new Response('Next.js Flight response');
-    openNext.fetch.mockResolvedValueOnce(response);
+const segmentHeaders = {
+  RSC: '1',
+  'Next-Router-Prefetch': '1',
+  'Next-Router-Segment-Prefetch': '/_tree',
+  'x-deployment-id': 'current-build',
+};
 
-    expect(await request(`${path}?_rsc=1`, { headers })).toBe(response);
-    const [forwarded] = openNext.fetch.mock.lastCall;
-    expect(forwarded.url).toBe(`https://example.com${path}?_rsc=1`);
-    expect(Object.fromEntries(forwarded.headers)).toEqual(Object.fromEntries(new Headers(headers)));
+describe.each(['/studio', '/studio/'])('Studio segment prefetches for %s', (path) => {
+  it.each([['/_tree', 1], ['/studio/__PAGE__', 2]])('serves the generated %s bytes', async (segment, byte) => {
+    const response = await request(`${path}?_rsc=1`, {
+      headers: { ...segmentHeaders, 'Next-Router-Segment-Prefetch': segment, 'Next-Url': '/test-article' },
+    });
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(Uint8Array.of(byte, 0, 255));
+    expect(Object.fromEntries(response.headers)).toEqual({
+      'content-type': 'text/x-component',
+      'cache-control': 'private, no-store',
+      vary: 'rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch',
+      'x-nextjs-deployment-id': 'current-build',
+      'x-nextjs-postponed': '2',
+      'x-nextjs-prerender': '1',
+    });
+    expect(openNext.fetch).not.toHaveBeenCalled();
+    expect(clerk.authenticateRequest).not.toHaveBeenCalled();
+  });
+});
+
+it.each([
+  ['HEAD', '/studio?_rsc=1', {}],
+  ['GET', '/studio?_rsc=1', { RSC: null }],
+  ['GET', '/studio?_rsc=1', { RSC: '0' }],
+  ['GET', '/studio?_rsc=1', { 'Next-Router-Prefetch': '2' }],
+  ['GET', '/studio?_rsc=1', { 'Next-Router-Prefetch': null, 'Next-Router-Segment-Prefetch': null }],
+  ['GET', '/studio?_rsc=1', { 'Next-Router-State-Tree': 'state' }],
+  ['GET', '/studio?_rsc=1', { 'x-deployment-id': null }],
+  ['GET', '/studio?_rsc=1', { 'x-deployment-id': 'old-build' }],
+  ['GET', '/studio?_rsc=1', { 'Next-Router-Segment-Prefetch': '/_full' }],
+  ['GET', '/studio?_rsc=1', { 'Next-Router-Segment-Prefetch': '/Studio/__PAGE__' }],
+  ['GET', '/studio', {}],
+  ['GET', '/studio?_rsc=', {}],
+  ['GET', '/studio?_rsc=1&_rsc=2', {}],
+  ['GET', '/studio/?_rsc=1&q=draft', {}],
+  ['GET', '/search/?_rsc=1', {}],
+  ['GET', '/studio/editorial/topic?_rsc=1', {}],
+])('delegates %s %s with header changes %j to OpenNext', async (method, path, overrides) => {
+  const headers = new Headers(segmentHeaders);
+  for (const [name, value] of Object.entries(overrides)) {
+    if (value === null) headers.delete(name);
+    else headers.set(name, value);
   }
+  const response = new Response('Next.js Flight response');
+  openNext.fetch.mockResolvedValueOnce(response);
+
+  expect(await request(path, { method, headers })).toBe(response);
+  const [forwarded] = openNext.fetch.mock.lastCall;
+  expect(forwarded.method).toBe(method);
+  expect(forwarded.url).toBe(`https://example.com${path}`);
+  expect(Object.fromEntries(forwarded.headers)).toEqual(Object.fromEntries(headers));
 });
 
 it('serves current versioned assets directly and delegates older versions to OpenNext', async () => {
