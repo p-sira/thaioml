@@ -150,7 +150,12 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     first.unmount();
 
     const second = render(<Editor {...props} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Restore browser draft' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Recover unsaved edits' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByRole('dialog', { name: 'Recover unsaved edits' })).not.toBeInTheDocument();
+    expect(localStorage.length).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Browser drafts' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Recover unsaved edits' })).getByRole('button', { name: 'Restore browser draft' }));
     expect(screen.getByText('Recover this edit.')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     expect(screen.getByDisplayValue('Recovered title')).toBeVisible();
@@ -160,7 +165,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     second.unmount();
 
     render(<Editor {...props} />);
-    expect(screen.queryByRole('region', { name: 'Browser draft recovery' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Browser drafts' })).not.toBeInTheDocument();
   });
 
   it('scopes cached copies to the account and article and keeps stale copies available for manual recovery', async () => {
@@ -172,19 +177,37 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     first.unmount();
 
     const otherAccount = render(<Editor {...props} currentUser={{ ...mockCurrentUser, id: 'user_other' }} />);
-    expect(screen.queryByRole('region', { name: 'Browser draft recovery' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Browser drafts' })).not.toBeInTheDocument();
     otherAccount.unmount();
     const otherArticle = render(<Editor {...props} filePath="editorial/other.md" />);
-    expect(screen.queryByRole('region', { name: 'Browser draft recovery' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Browser drafts' })).not.toBeInTheDocument();
     otherArticle.unmount();
 
     render(<Editor {...props} initialSha="new-revision" />);
+    expect(screen.getByRole('dialog', { name: 'Recover unsaved edits' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Restore browser draft' })).not.toBeInTheDocument();
     expect(screen.getByText(/GitHub has changed since this copy/)).toBeVisible();
     fireEvent.click(screen.getByText('View or copy Markdown'));
     expect((screen.getByLabelText('Browser draft Markdown') as HTMLTextAreaElement).value).toContain('Older unsaved edit.');
     fireEvent.click(screen.getByRole('button', { name: 'Delete browser copy' }));
-    expect(screen.queryByRole('region', { name: 'Browser draft recovery' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Recover unsaved edits' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Browser drafts' })).not.toBeInTheDocument();
+  });
+
+  it('prompts for recovery after a refresh when the only edit is a submitted reply', async () => {
+    const props = { initialContent: sampleMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, currentUser: mockCurrentUser };
+    const first = render(<Editor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Comments\b/i }));
+    fireEvent.click(screen.getByRole('button', { name: /reply\.\.\./i }));
+    fireEvent.change(screen.getByPlaceholderText(/reply to this thread/i), { target: { value: 'Reply to recover' } });
+    fireEvent.click(screen.getByRole('button', { name: /^reply$/i }));
+    first.unmount();
+
+    render(<Editor {...props} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Recover unsaved edits' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore browser draft' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Comments\b/i }));
+    expect(screen.getByText('Reply to recover')).toBeVisible();
   });
 
   it('edits and saves exact Markdown without exposing article metadata or containers', async () => {

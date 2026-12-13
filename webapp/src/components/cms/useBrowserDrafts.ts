@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { stringifyArticleDocument } from '@/lib/article-document';
 
 interface Draft {
@@ -59,7 +59,8 @@ export function useBrowserDrafts(userId: string | null, path: string, baseSha: s
     activeKey.current = null;
   }
 
-  useEffect(() => {
+  // Persist the committed edit before the browser can paint or handle a reload.
+  useLayoutEffect(() => {
     if (!prefix) return;
     let failed = false;
     try {
