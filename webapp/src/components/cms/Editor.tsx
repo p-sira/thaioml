@@ -12,7 +12,8 @@ import { articleSlug, mediaInventory } from '@/lib/article-media';
 import { importImageUrl } from '@/lib/import-image';
 import { editorialFolderValues } from '@/lib/editorial-folders';
 import { editorialSectionDivisions } from '@/lib/editorial-taxonomy';
-import EditorialFolderPicker, { EditorialFolderLabels } from './EditorialFolderPicker';
+import { EditorialFolderLabels } from './EditorialFolderPicker';
+import EditorialFolderMenu from './EditorialFolderMenu';
 import { FormField, fieldStyles } from '@/components/ui/FormField';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
@@ -166,6 +167,10 @@ export default function Editor({
 
   const canEditContent = isEditor || (isAuthor && contributorIds(frontmatter.active_author).includes(normalizedUser.id));
   const canEditBody = canEditContent && frontmatter.review_status !== 'pitch' && !isSaving;
+  const editorialSections = editorialFolderValues(frontmatter.editorial_section);
+  const standaloneDivisions = editorialFolderValues(frontmatter.editorial_division).filter(division =>
+    !editorialSections.some(section => editorialSectionDivisions.get(section)?.toLowerCase() === division.toLowerCase()),
+  );
 
   // Comments state initialized from frontmatter
   const [comments, setComments] = useState<CommentThread[]>(() =>
@@ -734,14 +739,18 @@ export default function Editor({
     }));
   };
 
-  const removeEditorialDivision = (division: string) => {
+  const removeEditorialSection = (section: string) => {
     setFrontmatter(previous => {
-      const sections = editorialFolderValues(previous.editorial_section);
-      const remaining = sections.filter(section => editorialSectionDivisions.get(section)?.toLowerCase() !== division.toLowerCase());
+      const sections = editorialFolderValues(previous.editorial_section).filter(label => label !== section);
+      const division = editorialSectionDivisions.get(section);
+      const removeParent = division && !sections.some(label => editorialSectionDivisions.get(label) === division);
       return {
         ...previous,
-        editorial_division: editorialFolderValues(previous.editorial_division).filter(label => label !== division),
-        ...(remaining.length !== sections.length && { editorial_section: remaining }),
+        editorial_section: sections,
+        ...(removeParent && {
+          editorial_division: editorialFolderValues(previous.editorial_division)
+            .filter(label => label.toLowerCase() !== division.toLowerCase()),
+        }),
       };
     });
   };
@@ -1522,13 +1531,15 @@ export default function Editor({
               </details>
               <div className="space-y-3 border-t border-border pt-3">
                 <h3 className="text-sm font-semibold text-foreground">Virtual folders</h3>
-                <EditorialFolderLabels labels={editorialFolderValues(frontmatter.editorial_division)}
-                  disabled={!canEditContent || isSaving} onRemove={canEditContent ? removeEditorialDivision : undefined} />
-                <EditorialFolderLabels labels={editorialFolderValues(frontmatter.editorial_section)}
-                  disabled={!canEditContent || isSaving} onRemove={canEditContent ? section => handleFrontmatterChange(
-                    'editorial_section', editorialFolderValues(frontmatter.editorial_section).filter(label => label !== section),
-                  ) : undefined} />
-                {canEditContent && <EditorialFolderPicker disabled={isSaving} onSelect={addEditorialFolder} />}
+                <div className="flex flex-wrap gap-1 empty:hidden">
+                  <EditorialFolderLabels labels={standaloneDivisions} disabled={isSaving}
+                    onRemove={canEditContent ? division => handleFrontmatterChange(
+                      'editorial_division', editorialFolderValues(frontmatter.editorial_division).filter(label => label !== division),
+                    ) : undefined} />
+                  <EditorialFolderLabels labels={editorialSections} disabled={isSaving}
+                    onRemove={canEditContent ? removeEditorialSection : undefined} />
+                </div>
+                {canEditContent && <EditorialFolderMenu disabled={isSaving} onSelect={addEditorialFolder} />}
                 <FormField label="Specialties" htmlFor="folder-specialty">
                   <input id="folder-specialty" className={fieldStyles} type="text"
                     value={typeof frontmatter.specialty === 'string' ? frontmatter.specialty : editorialFolderValues(frontmatter.specialty).join(', ')}
