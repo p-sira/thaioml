@@ -112,6 +112,11 @@ body {
   cursor: text;
 }
 
+/* A row's first or last cell may be inside the grid when cells span rows. */
+.prose:not(.ProseMirror) :where(th, td):not(:where(.not-prose, .not-prose *)) {
+  padding-inline: 0.5rem;
+}
+
 /* =========================================================================
    Theme-Adaptive Highlights & Text Colors
    ========================================================================= */
