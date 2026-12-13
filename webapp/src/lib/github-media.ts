@@ -4,8 +4,11 @@ import { maxImageBytes, mediaIdPattern } from './article-media';
 import { verifiedImage } from './image-bytes';
 
 type Repository = { owner: string; repo: string };
-export type GitChange = { path: string; bytes: Buffer | null | (() => Promise<Buffer>) };
+export type GitChange =
+  | { path: string; content: string; bytes?: never }
+  | { path: string; bytes: Buffer | null | (() => Promise<Buffer>); content?: never };
 export type CommitIdentity = { name: string; email: string };
+export type GitTree = Awaited<ReturnType<Octokit['rest']['git']['createTree']>>['data'];
 
 export function gitBlobSha(bytes: Buffer) {
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
@@ -46,11 +49,16 @@ export async function listGitImages(octokit: Octokit, repository: Repository, di
  * If another writer advances the branch, updateRef rejects the stale parent.
  */
 export async function commitFiles(octokit: Octokit, repository: Repository, branch: string, head: string, changes: GitChange[], message: string, identity: CommitIdentity,
-  augment?: (oldTree: string, newTree: string) => Promise<{ path: string; content: string | null }[]>,
+  augment?: (oldRoot: string, stagedTree: Promise<GitTree>) => Promise<{ path: string; content: string | null }[]>,
 ) {
   const { data: parent } = await octokit.rest.git.getCommit({ ...repository, commit_sha: head });
-  const tree: { path: string; mode: '100644'; type: 'blob'; sha: string | null }[] = [];
+  const tree: ({ path: string; mode: '100644'; type: 'blob' } & ({ sha: string | null } | { content: string }))[] = [];
   for (const change of changes) {
+    const entry = { path: change.path, mode: '100644', type: 'blob' } as const;
+    if (change.content !== undefined) {
+      tree.push({ ...entry, content: change.content });
+      continue;
+    }
     let sha: string | null = null;
     if (change.bytes !== null) {
       const bytes = typeof change.bytes === 'function' ? await change.bytes() : change.bytes;
@@ -58,12 +66,12 @@ export async function commitFiles(octokit: Octokit, repository: Repository, bran
       sha = blob.data.sha;
       if (sha !== gitBlobSha(bytes)) throw new Error('GitHub returned an unexpected blob identifier.');
     }
-    tree.push({ path: change.path, mode: '100644', type: 'blob', sha });
+    tree.push({ ...entry, sha });
   }
-  const { data: nextTree } = await octokit.rest.git.createTree({ ...repository, base_tree: parent.tree.sha, tree });
+  const stagedTree = octokit.rest.git.createTree({ ...repository, base_tree: parent.tree.sha, tree }).then(({ data }) => data);
+  const [nextTree, additions] = await Promise.all([stagedTree, augment?.(parent.tree.sha, stagedTree)]);
   let finalTree = nextTree.sha;
-  if (augment) {
-    const additions = await augment(parent.tree.sha, finalTree);
+  if (additions?.length) {
     const { data } = await octokit.rest.git.createTree({
       ...repository, base_tree: finalTree,
       tree: additions.map(({ path, content }) => ({

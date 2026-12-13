@@ -56,6 +56,7 @@ const proposedStatus = (content: string, review_status: string) => {
   return matter.stringify(parsed.content, { ...parsed.data, review_status });
 };
 const treeOid = 'a'.repeat(40);
+const stagedRoot = { sha: 'next-tree', truncated: false, tree: [{ path: 'editorial', type: 'tree', sha: 'editorial' }] };
 const treeEntry = (name: string, oid: string) => ({ name, oid, type: 'blob', mode: 0o100644 });
 const githubResult = (repository: unknown) => Response.json({ data: { repository } });
 const treeResult = (entries: ReturnType<typeof treeEntry>[]) => githubResult({
@@ -102,7 +103,7 @@ describe('Editorial server actions', () => {
     });
     getCommit.mockResolvedValue({ data: { tree: { sha: 'parent-tree' } } });
     createBlob.mockImplementation(async ({ content }) => ({ data: { sha: gitBlobSha(Buffer.from(content, 'base64')) } }));
-    createTree.mockResolvedValue({ data: { sha: 'next-tree' } });
+    createTree.mockResolvedValue({ data: stagedRoot });
     createCommit.mockResolvedValue({ data: { sha: 'next-commit' } });
     updateRef.mockResolvedValue({ data: { object: { sha: 'next-commit' } } });
     getTree.mockImplementation(async ({ tree_sha }) => {
@@ -111,7 +112,8 @@ describe('Editorial server actions', () => {
       if (folder) return { data: { tree: [{ path: folder, type: 'tree', sha: folder }] } };
       const staged = createTree.mock.calls.filter(([value]) => value.repo === 'private-drafts')
         .flatMap(([value]) => value.tree).reverse().find(entry => entry.path === draftPath);
-      return { data: { tree: staged?.sha ? [{ path: 'bacteria.md', sha: staged.sha, type: 'blob', mode: '100644' }] : [] } };
+      const sha = staged?.content === undefined ? staged?.sha : gitBlobSha(Buffer.from(staged.content));
+      return { data: { tree: sha ? [{ path: 'bacteria.md', sha, type: 'blob', mode: '100644' }] : [] } };
     });
   });
   afterEach(() => { globalThis.fetch = originalFetch; });
@@ -268,10 +270,21 @@ describe('Editorial server actions', () => {
 
   it('keeps the editorial ref untouched if the index tree cannot be staged', async () => {
     signIn('sira', ['editor']);
-    createTree.mockResolvedValueOnce({ data: { sha: 'next-tree' } }).mockRejectedValueOnce(new Error('Index write failed'));
+    createTree.mockResolvedValueOnce({ data: stagedRoot }).mockRejectedValueOnce(new Error('Index write failed'));
     await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('Index write failed');
     expect(createCommit).not.toHaveBeenCalled();
     expect(updateRef).not.toHaveBeenCalled();
+  });
+
+  it('fetches the root separately when GitHub truncates the staged tree', async () => {
+    signIn('sira', ['editor']);
+    createTree.mockResolvedValueOnce({ data: { ...stagedRoot, tree: [], truncated: true } });
+    await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(getTree.mock.calls.map(([{ tree_sha }]) => tree_sha)).toEqual(['next-tree', 'editorial']);
+    expect(createTree).toHaveBeenLastCalledWith(expect.objectContaining({ tree: [
+      expect.objectContaining({ path: shardPath(0) }),
+      expect.objectContaining({ path: manifestPath }),
+    ] }));
   });
 
   it('requires an editorial account and a valid cursor before querying GitHub', async () => {
@@ -306,6 +319,11 @@ describe('Editorial server actions', () => {
     getUser.mockResolvedValue({ publicMetadata: { roles: ['reviewer'] } });
     const result = await saveMarkdownFile(draftPath, draft, 'Record review', 'saved-sha', request);
     expect(result.sha).toBe(gitBlobSha(Buffer.from(result.content)));
+    expect(createBlob).not.toHaveBeenCalled();
+    expect(createTree).toHaveBeenNthCalledWith(1, expect.objectContaining({ tree: [
+      { path: draftPath, mode: '100644', type: 'blob', content: result.content },
+    ] }));
+    expect(getTree.mock.calls.map(([{ tree_sha }]) => tree_sha)).toEqual(['editorial']);
     expect(matter(result.content).data).toMatchObject({ reviewers: ['user_prof'], review_status: 'approved' });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', base_tree: 'next-tree', tree: [
       expect.objectContaining({ path: shardPath(0), content: expect.stringContaining('"review_status":"approved"') }),
@@ -321,7 +339,7 @@ describe('Editorial server actions', () => {
     const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(result.content, 'published'), 'Publish', 'next-sha');
     expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: ['user_prof'] });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
-      { path: articlePath, mode: '100644', type: 'blob', sha: published.sha },
+      { path: articlePath, mode: '100644', type: 'blob', content: published.content },
       { path: draftPath, mode: '100644', type: 'blob', sha: null },
     ] }));
     expect(updateRef).toHaveBeenCalledTimes(2);
@@ -428,7 +446,7 @@ describe('Editorial server actions', () => {
     await expect(saveMarkdownFile(draftPath, source.content!, 'Review', 'main-sha', request)).rejects.toThrow('Save the editorial draft');
     const staged = await saveMarkdownFile(draftPath, source.content!, 'Stage', 'main-sha');
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
-      expect.objectContaining({ path: draftPath, sha: staged.sha }),
+      expect.objectContaining({ path: draftPath, content: staged.content }),
     ] }));
   });
 
@@ -449,7 +467,7 @@ describe('Editorial server actions', () => {
     expect(matter(result.content).data.media_inventory).toEqual({ [imageId]: 'available' });
     expect(matter(result.content).content).toBe(parsed.content);
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', base_tree: 'parent-tree', tree: [
-      { path: draftPath, mode: '100644', type: 'blob', sha: result.sha },
+      { path: draftPath, mode: '100644', type: 'blob', content: result.content },
       { path: imageFile, mode: '100644', type: 'blob', sha: gitBlobSha(imageBytes) },
     ] }));
     expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', ref: 'heads/editorial', force: false }));
@@ -471,7 +489,7 @@ describe('Editorial server actions', () => {
     const removed = await removeArticleMedia(draftPath, 'saved-sha', imageId);
     expect(matter(removed.content).data.media_inventory).toBeUndefined();
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
-      { path: draftPath, mode: '100644', type: 'blob', sha: removed.sha },
+      { path: draftPath, mode: '100644', type: 'blob', content: removed.content },
       { path: imageFile, mode: '100644', type: 'blob', sha: null },
     ] }));
     expect(updateRef.mock.calls.every(([params]) => params.repo === 'private-drafts' && !params.force)).toBe(true);
@@ -494,7 +512,7 @@ describe('Editorial server actions', () => {
     const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha');
     expect(matter(published.content).data.media_inventory).toEqual({ [imageId]: 'retained' });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
-      { path: articlePath, mode: '100644', type: 'blob', sha: published.sha },
+      { path: articlePath, mode: '100644', type: 'blob', content: published.content },
       { path: draftPath, mode: '100644', type: 'blob', sha: null },
       { path: publicImage, mode: '100644', type: 'blob', sha: gitBlobSha(imageBytes) },
       { path: publicMediaFile('bacteria', obsoleteId), mode: '100644', type: 'blob', sha: null },

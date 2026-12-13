@@ -7,7 +7,7 @@ import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-do
 import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
-import { gitBlobSha, listGitImages, readGitImage } from '@/lib/github-media';
+import { gitBlobSha, listGitImages, readGitImage, type GitChange } from '@/lib/github-media';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from '@/lib/github-config';
 import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
@@ -151,27 +151,25 @@ export async function uploadArticleMedia(filePath: string, expectedSha: string, 
   const content = withMediaInventory(draft.content, { ...inventory, [id]: 'available' });
   // The image and its inventory entry are committed atomically against the
   // same branch head used for authorization. No orphaned live files on conflict.
-  const article = Buffer.from(content);
   await commitEditorialFiles(octokit, repository, head, [
-    { path: filePath, bytes: article },
+    { path: filePath, content },
     { path: privateMediaFile(slug, id), bytes },
   ], 'Register private image upload', identity);
-  return { content, sha: gitBlobSha(article), src: mediaPath(slug, id) };
+  return { content, sha: gitBlobSha(Buffer.from(content)), src: mediaPath(slug, id) };
 }
 
 export async function removeArticleMedia(filePath: string, expectedSha: string, id: string, report: (stage: string) => void = () => {}) {
   const { octokit, repository, head, draft, body, inventory, slug, identity } = await editableMediaDraft(filePath, expectedSha);
   const next = removeUnusedMedia(body, slug, inventory, id);
   const content = withMediaInventory(draft.content, next);
-  const article = Buffer.from(content);
-  const changes: { path: string; bytes: Buffer | null }[] = [{ path: filePath, bytes: article }];
+  const changes: GitChange[] = [{ path: filePath, content }];
   // Inherited public images have no private file. Never delete from the
   // published media via this operation, even when removing their entry.
   const path = privateMediaFile(slug, id);
   if (await readGitImage(octokit, repository, path, head, id)) changes.push({ path, bytes: null });
   report('write the editorial draft');
   await commitEditorialFiles(octokit, repository, head, changes, 'Remove unused draft image', identity);
-  return { content, sha: gitBlobSha(article) };
+  return { content, sha: gitBlobSha(Buffer.from(content)) };
 }
 
 export async function readArticleMedia(slug: string, id: string) {
@@ -207,11 +205,10 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   content = await prepareEditorialDocument({ previous: initial.content, proposed: content, actor, request: reviewRequest, reviewerRoles });
   content = await withContributorNames(initial.content, content);
 
-  const article = Buffer.from(content);
   report('write the editorial draft');
-  await commitEditorialFiles(octokit, repository, head, [{ path: filePath, bytes: article }],
+  await commitEditorialFiles(octokit, repository, head, [{ path: filePath, content }],
     message || `Update ${filePath}`, commitIdentity(user));
-  return { success: true, content, sha: gitBlobSha(article) };
+  return { success: true, content, sha: gitBlobSha(Buffer.from(content)) };
 }
 
 export async function getMarkdownFile(filePath: string) {
@@ -250,9 +247,8 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   // Everything is resolved against one immutable content-repository commit.
   // The non-forced ref update publishes the article, its figures, the draft
   // removal and the updated index together, or none of them.
-  const article = Buffer.from(content);
-  const changes: { path: string; bytes: Buffer | null | (() => Promise<Buffer>) }[] = [
-    { path: newPath, bytes: article },
+  const changes: GitChange[] = [
+    { path: newPath, content },
     ...(source.draftSha ? [{ path: oldPath, bytes: null }] : []),
   ];
   for (const id of Object.keys(publishedInventory)) {
@@ -276,5 +272,5 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   }
   report('publish the article');
   await commitEditorialFiles(octokit, repository, head, changes, message || `Publish ${newPath}`, identity);
-  return { success: true, content, sha: gitBlobSha(article) };
+  return { success: true, content, sha: gitBlobSha(Buffer.from(content)) };
 }
