@@ -26,10 +26,12 @@ beforeEach(() => jest.resetAllMocks());
 it('serves separate static documents and navigation responses without authorizing or loading drafts', async () => {
   const page = await request('/studio');
   expect(page.headers.get('content-type')).toContain('text/html');
+  expect(page.headers.get('speculation-rules')).toBe('"/speculation-rules.json"');
   expect(page.headers.get('vary')).toBe('RSC');
   expect(await page.text()).toBe('<html data-dpl-id="current-build">Studio</html>');
   const flight = await request('/studio/?_rsc=1', { headers: { RSC: '1', 'x-deployment-id': 'old-build' } });
   expect(flight.headers.get('content-type')).toBe('text/x-component');
+  expect(flight.headers.get('speculation-rules')).toBeNull();
   expect(flight.headers.get('x-nextjs-deployment-id')).toBe('current-build');
   expect(await flight.text()).toBe('Studio Flight');
   expect((await request('/studio', { method: 'HEAD' })).body).toBeNull();

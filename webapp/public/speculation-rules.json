@@ -1,0 +1,8 @@
+{
+  "prerender": [
+    {
+      "urls": ["/about/"],
+      "eagerness": "moderate"
+    }
+  ]
+}

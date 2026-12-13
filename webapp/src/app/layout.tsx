@@ -44,21 +44,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       >
         <head>
           <meta name="view-transition" content="same-origin" />
-          <Script
-            id="speculation-rules"
-            type="speculationrules"
-            strategy="beforeInteractive"
-            dangerouslySetInnerHTML={{
-              __html: JSON.stringify({
-                prerender: [
-                  {
-                    urls: ["/contribute/", "/about/"],
-                    eagerness: "moderate",
-                  },
-                ],
-              }),
-            }}
-          />
         </head>
         <body className="min-h-full flex flex-col font-sans bg-background text-foreground" data-md-color-scheme={theme} suppressHydrationWarning>
           <Script

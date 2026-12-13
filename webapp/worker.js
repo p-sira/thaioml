@@ -52,6 +52,7 @@ const worker = {
         return new Response(request.method === 'HEAD' ? null : flight ? rsc : html, {
           headers: {
             'Content-Type': flight ? 'text/x-component' : 'text/html; charset=utf-8',
+            ...(!flight ? { 'Speculation-Rules': '"/speculation-rules.json"' } : {}),
             'Cache-Control': 'no-cache',
             Vary: 'RSC',
             ...(deploymentId ? { 'x-nextjs-deployment-id': deploymentId } : {}),
