@@ -1,5 +1,19 @@
 import type { Repository } from './github-config';
 
+export function upstreamStatus(error: unknown) {
+  return error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
+    ? error.status : undefined;
+}
+
+export function isRateLimited(error: unknown) {
+  const status = upstreamStatus(error);
+  if (status === 429) return true;
+  if (status !== 403 || !error || typeof error !== 'object' || !('response' in error)) return false;
+  const headers = (error.response as { headers?: Record<string, string | undefined> } | undefined)?.headers;
+  return headers?.['x-ratelimit-remaining'] === '0' || Boolean(headers?.['retry-after']) ||
+    (error instanceof Error && /\bsecondary rate limit\b/i.test(error.message));
+}
+
 export async function githubQuery<T>(query: string, repository: Repository, token: string, variables = {}): Promise<T> {
   const response = await fetch('https://api.github.com/graphql', {
     method: 'POST',
@@ -11,8 +25,13 @@ export async function githubQuery<T>(query: string, repository: Repository, toke
     },
     body: JSON.stringify({ query, variables: { ...repository, ...variables } }),
   });
-  if (!response.ok) throw new Error(`GitHub editorial query failed (${response.status}).`);
-  const result = await response.json() as { data?: { repository: T }; errors?: unknown[] };
+  if (!response.ok) throw Object.assign(new Error('GitHub editorial query failed.'), {
+    status: response.status, response: { headers: Object.fromEntries(response.headers) },
+  });
+  const result = await response.json() as { data?: { repository: T }; errors?: { type?: string }[] };
+  if (result.errors?.some(error => error.type === 'RATE_LIMITED')) {
+    throw Object.assign(new Error('GitHub editorial query was rate limited.'), { status: 429 });
+  }
   if (result.errors?.length || !result.data?.repository) throw new Error('GitHub returned incomplete editorial data.');
   return result.data.repository;
 }

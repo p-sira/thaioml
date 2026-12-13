@@ -4,7 +4,7 @@ import { Octokit } from 'octokit';
 import matter from 'gray-matter';
 import { stringifyArticleDocument } from '@/lib/article-document';
 import { getMarkdownFile, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia } from '@/lib/studio-github';
-import { moveMarkdownFile as publishAction } from '@/app/actions/github';
+import { moveMarkdownFile as publishAction, saveMarkdownFile as saveAction } from '@/app/actions/github';
 import { GET } from '@/app/api/studio/articles/route';
 import type { EditorialBatch } from '@/lib/editorial';
 import { inspectImage } from '@/lib/image-bytes';
@@ -126,9 +126,9 @@ describe('Editorial server actions', () => {
 
   it('rejects anonymous and non-editorial accounts before accessing GitHub', async () => {
     jest.mocked(currentUser).mockResolvedValue(null);
-    await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('Unauthorized');
+    await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('Sign in again');
     signIn('reader', []);
-    await expect(getMarkdownFile(draftPath)).rejects.toThrow('Forbidden');
+    await expect(getMarkdownFile(draftPath)).rejects.toThrow('needs an editorial role');
     expect(Octokit).not.toHaveBeenCalled();
   });
 
@@ -305,13 +305,100 @@ describe('Editorial server actions', () => {
     expect(updateRef).not.toHaveBeenCalled();
   });
 
-  it('rejects a save if the draft changes during validation', async () => {
+  it('does not retry a rejected ref update when the branch head is unchanged', async () => {
     signIn('sira', ['editor', 'author']);
     updateRef.mockRejectedValueOnce({ status: 422 });
     await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toMatchObject({ status: 422 });
     expect(createCommit).toHaveBeenCalledWith(expect.objectContaining({ parents: ['commit'] }));
     expect(updateRef).toHaveBeenCalledTimes(1);
     expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
+  });
+
+  it('retries once against the new head after an unrelated branch update', async () => {
+    signIn('sira', ['editor']);
+    getRef.mockResolvedValueOnce({ data: { object: { sha: 'commit' } } })
+      .mockResolvedValueOnce({ data: { object: { sha: 'advanced' } } });
+    updateRef.mockRejectedValueOnce({ status: 409 });
+    await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, ref: 'advanced' }));
+    expect(createCommit).toHaveBeenLastCalledWith(expect.objectContaining({ parents: ['advanced'] }));
+    expect(updateRef).toHaveBeenCalledTimes(2);
+    for (const [request] of updateRef.mock.calls) {
+      expect(request).toMatchObject({ force: false });
+    }
+  });
+
+  it('preserves the other writer’s draft when the article changes during a save', async () => {
+    signIn('sira', ['editor']);
+    getRef.mockResolvedValueOnce({ data: { object: { sha: 'commit' } } })
+      .mockResolvedValueOnce({ data: { object: { sha: 'advanced' } } });
+    updateRef.mockRejectedValueOnce({ status: 422 });
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath) return stored(draft, ref === 'advanced' ? 'newer-draft' : 'saved-sha');
+      throw { status: 404 };
+    });
+    await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({
+      success: false, error: expect.stringContaining('Copy any unsaved edits'),
+    });
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms a save when GitHub lost the response after updating the branch', async () => {
+    signIn('sira', ['editor']);
+    getRef.mockResolvedValueOnce({ data: { object: { sha: 'commit' } } })
+      .mockResolvedValueOnce({ data: { object: { sha: 'next-commit' } } });
+    updateRef.mockRejectedValueOnce({ status: 503 });
+    await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
+  it('distinguishes a GitHub rate limit from repository permission failures', async () => {
+    signIn('sira', ['editor']);
+    getRepo.mockRejectedValueOnce({ status: 403, response: { headers: { 'x-ratelimit-remaining': '0' } } })
+      .mockRejectedValueOnce({ status: 403 });
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({
+        success: false, error: expect.stringContaining('Wait a few minutes'),
+      });
+      await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({
+        success: false, error: expect.stringContaining('check GitHub repository access'),
+      });
+      expect(Octokit).toHaveBeenCalledWith(expect.objectContaining({ retry: { enabled: false } }));
+      expect(updateRef).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('reads an existing article from its Git blob when the Contents API omits its bytes', async () => {
+    signIn('sira', ['editor']);
+    const sha = gitBlobSha(Buffer.from(draft));
+    getContent.mockResolvedValueOnce({ data: { type: 'file', encoding: 'none', content: '', sha } });
+    getBlob.mockResolvedValueOnce({ data: { encoding: 'base64', content: Buffer.from(draft).toString('base64') } });
+    await expect(getMarkdownFile(draftPath)).resolves.toMatchObject({ content: draft, sha, isStaged: true });
+    expect(getBlob).toHaveBeenCalledWith(expect.objectContaining({ file_sha: sha }));
+  });
+
+  it('uses a pinned Git blob when GraphQL truncates another draft during an index rebuild', async () => {
+    signIn('sira', ['editor']);
+    const other = matter.stringify('# Other\n', { title: 'Other draft' });
+    const sha = gitBlobSha(Buffer.from(other));
+    getTree.mockImplementationOnce(async ({ tree_sha }) => {
+      expect(tree_sha).toBe('editorial');
+      const [{ tree: [staged] }] = createTree.mock.calls[0];
+      return { data: { tree: [
+        { path: 'bacteria.md', sha: gitBlobSha(Buffer.from(staged.content)), mode: '100644', type: 'blob' },
+        { path: 'other.md', sha, mode: '100644', type: 'blob' },
+      ] } };
+    });
+    fetchGitHub.mockResolvedValueOnce(githubResult({ a0: { text: 'partial', isTruncated: true } }));
+    getBlob.mockResolvedValueOnce({ data: { encoding: 'base64', content: Buffer.from(other).toString('base64') } });
+    await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(getBlob).toHaveBeenCalledWith(expect.objectContaining({ file_sha: sha }));
+    expect(createTree).toHaveBeenLastCalledWith(expect.objectContaining({
+      tree: expect.arrayContaining([expect.objectContaining({ path: shardPath(0), content: expect.stringContaining('Other draft') })]),
+    }));
   });
 
   it('records the qualified reviewer on the server and publishes the saved approval', async () => {
@@ -385,10 +472,10 @@ describe('Editorial server actions', () => {
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const result = await publishAction(draftPath, articlePath, proposedStatus(approved, 'published'), 'Publish', 'saved-sha');
-      expect(result).toMatchObject({ success: false, error: expect.stringContaining('Could not publish the article (HTTP 422).') });
+      expect(result).toMatchObject({ success: false, error: expect.stringContaining('check the editorial branch rules') });
       expect(result).not.toHaveProperty('content');
       expect(JSON.stringify(result)).not.toContain('private upstream details');
-      expect(log).toHaveBeenCalledWith('Studio mutation failed', expect.objectContaining({ stage: 'publish the article', status: 422, reference: expect.any(String) }));
+      expect(log).toHaveBeenCalledWith('Studio mutation failed', expect.objectContaining({ stage: 'update the editorial branch', status: 422, reference: expect.any(String) }));
       expect(create).not.toHaveBeenCalled();
       expect(updateRef.mock.calls.every(([params]) => params.repo === 'private-drafts')).toBe(true);
     } finally {

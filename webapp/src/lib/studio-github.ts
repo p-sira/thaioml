@@ -7,7 +7,8 @@ import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-do
 import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
-import { gitBlobSha, listGitImages, readGitImage, type GitChange } from '@/lib/github-media';
+import { branchHead, EditorialBranchChangedError, gitBlobSha, listGitImages, readGitBlob, readGitImage, type GitChange } from '@/lib/github-media';
+import { upstreamStatus } from '@/lib/github-query';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from '@/lib/github-config';
 import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
@@ -16,27 +17,34 @@ import {
   prepareEditorialDocument, type ReviewRequest,
 } from '@/lib/editorial-review';
 
-const getOctokit = () => new Octokit({ auth: githubToken() });
+const getOctokit = () => new Octokit({
+  auth: githubToken(),
+  // Surface rate limits promptly and check ambiguous branch writes ourselves.
+  retry: { enabled: false },
+  throttle: { onRateLimit: () => false, onSecondaryRateLimit: () => false },
+});
 
 async function getEditorialStore(octokit: Octokit) {
   const repository = getEditorialRepository();
   const { data } = await octokit.rest.repos.get(repository);
   if (!data.private || data.visibility !== 'private') throw new Error('The editorial repository must be private.');
-  const { data: ref } = await octokit.rest.git.getRef({ ...repository, ref: `heads/${editorialBranch}` });
-  return { repository, sha: ref.object.sha };
+  return { repository, sha: await branchHead(octokit, repository, editorialBranch) };
 }
 
 async function editorialUser() {
   const user = await currentUser();
-  if (!user) throw new ArticleInputError('Unauthorized');
+  if (!user) throw new ArticleInputError('Your Studio session has expired. Sign in again before retrying.', 401);
   const actor = editorialActor(user.id, user.publicMetadata);
-  if (!editorialRoleFlags(actor.roles)) throw new ArticleInputError('Forbidden');
+  if (!editorialRoleFlags(actor.roles)) throw new ArticleInputError('Your account needs an editorial role to use Studio.', 403);
   return { user, actor };
 }
 
 async function reviewerRoles(userId: string) {
   const client = await clerkClient();
-  const user = await client.users.getUser(userId);
+  const user = await client.users.getUser(userId).catch(error => {
+    if (upstreamStatus(error) === 404) throw new ArticleInputError('The selected reviewer’s account no longer exists. Update the reviewer assignment.');
+    throw error;
+  });
   return rolesFromMetadata(user.publicMetadata);
 }
 
@@ -73,19 +81,18 @@ async function withContributorNames(previous: string | null, content: string) {
   return stringifyArticleDocument(body, data);
 }
 
-function notFound(error: unknown) {
-  return typeof error === 'object' && error !== null && 'status' in error && error.status === 404;
-}
-
 async function readFile(octokit: Octokit, repository: Repository, path: string, ref: string) {
-  try {
-    const { data } = await octokit.rest.repos.getContent({ ...repository, path, ref });
-    if (Array.isArray(data) || data.type !== 'file') throw new Error('Path is not a file.');
-    return { content: Buffer.from(data.content, 'base64').toString('utf-8'), sha: data.sha };
-  } catch (error) {
-    if (notFound(error)) return null;
+  const file = await octokit.rest.repos.getContent({
+    ...repository, path, ref, headers: { accept: 'application/vnd.github.object+json' },
+  }).catch(error => {
+    if (upstreamStatus(error) === 404) return null;
     throw error;
-  }
+  });
+  if (!file) return null;
+  const { data } = file;
+  if (Array.isArray(data) || data.type !== 'file') throw new Error('The article path does not point to a file.');
+  const bytes = data.encoding === 'none' ? await readGitBlob(octokit, repository, data.sha) : Buffer.from(data.content, 'base64');
+  return { content: bytes.toString('utf8'), sha: data.sha };
 }
 
 async function readEditorialSource(octokit: Octokit, repository: Repository, filePath: string, ref: string) {
@@ -167,8 +174,7 @@ export async function removeArticleMedia(filePath: string, expectedSha: string, 
   // published media via this operation, even when removing their entry.
   const path = privateMediaFile(slug, id);
   if (await readGitImage(octokit, repository, path, head, id)) changes.push({ path, bytes: null });
-  report('write the editorial draft');
-  await commitEditorialFiles(octokit, repository, head, changes, 'Remove unused draft image', identity);
+  await commitEditorialFiles(octokit, repository, head, changes, 'Remove unused draft image', identity, report);
   return { content, sha: gitBlobSha(Buffer.from(content)) };
 }
 
@@ -191,24 +197,31 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   validateCitationDocument(content);
   assertArticlePath(filePath);
   const { user, actor } = await editorialUser();
-
+  report('open the private content repository');
   const octokit = getOctokit();
-  const { repository, sha: head } = await getEditorialStore(octokit);
-  // Reject unauthorized or stale changes before any branch mutations.
-  const initial = await readEditorialSource(octokit, repository, filePath, head);
-  assertExpectedRevision(initial.sha, expectedSha);
-  if (initial.content && !canAccessEditorialDocument(initial.content, actor, !initial.draftSha)) {
-    throw new ArticleInputError('You are not assigned to this article.');
+  const { repository, sha } = await getEditorialStore(octokit);
+  const saveAt = async (head: string) => {
+    report('read the saved article');
+    const initial = await readEditorialSource(octokit, repository, filePath, head);
+    assertExpectedRevision(initial.sha, expectedSha);
+    if (initial.content && !canAccessEditorialDocument(initial.content, actor, !initial.draftSha)) {
+      throw new ArticleInputError('You are not assigned to this article.');
+    }
+    if (reviewRequest && !initial.draftSha) throw new ArticleInputError('Save the editorial draft before recording a review.');
+    report('validate contributor and review details');
+    const proposed = trustedMediaDocument(initial.content, content, filePath);
+    const prepared = await prepareEditorialDocument({ previous: initial.content, proposed, actor, request: reviewRequest, reviewerRoles });
+    const canonical = await withContributorNames(initial.content, prepared);
+    await commitEditorialFiles(octokit, repository, head, [{ path: filePath, content: canonical }],
+      message || `Update ${filePath}`, commitIdentity(user), report);
+    return { success: true, content: canonical, sha: gitBlobSha(Buffer.from(canonical)) };
+  };
+  try {
+    return await saveAt(sha);
+  } catch (error) {
+    if (!(error instanceof EditorialBranchChangedError)) throw error;
+    return saveAt(error.head);
   }
-  if (reviewRequest && !initial.draftSha) throw new ArticleInputError('Save the editorial draft before recording a review.');
-  content = trustedMediaDocument(initial.content, content, filePath);
-  content = await prepareEditorialDocument({ previous: initial.content, proposed: content, actor, request: reviewRequest, reviewerRoles });
-  content = await withContributorNames(initial.content, content);
-
-  report('write the editorial draft');
-  await commitEditorialFiles(octokit, repository, head, [{ path: filePath, content }],
-    message || `Update ${filePath}`, commitIdentity(user));
-  return { success: true, content, sha: gitBlobSha(Buffer.from(content)) };
 }
 
 export async function getMarkdownFile(filePath: string) {
@@ -230,11 +243,14 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   if (oldPath.replace(/^editorial\//, 'articles/') !== newPath) throw new ArticleInputError('Invalid publication destination.');
   const { user, actor } = await editorialUser();
   if (!editorialRoleFlags(actor.roles)?.isEditor) throw new ArticleInputError('Only editors may publish articles.');
+  report('open the private content repository');
   const octokit = getOctokit();
   const { repository, sha: head } = await getEditorialStore(octokit);
+  report('read the saved article');
   const source = await readEditorialSource(octokit, repository, oldPath, head);
   if (!source.draftSha && !canOverrideEditorialStage(actor.roles)) throw new ArticleInputError('Save the editorial draft before publishing.');
   assertExpectedRevision(source.sha, expectedSha);
+  report('validate contributor and review details');
   content = trustedMediaDocument(source.content, content, oldPath);
   content = await prepareEditorialDocument({ previous: source.content, proposed: content, actor, publishing: true, reviewerRoles });
   content = await withContributorNames(source.content, content);
@@ -251,13 +267,14 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
     { path: newPath, content },
     ...(source.draftSha ? [{ path: oldPath, bytes: null }] : []),
   ];
+  report('prepare images for publication');
   for (const id of Object.keys(publishedInventory)) {
     changes.push({
       path: publicMediaFile(slug, id),
       bytes: async () => {
         const image = await readGitImage(octokit, repository, privateMediaFile(slug, id), head, id)
           ?? (inventory[id] === 'retained' ? await readGitImage(octokit, repository, publicMediaFile(slug, id), head, id) : null);
-        if (!image) throw new ArticleInputError('A publication image is missing from GitHub.');
+        if (!image) throw new ArticleInputError('An image used in this article is missing from GitHub. Restore or remove the broken image before publishing.');
         return image.bytes;
       },
     });
@@ -270,7 +287,6 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
       if (inventory[id]) changes.push({ path: privateMediaFile(slug, id), bytes: null });
     }
   }
-  report('publish the article');
-  await commitEditorialFiles(octokit, repository, head, changes, message || `Publish ${newPath}`, identity);
+  await commitEditorialFiles(octokit, repository, head, changes, message || `Publish ${newPath}`, identity, report);
   return { success: true, content, sha: gitBlobSha(Buffer.from(content)) };
 }

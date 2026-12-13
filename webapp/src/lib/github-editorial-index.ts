@@ -3,7 +3,7 @@ import { buildEditorialIndex, type DraftTree } from './editorial-index-build';
 import { draftFilename, editorialDirectory, gitOid, indexDirectory, isEditorialDraftPath, manifestPath, parseManifest, shardPath } from './editorial-index';
 import { editorialBranch, githubToken, type Repository } from './github-config';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
-import { commitFiles, type CommitIdentity, type GitChange, type GitTree } from './github-media';
+import { commitFiles, readGitBlob, type CommitIdentity, type GitChange, type GitTree } from './github-media';
 
 async function readTree(client: Octokit, repository: Repository, oid: string) {
   const { data } = await client.rest.git.getTree({ ...repository, tree_sha: oid });
@@ -32,7 +32,7 @@ async function indexContent(client: Octokit, repository: Repository, path: strin
   }
 }
 
-async function readDrafts(repository: Repository, files: DraftTree['files'], changed: Map<string, string>) {
+async function readDrafts(client: Octokit, repository: Repository, files: DraftTree['files'], changed: Map<string, string>) {
   const texts = new Map(changed);
   const missing = files.filter(file => !texts.has(file.name));
   for (let i = 0; i < missing.length; i += 50) {
@@ -43,8 +43,7 @@ async function readDrafts(repository: Repository, files: DraftTree['files'], cha
     );
     for (const [index, file] of batch.entries()) {
       const text = blobText(blobs[`a${index}`]);
-      if (text === null) throw new Error('GitHub returned incomplete editorial drafts.');
-      texts.set(file.name, text);
+      texts.set(file.name, text ?? (await readGitBlob(client, repository, file.oid)).toString('utf8'));
     }
   }
   return files.map(file => {
@@ -73,6 +72,7 @@ async function readShards(repository: Repository, head: string, pages: number[])
 
 export async function commitEditorialFiles(
   client: Octokit, repository: Repository, head: string, changes: GitChange[], message: string, identity: CommitIdentity,
+  report?: (stage: string) => void,
 ) {
   return commitFiles(client, repository, editorialBranch, head, changes, message, identity, async (oldRoot, stagedTree) => {
     const changed = new Map<string, string>();
@@ -96,10 +96,10 @@ export async function commitEditorialFiles(
       stagedTree.then(root => draftTree(client, repository, root)),
       priorIndex(),
     ]);
-    const indexChanges = await buildEditorialIndex(tree, files => readDrafts(repository, files, changed), previous);
+    const indexChanges = await buildEditorialIndex(tree, files => readDrafts(client, repository, files, changed), previous);
     if (!indexChanges.some(change => change.content === null)) return indexChanges;
     const existing = await indexContent(client, repository, indexDirectory, head);
     const paths = new Set(Array.isArray(existing) ? existing.map(file => file.path) : []);
     return indexChanges.filter(change => change.content !== null || paths.has(change.path));
-  });
+  }, report);
 }

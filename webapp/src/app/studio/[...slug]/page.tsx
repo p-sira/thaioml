@@ -121,6 +121,7 @@ export default async function EditorRoute({
       
       <section aria-label="Article workspace" className="flex-1 min-w-0 p-2 sm:p-4 lg:p-6 max-w-[96rem] w-full mx-auto">
         <Editor
+          key={`${user.id}:${filePath}`}
           initialContent={content}
           initialSha={sha}
           initialIsStaged={isStaged}

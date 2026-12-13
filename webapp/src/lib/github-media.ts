@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Octokit } from 'octokit';
 import { maxImageBytes, mediaIdPattern } from './article-media';
 import { verifiedImage } from './image-bytes';
+import { upstreamStatus } from './github-query';
 
 type Repository = { owner: string; repo: string };
 export type GitChange =
@@ -9,6 +10,12 @@ export type GitChange =
   | { path: string; bytes: Buffer | null | (() => Promise<Buffer>); content?: never };
 export type CommitIdentity = { name: string; email: string };
 export type GitTree = Awaited<ReturnType<Octokit['rest']['git']['createTree']>>['data'];
+
+export class EditorialBranchChangedError extends Error {
+  constructor(readonly head: string) {
+    super('The editorial branch advanced during the operation.');
+  }
+}
 
 export function gitBlobSha(bytes: Buffer) {
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
@@ -21,13 +28,22 @@ export async function branchHead(octokit: Octokit, repository: Repository, branc
   return data.object.sha;
 }
 
+export async function readGitBlob(octokit: Octokit, repository: Repository, sha: string) {
+  const { data } = await octokit.rest.git.getBlob({ ...repository, file_sha: sha });
+  const bytes = Buffer.from(data.content, 'base64');
+  if (data.encoding !== 'base64' || gitBlobSha(bytes) !== sha) throw new Error('GitHub returned invalid blob content.');
+  return bytes;
+}
+
 /** Read bytes at a pinned commit, using Git blobs for Contents API files over 1 MB. */
 export async function readGitImage(octokit: Octokit, repository: Repository, path: string, ref: string, id: string) {
   try {
-    const { data } = await octokit.rest.repos.getContent({ ...repository, path, ref });
+    const { data } = await octokit.rest.repos.getContent({
+      ...repository, path, ref, headers: { accept: 'application/vnd.github.object+json' },
+    });
     if (Array.isArray(data) || data.type !== 'file' || data.size > maxImageBytes) throw new Error('Invalid stored image.');
-    const content = data.encoding === 'base64' ? data.content : (await octokit.rest.git.getBlob({ ...repository, file_sha: data.sha })).data.content;
-    return verifiedImage(Buffer.from(content, 'base64'), id);
+    const bytes = data.encoding === 'base64' ? Buffer.from(data.content, 'base64') : await readGitBlob(octokit, repository, data.sha);
+    return verifiedImage(bytes, id);
   } catch (error) {
     if (missing(error)) return null;
     throw error;
@@ -50,7 +66,9 @@ export async function listGitImages(octokit: Octokit, repository: Repository, di
  */
 export async function commitFiles(octokit: Octokit, repository: Repository, branch: string, head: string, changes: GitChange[], message: string, identity: CommitIdentity,
   augment?: (oldRoot: string, stagedTree: Promise<GitTree>) => Promise<{ path: string; content: string | null }[]>,
+  report: (stage: string) => void = () => {},
 ) {
+  report('stage the article changes');
   const { data: parent } = await octokit.rest.git.getCommit({ ...repository, commit_sha: head });
   const tree: ({ path: string; mode: '100644'; type: 'blob' } & ({ sha: string | null } | { content: string }))[] = [];
   for (const change of changes) {
@@ -68,10 +86,12 @@ export async function commitFiles(octokit: Octokit, repository: Repository, bran
     }
     tree.push({ ...entry, sha });
   }
+  report('stage the article and prepare the Studio index');
   const stagedTree = octokit.rest.git.createTree({ ...repository, base_tree: parent.tree.sha, tree }).then(({ data }) => data);
   const [nextTree, additions] = await Promise.all([stagedTree, augment?.(parent.tree.sha, stagedTree)]);
   let finalTree = nextTree.sha;
   if (additions?.length) {
+    report('stage the Studio index');
     const { data } = await octokit.rest.git.createTree({
       ...repository, base_tree: finalTree,
       tree: additions.map(({ path, content }) => ({
@@ -80,7 +100,19 @@ export async function commitFiles(octokit: Octokit, repository: Repository, bran
     });
     finalTree = data.sha;
   }
+  report('create the GitHub commit');
   const { data: commit } = await octokit.rest.git.createCommit({ ...repository, message, tree: finalTree, parents: [head], author: identity, committer: identity });
-  await octokit.rest.git.updateRef({ ...repository, ref: `heads/${branch}`, sha: commit.sha, force: false });
+  report('update the editorial branch');
+  try {
+    await octokit.rest.git.updateRef({ ...repository, ref: `heads/${branch}`, sha: commit.sha, force: false });
+  } catch (error) {
+    const status = upstreamStatus(error);
+    const rejected = status === 409 || status === 422;
+    if (!rejected && status !== undefined && status < 500) throw error;
+    const latest = await branchHead(octokit, repository, branch).catch(() => null);
+    if (latest === commit.sha) return commit.sha;
+    if (rejected && latest && latest !== head) throw new EditorialBranchChangedError(latest);
+    throw error;
+  }
   return commit.sha;
 }

@@ -7,6 +7,8 @@ import {
 } from '@/lib/studio-github';
 import { ArticleInputError } from '@/lib/article-input-error';
 import type { ReviewRequest } from '@/lib/editorial-review';
+import { EditorialBranchChangedError } from '@/lib/github-media';
+import { isRateLimited, upstreamStatus } from '@/lib/github-query';
 
 /** Return expected failures through the Server Action transport. React masks thrown
  * server exceptions in production; never serialize raw GitHub or Clerk errors. */
@@ -19,31 +21,42 @@ async function runMutation<T extends object>(initialStage: string, run: (report:
     if (error instanceof ArticleInputError) {
       return { success: false as const, error: error.message };
     }
+    if (error instanceof EditorialBranchChangedError) {
+      return { success: false as const, error: 'Another write updated the editorial branch. Try again. Studio will check your article’s revision before saving.' };
+    }
     const reference = crypto.randomUUID();
-    const status = typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
-      ? error.status : undefined;
+    const status = upstreamStatus(error);
+    const rateLimited = isRateLimited(error);
     // Avoid logging SDK request objects, which may contain credentials or drafts.
     console.error('Studio mutation failed', {
-      reference, stage, status,
+      reference, stage, status, rateLimited,
       name: error instanceof Error ? error.name : 'Unknown error',
       frames: error instanceof Error ? error.stack?.split('\n').filter(line => /^\s+at /.test(line)).slice(0, 6) : undefined,
     });
-    const upstream = status === undefined ? '' : ` (HTTP ${status})`;
-    const hint = status === 409 || status === 422
-      ? ' Reload the article and check for concurrent changes or GitHub branch rules before retrying.'
-      : status === 403
-        ? ' Check the content repository credential and branch permissions.'
-        : ' Contact an administrator if the problem persists.';
-    return { success: false as const, error: `Could not ${stage}${upstream}.${hint} Reference: ${reference}` };
+    let hint = 'Try again. If the problem persists, share the reference below with a Studio administrator.';
+    if (rateLimited) {
+      hint = 'A service is limiting Studio requests. Wait a few minutes before trying again.';
+    } else if (stage === 'verify your Studio session' || stage === 'validate contributor and review details') {
+      hint = 'Studio could not verify account or article details. Try again. If the problem persists, share the reference below with a Studio administrator.';
+    } else if (status === 401 || status === 403 || status === 404) {
+      hint = 'Ask a Studio administrator to check GitHub repository access and editorial branch permissions.';
+    } else if (status === 409 || status === 422) {
+      hint = stage === 'update the editorial branch'
+        ? 'GitHub rejected the branch update. Ask a Studio administrator to check the editorial branch rules.'
+        : 'GitHub rejected the changes during validation. Share the reference below with a Studio administrator.';
+    } else if (stage === 'update the editorial branch') {
+      hint = 'GitHub did not confirm the save. Keep this tab open and check the saved revision in another tab before retrying.';
+    }
+    return { success: false as const, error: `Could not ${stage}. ${hint}\nReference: ${reference}` };
   }
 }
 
 export async function saveMarkdownFile(filePath: string, content: string, message: string, expectedSha?: string | null, reviewRequest?: ReviewRequest) {
-  return runMutation('prepare the editorial draft', report => saveDraft(filePath, content, message, expectedSha, reviewRequest, report));
+  return runMutation('verify your Studio session', report => saveDraft(filePath, content, message, expectedSha, reviewRequest, report));
 }
 
 export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null) {
-  return runMutation('prepare the approved article for publication', report => publishDraft(oldPath, newPath, content, message, expectedSha, report));
+  return runMutation('verify your Studio session', report => publishDraft(oldPath, newPath, content, message, expectedSha, report));
 }
 
 export async function removeArticleMedia(filePath: string, expectedSha: string, id: string) {

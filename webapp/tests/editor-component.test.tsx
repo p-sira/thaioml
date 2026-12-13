@@ -107,6 +107,84 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
 
   beforeEach(() => {
     jest.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it('keeps edited Markdown open and explains how to verify an interrupted save', async () => {
+    jest.mocked(githubActions.saveMarkdownFile).mockRejectedValueOnce(new Error('opaque transport error'));
+    render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nUnsaved addition.\n' } }));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('verify the saved revision in another tab');
+    expect(view.state.doc.toString()).toContain('Unsaved addition.');
+    expect(localStorage.length).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('explains a save request that exceeds the Server Action size limit', async () => {
+    const source = stringifyArticleDocument('# Draft\n', {
+      review_status: 'drafting',
+      abstract: 'ก'.repeat(350_000),
+    });
+    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This article is too large to save in Studio.');
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+  });
+
+  it('restores Markdown and article metadata from this browser and clears the backup after save', async () => {
+    const props = { initialContent: sampleMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, currentUser: mockCurrentUser };
+    const first = render(<Editor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    fireEvent.change(screen.getByDisplayValue('Management of Essential Hypertension'), { target: { value: 'Recovered title' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nRecover this edit.\n' } }));
+    first.unmount();
+
+    const second = render(<Editor {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore browser draft' }));
+    expect(screen.getByText('Recover this edit.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    expect(screen.getByDisplayValue('Recovered title')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
+    expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(props.filePath, expect.stringContaining('Recovered title'), expect.any(String), 'original', undefined);
+    second.unmount();
+
+    render(<Editor {...props} />);
+    expect(screen.queryByRole('region', { name: 'Browser draft recovery' })).not.toBeInTheDocument();
+  });
+
+  it('scopes cached copies to the account and article and keeps stale copies available for manual recovery', async () => {
+    const props = { initialContent: sampleMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, currentUser: mockCurrentUser };
+    const first = render(<Editor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nOlder unsaved edit.\n' } }));
+    first.unmount();
+
+    const otherAccount = render(<Editor {...props} currentUser={{ ...mockCurrentUser, id: 'user_other' }} />);
+    expect(screen.queryByRole('region', { name: 'Browser draft recovery' })).not.toBeInTheDocument();
+    otherAccount.unmount();
+    const otherArticle = render(<Editor {...props} filePath="editorial/other.md" />);
+    expect(screen.queryByRole('region', { name: 'Browser draft recovery' })).not.toBeInTheDocument();
+    otherArticle.unmount();
+
+    render(<Editor {...props} initialSha="new-revision" />);
+    expect(screen.queryByRole('button', { name: 'Restore browser draft' })).not.toBeInTheDocument();
+    expect(screen.getByText(/GitHub has changed since this copy/)).toBeVisible();
+    fireEvent.click(screen.getByText('View or copy Markdown'));
+    expect((screen.getByLabelText('Browser draft Markdown') as HTMLTextAreaElement).value).toContain('Older unsaved edit.');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete browser copy' }));
+    expect(screen.queryByRole('region', { name: 'Browser draft recovery' })).not.toBeInTheDocument();
   });
 
   it('edits and saves exact Markdown without exposing article metadata or containers', async () => {

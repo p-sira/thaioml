@@ -6,6 +6,8 @@ import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
 import RawMarkdownEditor from './RawMarkdownEditor';
+import BrowserDraftRecovery from './BrowserDraftRecovery';
+import { useBrowserDrafts, type BrowserDraft } from './useBrowserDrafts';
 import { markdownTableExtensions, validateMarkdownTableRoundTrip } from './extensions/MarkdownTable';
 import TableToolbar from './TableToolbar';
 import MediaPanel from './MediaPanel';
@@ -428,17 +430,45 @@ export default function Editor({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleTriggerAddComment, richMode]);
 
-  if (!editor) {
-    return null;
-  }
-
   // Preserve the exact saved body when the editor has not changed it. The
   // Markdown serializer cannot round-trip every supported article construct.
   // @ts-expect-error tiptap-markdown extends storage dynamically
-  const editorMarkdown: string = editor.storage.markdown.getMarkdown();
+  const editorMarkdown: string = editor?.storage.markdown.getMarkdown() ?? '';
   const richBodyChanged = bodySnapshot !== null && editorMarkdown !== bodySnapshot.editorMarkdown;
   const richBody = richBodyChanged ? editorMarkdown : bodySnapshot?.body ?? initialBody;
   const body = rawMarkdown ?? richBody;
+  const hasUnsavedChanges = body !== savedDocument.content
+    || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
+    || JSON.stringify(comments) !== JSON.stringify(savedDocument.data.comments ?? []);
+  const browserDrafts = useBrowserDrafts(
+    currentUser && normalizedUser.id !== 'usr_anon' ? normalizedUser.id : null,
+    filePath, savedSha, body, frontmatter, comments, Boolean(editor) && hasUnsavedChanges,
+  );
+
+  if (!editor) return null;
+
+  function restoreBrowserDraft(draft: BrowserDraft) {
+    if (isSaving || hasUnsavedChanges || draft.baseSha !== savedSha || !editor) return;
+    try {
+      const { data } = parseArticleDocument(draft.metadata);
+      if (rawMode) {
+        setRawMarkdown(draft.body);
+      } else {
+        editor.commands.setContent(draft.body);
+        // @ts-expect-error tiptap-markdown extends storage dynamically
+        setBodySnapshot({ body: draft.body, editorMarkdown: editor.storage.markdown.getMarkdown() });
+      }
+      setFrontmatter(data);
+      setComments(Array.isArray(data.comments) ? data.comments : []);
+      setReviewConfirmed(false);
+      setPendingComment(null);
+      browserDrafts.markRestored(draft);
+      setSaveError('');
+    } catch {
+      setSaveError('Studio could not restore this browser draft. Open its Markdown to copy your edits.');
+    }
+  }
+
   const automaticMappings = Object.entries(terminologyLinks(frontmatter.snomed_links));
   const removeMapping = (phrase: string) => {
     if (!canEditBody || isLinking) return;
@@ -452,10 +482,6 @@ export default function Editor({
     });
   };
   const explicitMappings = explicitSnomedLinks(body);
-  const bodyChanged = body !== savedDocument.content;
-  const hasUnsavedChanges = bodyChanged
-    || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
-    || JSON.stringify(comments) !== JSON.stringify(savedDocument.data.comments ?? []);
   const studentAssignments = contributorIds(frontmatter.assigned_student_reviewers);
   const professionalAssignments = contributorIds(frontmatter.assigned_reviewers);
   const independentReviewer = (name: string) => !contributorIds(frontmatter.active_author).includes(name) && !contributorIds(frontmatter.authors).includes(name);
@@ -716,20 +742,25 @@ export default function Editor({
       if (!validateArticleSynonyms(dataToSave.synonyms)) throw new Error('Synonyms must be a list of nonempty strings.');
       terminologyLinks(dataToSave.snomed_links);
 
-      if (
-        !reviewRequest &&
-        dataToSave.review_status === 'published' &&
-        filePath.startsWith('editorial/')
-      ) {
-        const newPath = filePath.replace(/^editorial\//, 'articles/');
-        const result = await moveMarkdownFile(
-          filePath,
-          newPath,
-          fileContent,
-          `Publish ${filePath} to articles`,
-          savedSha,
-        );
-        if (!result.success) throw new Error(result.error);
+      const publishing = !reviewRequest && dataToSave.review_status === 'published' && filePath.startsWith('editorial/');
+      const publishArgs = [filePath, filePath.replace(/^editorial\//, 'articles/'), fileContent, `Publish ${filePath} to articles`, savedSha] as const;
+      const saveArgs = [
+        filePath,
+        fileContent,
+        reviewRequest ? `Record ${reviewRequest.kind} review of ${filePath}` : `Update ${filePath} via ThaiOML Studio`,
+        savedSha,
+        reviewRequest,
+      ] as const;
+      // Next.js rejects requests over 1 MiB before the Server Action runs.
+      if (new Blob([JSON.stringify(publishing ? publishArgs : saveArgs)]).size > 1024 * 1024) {
+        throw new Error('This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.');
+      }
+      const result = await (publishing ? moveMarkdownFile(...publishArgs) : saveMarkdownFile(...saveArgs)).catch(() => {
+        throw new Error('Studio could not confirm the save. Your edits are still open. Check your connection and verify the saved revision in another tab before retrying.');
+      });
+      if (!result.success) throw new Error(result.error);
+      if (publishing) {
+        browserDrafts.saved();
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
         setFrontmatter(parseArticleDocument(result.content).data);
@@ -738,15 +769,8 @@ export default function Editor({
         );
         router.push('/studio');
       } else {
-        const result = await saveMarkdownFile(
-          filePath,
-          fileContent,
-          reviewRequest ? `Record ${reviewRequest.kind} review of ${filePath}` : `Update ${filePath} via ThaiOML Studio`,
-          savedSha,
-          reviewRequest,
-        );
-        if (!result.success) throw new Error(result.error);
         const canonical = parseArticleDocument(result.content);
+        browserDrafts.saved();
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
         setIsStaged(true);
@@ -954,6 +978,9 @@ export default function Editor({
       {/* Main Document & Editor Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0" inert={isOverlayOpen}>
         {saveError && <p role="alert" className="p-3 text-red-600 whitespace-pre-line">{saveError}</p>}
+        {browserDrafts.backupFailed && <p role="status" className="px-3 py-2 text-sm text-foreground-muted">Browser storage is unavailable. Copy any unsaved edits before closing or reloading.</p>}
+        <BrowserDraftRecovery drafts={browserDrafts.drafts} savedSha={savedSha} busy={isSaving || isLinking || isSuggesting}
+          dirty={hasUnsavedChanges} onRestore={restoreBrowserDraft} onDiscard={browserDrafts.discard} />
         {/* Full Rich Toolbar */}
         <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
           {/* Formatting tools */}

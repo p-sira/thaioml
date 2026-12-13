@@ -66,7 +66,7 @@ Before adding a variable, check existing settings and deployment configuration. 
 
 Studio reuses the existing GitHub bot credential and private editorial repository; no separate image service configuration is needed. Upload PNG, JPEG, WebP and GIF attachments up to 5 MiB, with at most 20 registered images per article. Browser URL imports require CORS permission; otherwise download and attach the image manually or preserve its source link. The server does not fetch arbitrary external URLs. Media is stored as supplied, without resizing, metadata stripping or full image decoding. Verify reuse rights and patient privacy, including file metadata, before uploading. SVG is excluded from uploads.
 
-Article publication, draft removal, referenced figures, obsolete media removal and index updates use one atomic non-forced Git data API commit. Concurrent branch changes require a reload. Git retains previous revisions.
+Article publication, draft removal, referenced figures, obsolete media removal and index updates use one atomic non-forced Git data API commit. When GitHub rejects a draft save because another writer advanced the branch, Studio retries once after rechecking the article revision against the new head. If the article changed, Studio asks the user to copy unsaved edits before reloading. Git retains previous revisions.
 
 ### Git-backed Studio metadata index
 

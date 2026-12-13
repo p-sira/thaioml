@@ -1,5 +1,6 @@
 import { uploadArticleMedia } from '@/lib/studio-github';
 import { maxImageBytes } from '@/lib/article-media';
+import { ArticleInputError } from '@/lib/article-input-error';
 import { auth } from '@clerk/nextjs/server';
 
 export async function POST(request: Request) {
@@ -45,6 +46,6 @@ export async function POST(request: Request) {
   } catch (error) {
     // Do not include upstream request objects, GitHub responses or credentials.
     const message = error instanceof Error && !('status' in error) ? error.message : 'Image upload failed. Check the draft and storage configuration.';
-    return Response.json({ error: message }, { status: message === 'Unauthorized' ? 401 : message === 'Forbidden' ? 403 : 400, headers });
+    return Response.json({ error: message }, { status: error instanceof ArticleInputError ? error.httpStatus ?? 400 : 400, headers });
   }
 }
