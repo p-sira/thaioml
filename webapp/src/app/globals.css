@@ -67,6 +67,7 @@ body {
 
 /* Keep Studio typography in the active ThaiOML theme. */
 .ProseMirror.prose {
+  --editor-border-color: color-mix(in srgb, var(--md-default-fg-color) 12%, transparent);
   --tw-prose-body: var(--md-default-fg-color);
   --tw-prose-headings: var(--md-default-fg-color--dark);
   --tw-prose-lead: var(--md-default-fg-color--light);
@@ -74,17 +75,17 @@ body {
   --tw-prose-bold: var(--md-default-fg-color--dark);
   --tw-prose-counters: var(--md-default-fg-color--light);
   --tw-prose-bullets: var(--md-default-fg-color--light);
-  --tw-prose-hr: var(--color-border);
+  --tw-prose-hr: var(--editor-border-color);
   --tw-prose-quotes: var(--md-default-fg-color--dark);
-  --tw-prose-quote-borders: var(--color-border);
+  --tw-prose-quote-borders: var(--editor-border-color);
   --tw-prose-captions: var(--md-default-fg-color--light);
   --tw-prose-kbd: var(--md-default-fg-color--dark);
-  --tw-prose-kbd-shadows: var(--color-border);
+  --tw-prose-kbd-shadows: var(--editor-border-color);
   --tw-prose-code: var(--md-default-fg-color--dark);
   --tw-prose-pre-code: var(--md-default-fg-color);
   --tw-prose-pre-bg: var(--md-code-bg-color);
-  --tw-prose-th-borders: var(--color-border);
-  --tw-prose-td-borders: var(--color-border);
+  --tw-prose-th-borders: var(--editor-border-color);
+  --tw-prose-td-borders: var(--editor-border-color);
 }
 
 /* Shared content link styling for the library and Studio. */
@@ -257,7 +258,7 @@ body {
   content: attr(data-citation-label);
   font-size: 0.75rem;
   vertical-align: super;
-  color: var(--color-accent);
+  color: var(--md-accent-fg-color);
 }
 
 /* Markdown tables in Studio use native ProseMirror table cells. */
@@ -271,7 +272,7 @@ body {
 }
 .ProseMirror th,
 .ProseMirror td {
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--editor-border-color);
   min-width: 4rem;
   padding: 0.5rem;
   position: relative;
@@ -279,7 +280,8 @@ body {
   overflow-wrap: anywhere;
 }
 .ProseMirror th {
-  background: var(--color-surface);
+  background: var(--md-default-bg-color--light);
+  color: var(--md-default-fg-color--dark);
   font-weight: 600;
 }
 .ProseMirror th p,
@@ -290,7 +292,7 @@ body {
   content: '';
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  background: color-mix(in srgb, var(--md-accent-fg-color) 18%, transparent);
   pointer-events: none;
 }
 
