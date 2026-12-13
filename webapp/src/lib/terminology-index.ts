@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArticleDocument } from './article-document';
 import { explicitSnomedLinks } from './explicit-snomed-links';
-import { conceptId, terminologyLinks, type TerminologyIndex } from './terminology';
+import { conceptId, terminologyLinks, terminologyTarget, type TerminologyIndex } from './terminology';
 
 /** Build-only: never shipped as a filesystem dependency of public pages. */
 export function buildTerminologyIndex(contentDir: string): TerminologyIndex {
@@ -38,8 +38,8 @@ export function buildTerminologyIndex(contentDir: string): TerminologyIndex {
       if (!concept.references.some(reference => reference.url === url)) concept.references.push({ url, title });
     };
     for (const [phrase, target] of Object.entries(terminologyLinks(data.snomed_links))) {
-      const [rawId, ...label] = target.split('|');
-      addReference(conceptId(rawId)!, label.join('|').trim() || phrase);
+      const { id, label } = terminologyTarget(target);
+      addReference(id, label || phrase);
     }
     for (const { id, label } of explicitSnomedLinks(content)) addReference(id, label);
   }

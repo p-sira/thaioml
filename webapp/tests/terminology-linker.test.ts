@@ -1,9 +1,10 @@
 /** @jest-environment node */
 import type { Root } from 'mdast';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
+import type { TerminologyLinks } from '@/lib/terminology';
 
 const index = { '123': { id: '123', label: 'Target', article: '/articles/target', references: [] } };
-function transform(tree: Root, frontmatter: Record<string, unknown> = {}, mappings?: Record<string, string>) {
+function transform(tree: Root, frontmatter: Record<string, unknown> = {}, mappings?: TerminologyLinks) {
   const run = remarkThaiOMLLinker.call({} as never, index) as (tree: Root, file: unknown) => void;
   let value = '';
   if (mappings) {
@@ -28,6 +29,16 @@ it('resolves authored protocols and reference links without requiring a mapping'
   expect(output).toContain('/articles/target');
   expect(output).toContain('/stub/456');
   expect(output).not.toContain('snomed:');
+});
+
+it('publishes case-insensitive mappings while retaining visible capitalization and case-sensitive abbreviations', () => {
+  const tree: Root = { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'Drug, drug, DRUG, MS, ms, drugs.' }] }] };
+  transform(tree, {}, { drug: { target: '123 | Drug', matchCase: false }, MS: '456 | Multiple sclerosis' });
+  const paragraph = tree.children[0];
+  if (paragraph.type !== 'paragraph') throw new Error('Expected paragraph');
+  expect(paragraph.children.filter(child => child.type === 'link').map(link => [link.url, link.children[0]])).toEqual([
+    ['/articles/target', { type: 'text', value: 'Drug' }], ['/articles/target', { type: 'text', value: 'drug' }], ['/articles/target', { type: 'text', value: 'DRUG' }], ['/stub/456', { type: 'text', value: 'MS' }],
+  ]);
 });
 
 it('matches longest phrases and Unicode boundaries while excluding self, headings, code and links', () => {

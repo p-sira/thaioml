@@ -172,6 +172,6 @@ Diagnostic thresholds for **nonpregnant adults**: [@niddk-diagnosis]
 ```thaioml-snomed-links
 {
   "Diabetes mellitus": "73211009 | Diabetes mellitus",
-  "Metformin": "372567009 | Metformin"
+  "Metformin": { "target": "372567009 | Metformin", "matchCase": false }
 }
 ```

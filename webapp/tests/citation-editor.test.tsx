@@ -188,7 +188,7 @@ describe('Citation editor integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
     const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]);
-    expect(saved.data.snomed_links).toEqual({ Claim: '123 | Claim', Existing: '789 | Existing' });
+    expect(saved.data.snomed_links).toEqual({ Claim: { target: '123 | Claim', matchCase: false }, Existing: '789 | Existing' });
     expect(saved.content).toContain('Claim [@b; @a]');
     expect(saved.content).not.toContain('Unexpected replacement');
   });
@@ -244,7 +244,7 @@ describe('Citation editor integration', () => {
   });
 
   it('adds links for all eligible occurrences from metadata and selected text without replacing explicit links', async () => {
-    const body = 'MS, MS, ms, [MS](snomed:456), drug, drug.\n';
+    const body = 'MS, MS, ms, [MS](snomed:456), drug, Drug, DRUG.\n';
     const stored = stringifyArticleDocument(body, parseArticleDocument(source).data);
     jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [{ id: '123', term: 'Multiple sclerosis', fsn: 'Multiple sclerosis (disorder)' }] });
     render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
@@ -253,6 +253,7 @@ describe('Citation editor integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add link to all occurrences' }));
     fireEvent.change(screen.getByLabelText('Text to link'), { target: { value: 'MS' } });
     expect(screen.getByLabelText('Medical term')).toHaveValue('MS');
+    expect(screen.getByRole('checkbox', { name: 'Match case' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save link' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
@@ -272,15 +273,25 @@ describe('Citation editor integration', () => {
     fireEvent.click(screen.getByTitle('Insert / Edit Link'));
     fireEvent.click(screen.getByRole('button', { name: 'Link all occurrences to a medical concept' }));
     expect(screen.getByLabelText('Text to link')).toHaveValue('drug');
+    expect(screen.getByRole('checkbox', { name: 'Match case' })).not.toBeChecked();
     jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [{ id: '789', term: 'Drug', fsn: 'Drug (substance)' }] });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save link' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
-    expect(dom.querySelectorAll('[data-snomed-mapping="drug"]')).toHaveLength(2);
+    expect(Array.from(dom.querySelectorAll('[data-snomed-mapping="drug"]'), element => element.textContent)).toEqual(['drug', 'Drug', 'DRUG']);
+    fireEvent.click(screen.getByRole('button', { name: 'Correct mapping drug' }));
+    expect(screen.getByRole('checkbox', { name: 'Match case' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Match case' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
+    expect(dom.querySelectorAll('[data-snomed-mapping="drug"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Correct mapping drug' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Match case' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
+    expect(dom.querySelectorAll('[data-snomed-mapping="drug"]')).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
     const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]);
-    expect(saved.data.snomed_links).toEqual({ MS: '123 | Multiple sclerosis', drug: '789 | Drug' });
+    expect(saved.data.snomed_links).toEqual({ MS: '123 | Multiple sclerosis', drug: { target: '789 | Drug', matchCase: false } });
     expect(saved.content).toBe(body);
   });
 

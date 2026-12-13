@@ -38,7 +38,7 @@ import ReferencesPanel from './ReferencesPanel';
 import TermSearchDialog from './TermSearchDialog';
 import SynonymEditor from './SynonymEditor';
 import { articleSynonyms, validateArticleSynonyms } from '@/lib/article-synonyms';
-import { terminologyLinks, terminologyMatcher } from '@/lib/terminology';
+import { defaultMatchCase, mappingTarget, mergeTerminologySuggestions, overlappingMapping, terminologyLinks, terminologyMatcher, terminologyTarget } from '@/lib/terminology';
 import { SnomedMappings, updateSnomedMappings } from './extensions/SnomedMappings';
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
@@ -136,7 +136,7 @@ export default function Editor({
   const [mediaOpen, setMediaOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isLinking, setIsLinking] = useState(false);
-  const [mappingDialog, setMappingDialog] = useState<{ phrase: string; adding: boolean } | null>(null);
+  const [mappingDialog, setMappingDialog] = useState<{ phrase: string; adding: boolean; matchCase?: boolean } | null>(null);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [snomedCandidates, setSnomedCandidates] = useState<SnomedCandidate[]>([]);
   const [savedContent, setSavedContent] = useState(initialContent);
@@ -472,7 +472,8 @@ export default function Editor({
     }
   }
 
-  const openMappingCorrection = (phrase: string) => setMappingDialog({ phrase, adding: false });
+  const automaticLinks = terminologyLinks(frontmatter.snomed_links);
+  const openMappingCorrection = (phrase: string) => setMappingDialog({ phrase, adding: false, matchCase: terminologyTarget(automaticLinks[phrase]).matchCase });
   const openMappingAddition = (phrase = '') => setMappingDialog({ phrase, adding: true });
   const removeMapping = (phrase: string) => {
     if (!canEditBody || isLinking) return;
@@ -485,11 +486,16 @@ export default function Editor({
       return next;
     });
   };
-  const automaticLinks = terminologyLinks(frontmatter.snomed_links);
-  const mappingExists = mappingDialog?.adding && Object.hasOwn(automaticLinks, mappingDialog.phrase.trim());
+  const matchCase = mappingDialog?.matchCase ?? defaultMatchCase(mappingDialog?.phrase ?? '');
+  const mappingPhrase = mappingDialog?.adding ? mappingDialog.phrase.trim() : mappingDialog?.phrase;
+  const mappingExists = mappingDialog && overlappingMapping(automaticLinks, mappingPhrase!, matchCase, mappingDialog.adding ? undefined : mappingPhrase);
+  const currentMapping = mappingDialog && !mappingDialog.adding ? terminologyTarget(automaticLinks[mappingDialog.phrase]) : undefined;
   const snomedMappings = [
-    ...Object.entries(automaticLinks).map(([label, target]) => ({ label, target, automatic: true })),
-    ...explicitSnomedLinks(body).map(({ id, label }) => ({ label, target: id, automatic: false })),
+    ...Object.entries(automaticLinks).map(([label, value]) => {
+      const { target, matchCase } = terminologyTarget(value);
+      return { label, target, matchCase, automatic: true };
+    }),
+    ...explicitSnomedLinks(body).map(({ id, label }) => ({ label, target: id, automatic: false, matchCase: true })),
   ].sort((a, b) => a.label.localeCompare(b.label));
   const studentAssignments = contributorIds(frontmatter.assigned_student_reviewers);
   const professionalAssignments = contributorIds(frontmatter.assigned_reviewers);
@@ -845,7 +851,7 @@ export default function Editor({
       const links = terminologyLinks(result.links);
       setFrontmatter(previous => ({
         ...previous,
-        snomed_links: { ...links, ...terminologyLinks(previous.snomed_links) },
+        snomed_links: mergeTerminologySuggestions(previous.snomed_links, links),
       }));
       setMessageDialog({ title: 'Auto Link complete', message: `Identified ${Object.keys(links).length} medical terms. Save the article to publish their links.` });
     } catch {
@@ -1736,7 +1742,7 @@ export default function Editor({
                   <p className="mt-2 text-foreground-muted">Connect medical terms to related articles and SNOMED CT concepts. Link all eligible occurrences of a phrase or edit selected occurrences directly in the article.</p>
                   {canEditBody && <button type="button" disabled={isLinking} onClick={() => openMappingAddition()} className="mt-2 rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-border/60 disabled:opacity-50">Add link to all occurrences</button>}
                   <dl className="mt-2 space-y-2 break-words">
-                    {snomedMappings.map(({ label, target, automatic }) => (
+                    {snomedMappings.map(({ label, target, automatic, matchCase }) => (
                       <div key={JSON.stringify([automatic, label, target])}>
                         <dt className="flex items-center gap-1 font-medium text-foreground">
                           <span className="min-w-0 break-words">{label || 'SNOMED CT link'}</span>
@@ -1746,7 +1752,7 @@ export default function Editor({
                           </>}
                         </dt>
                         <dd className="text-foreground-muted">{target}</dd>
-                        <dd className="text-xs text-foreground-muted">{automatic ? 'All occurrences' : 'Selected occurrences'}</dd>
+                        <dd className="text-xs text-foreground-muted">{automatic ? `All occurrences · ${matchCase ? 'Match case' : 'Ignore case'}` : 'Selected occurrences'}</dd>
                       </div>
                     ))}
                   </dl>
@@ -1919,16 +1925,19 @@ export default function Editor({
       {mappingDialog && <TermSearchDialog
         mapping={{
           phrase: mappingDialog.phrase,
-          onChange: mappingDialog.adding ? phrase => setMappingDialog({ phrase, adding: true }) : undefined,
-          error: mappingExists ? 'A link already exists for this phrase. Edit the existing link to change its destination.' : undefined,
+          onChange: mappingDialog.adding ? phrase => setMappingDialog(previous => previous && { ...previous, phrase }) : undefined,
+          matchCase,
+          onMatchCaseChange: matchCase => setMappingDialog(previous => previous && { ...previous, matchCase }),
+          current: currentMapping && { id: currentMapping.id, term: currentMapping.label },
+          error: mappingExists ? `A link already exists for “${mappingExists}” with overlapping capitalization. Edit that link or adjust Match case.` : undefined,
         }}
         onClose={() => setMappingDialog(null)}
         onInsert={(id, term) => {
-          const phrase = mappingDialog.adding ? mappingDialog.phrase.trim() : mappingDialog.phrase;
+          const phrase = mappingPhrase!;
           if (!canEditBody || isLinking || !phrase || mappingExists) return;
           setFrontmatter(previous => ({
             ...previous,
-            snomed_links: { ...terminologyLinks(previous.snomed_links), [phrase]: `${id} | ${term}` },
+            snomed_links: { ...terminologyLinks(previous.snomed_links), [phrase]: mappingTarget(term ? `${id} | ${term}` : id, matchCase) },
           }));
           setMappingDialog(null);
         }}

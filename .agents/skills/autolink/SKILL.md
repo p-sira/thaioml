@@ -20,7 +20,7 @@ Follow ThaiOML Studio's Auto Link strategy: extract meaningful phrases in contex
 - For each candidate, identify the exact surface phrase and the intended canonical English SNOMED term in its clinical context. Match the concept's semantic category and scope, not merely spelling. For example, an organism is distinct from its disease; a diagnostic procedure is distinct from its reagent or result.
 - Do not link an article to its own concept, including its synonyms. Do not create a duplicate mapping for an explicitly linked occurrence.
 - A map applies to every eligible occurrence of its exact phrase within that article. Omit it if any occurrence means something else; use a longer unambiguous phrase or a deliberate explicit link when an authorized body edit is appropriate. Resolve abbreviations and abbreviated scientific names in context, never by a global alias assumption.
-- Automatic matches are case-sensitive, prefer longer overlapping phrases, and use Unicode letter/number/underscore boundaries within individual Markdown text nodes. Check actual eligible text, not just substring presence. Headings, authored links, images, code, HTML nodes and generated citations/references are excluded from automatic matching. Do not create mappings solely for excluded content.
+- Automatic matches follow each mapping's case setting, prefer longer overlapping phrases, and use Unicode letter/number/underscore boundaries within individual Markdown text nodes. Prefer case-insensitive matching for ordinary medical terms; retain case sensitivity when capitalization distinguishes abbreviations, organisms from morphology, or other meanings. Inspect newly eligible occurrences in context before broadening an existing mapping. Headings, authored links, images, code, HTML nodes and generated citations/references are excluded from automatic matching. Do not create mappings solely for excluded content.
 
 ## 2. Verify concepts
 
@@ -36,12 +36,12 @@ Use the terminal JSON container for automatic links, after the teaching text and
 
 ```thaioml-snomed-links
 {
-  "Metformin": "372567009 | Metformin",
-  "diabetes mellitus": "73211009 | Diabetes mellitus"
+  "Metformin": { "target": "372567009 | Metformin", "matchCase": false },
+  "diabetes mellitus": { "target": "73211009 | Diabetes mellitus", "matchCase": false }
 }
 ```
 
-- Merge into the existing `thaioml-snomed-links` container, following Studio's existing-map precedence. Preserve all valid existing mappings, teaching text, references, unrelated frontmatter and editorial metadata. Correct or remove a demonstrably stale, incorrect or ambiguous mapping when within scope; record the reason. Do not silently overwrite a disputed target. Do not add a legacy frontmatter mapping.
+- Merge into the existing `thaioml-snomed-links` container, following Studio's existing-map precedence. A target string retains case-sensitive matching. Use an object with `target` and `matchCase: false` for case-insensitive matching. Consolidate capitalization variants only if they resolve to the same concept and the broadened scope is unambiguous. Preserve valid links, teaching text, references, unrelated frontmatter and editorial metadata. Correct or remove a demonstrably stale, incorrect or ambiguous mapping when within scope; record the reason. Do not silently overwrite a disputed target. Do not add a legacy frontmatter mapping.
 - Use explicit `[label](snomed:ID)` links for authored classification trees, hubs, meaningful navigation, headings and intentionally selected occurrences that cannot be represented safely by a global phrase map. Prefer SNOMED links over hardcoded article slugs for coded concepts. Use ordinary internal links for real educational collections without a matching concept; never invent an ID.
 - Let the build resolve coded links to existing article destinations or terminology stubs. A verified concept without an article is a valid stub target; editorial drafts are excluded from the public terminology index. No runtime lookup is required for rendering.
 - Follow the existing editorial revision workflow. Terminology mappings participate in review fingerprints; changes may invalidate prior approvals even when the body is unchanged. Preserve historical confirmations and human credits, and use the editorial revision path for reviewed/published content. Never fabricate or manually restore current review credit or publish without authorization.

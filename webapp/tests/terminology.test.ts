@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildTerminologyIndex } from '@/lib/terminology-index';
-import { terminologyLinks } from '@/lib/terminology';
+import { defaultMatchCase, mergeTerminologySuggestions, terminologyLinks, terminologyMatcher } from '@/lib/terminology';
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { stringifyArticleDocument } from '@/lib/article-document';
 
@@ -26,7 +26,7 @@ describe('Build-time terminology index', () => {
   });
 
   it('indexes both ID formats, creates referenced stubs, and excludes editorial drafts', () => {
-    article('articles/legacy.md', stringifyArticleDocument('Missing and [Manual](snomed://789).', { id: '123', title: 'Legacy', snomed_links: { Missing: '456 | Missing concept' } }));
+    article('articles/legacy.md', stringifyArticleDocument('Missing and [Manual](snomed://789).', { id: '123', title: 'Legacy', snomed_links: { Missing: { target: '456 | Missing concept', matchCase: false } } }));
     article('articles/current.md', '---\nsnomed_id: "321"\ntitle: Current\n---\nCurrent');
     article('editorial/draft.md', stringifyArticleDocument('Secret', { snomed_id: '456', snomed_links: { Secret: '999 | Secret' } }));
     article('guidelines/index.md', '---\ntitle: Guidelines\n---\n[Manual][term]\n\n[term]: snomed:789\n\n`[Code](snomed:999)`');
@@ -49,8 +49,33 @@ describe('Build-time terminology index', () => {
     article('articles/a.md', '---\nid: "123"\n---\nA');
     article('articles/b.md', '---\nsnomed_id: "123"\n---\nB');
     expect(() => buildTerminologyIndex(dir)).toThrow('Duplicate concept');
-    for (const value of [null, [], 'bad', { term: 'javascript:alert(1)' }, { term: 123 }]) {
+    for (const value of [null, [], 'bad', { term: 'javascript:alert(1)' }, { term: 123 }, { term: { target: '123', matchCase: 'false' } }, { term: { target: '123', matchCase: false }, Term: '456' }]) {
       expect(() => terminologyLinks(value)).toThrow();
     }
   });
+});
+
+it('defaults ordinary terms to ignoring case and protects abbreviation-like forms', () => {
+  for (const term of ['diabetes mellitus', 'Diabetes mellitus', 'hypertension']) expect(defaultMatchCase(term)).toBe(false);
+  for (const term of ['MS', 'US', 'HbA1c', 'pH', 'eGFR', 'mg', 'HIV infection']) expect(defaultMatchCase(term)).toBe(true);
+});
+
+it('merges suggestions without broadening existing mappings or conflicting capitalization variants', () => {
+  expect(mergeTerminologySuggestions({ Old: '1', drug: { target: '2', matchCase: false } }, {
+    old: '3', DRUG: '4', Hypertension: '5', hypertension: '5', Alpha: '6', alpha: '7', MS: '8', ms: '9',
+  })).toEqual({ Old: '1', old: '3', drug: { target: '2', matchCase: false }, Hypertension: { target: '5', matchCase: false }, Alpha: '6', alpha: '7', MS: '8', ms: '9' });
+  const special = mergeTerminologySuggestions(undefined, JSON.parse('{"__proto__":"123"}'));
+  expect(Object.getPrototypeOf(special)).toBeNull();
+  expect(special['__proto__']).toEqual({ target: '123', matchCase: false });
+});
+
+it('preserves matched text and mapping keys and picks the longest eligible phrase across case scopes', () => {
+  const match = terminologyMatcher({
+    'heart failure': { target: '1', matchCase: false }, Heart: '2', 'Heart failure syndrome': '3', MS: '4',
+    'failure syndrome': { target: '5', matchCase: false }, 'syndrome treatment': '6',
+  }, undefined)!;
+  expect([...match('Heart failure syndrome, HEART FAILURE, heart failures, Heart, MS, ms.')].map(({ phrase, key, id }) => [phrase, key, id])).toEqual([
+    ['Heart failure syndrome', 'Heart failure syndrome', '3'], ['HEART FAILURE', 'heart failure', '1'], ['Heart', 'Heart', '2'], ['MS', 'MS', '4'],
+  ]);
+  expect([...match('Heart failure syndrome treatment')].map(({ id }) => id)).toEqual(['3']);
 });

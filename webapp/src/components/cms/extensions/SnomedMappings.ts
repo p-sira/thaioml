@@ -14,10 +14,10 @@ function decorate(doc: Node, matcher: Matcher) {
   doc.descendants((node, pos) => {
     if (node.type.name === 'heading' || node.type.spec.code) return false;
     if (!node.isText || node.marks.some(mark => mark.type.name === 'link' || mark.type.spec.code)) return;
-    for (const { phrase, start, id, label } of matcher(node.text!)) {
+    for (const { phrase, key, start, id, label } of matcher(node.text!)) {
       decorations.push(Decoration.inline(pos + start, pos + start + phrase.length, {
         class: 'editor-mapped-term',
-        'data-snomed-mapping': phrase,
+        'data-snomed-mapping': key,
         'data-snomed-id': id,
         'data-snomed-label': label,
         title: label ? `${label} (SNOMED CT ${id})` : `SNOMED CT ${id}`,

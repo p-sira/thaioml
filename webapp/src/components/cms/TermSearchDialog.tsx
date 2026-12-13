@@ -8,16 +8,25 @@ import SnomedCandidateList from './SnomedCandidateList';
 export default function TermSearchDialog({ onInsert, onClose, mapping }: {
   onInsert: (id: string, term: string) => void;
   onClose: () => void;
-  mapping?: { phrase: string; onChange?: (phrase: string) => void; error?: string };
+  mapping?: {
+    phrase: string;
+    onChange?: (phrase: string) => void;
+    matchCase: boolean;
+    onMatchCaseChange: (matchCase: boolean) => void;
+    current?: { id: string; term: string };
+    error?: string;
+  };
 }) {
   const [query, setQuery] = useState(mapping?.phrase ?? '');
   const [candidates, setCandidates] = useState<SnomedCandidate[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const result = candidates.find(candidate => candidate.id === selectedId);
+  const [useCurrent, setUseCurrent] = useState(Boolean(mapping?.current));
+  const result = candidates.find(candidate => candidate.id === selectedId) ?? (useCurrent ? mapping?.current : undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   function changeQuery(value: string) {
+    setUseCurrent(false);
     setQuery(value);
     setCandidates([]);
     setSelectedId(null);
@@ -28,6 +37,7 @@ export default function TermSearchDialog({ onInsert, onClose, mapping }: {
     event.preventDefault();
     if (busy || !query.trim()) return;
     setBusy(true);
+    setUseCurrent(false);
     setCandidates([]);
     setSelectedId(null);
     setError('');
@@ -57,7 +67,11 @@ export default function TermSearchDialog({ onInsert, onClose, mapping }: {
               if (!query.trim() || query === mapping.phrase) changeQuery(value);
               mapping.onChange?.(value);
             }} className="w-full rounded border border-border bg-background p-2" />
-          <p className="text-xs text-foreground-muted">Matches the exact phrase, including capitalization, throughout this article. Existing links are preserved.</p>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={mapping.matchCase} onChange={event => mapping.onMatchCaseChange(event.target.checked)} />
+            Match case
+          </label>
+          <p className="text-xs text-foreground-muted">{mapping.matchCase ? 'Matches only the specified capitalization.' : 'Matches the phrase regardless of capitalization.'} Existing links are preserved.</p>
           {mapping.error && <p role="alert" className="text-red-600 dark:text-red-400">{mapping.error}</p>}
         </div>}
         <form onSubmit={search} className="space-y-2">
@@ -69,6 +83,7 @@ export default function TermSearchDialog({ onInsert, onClose, mapping }: {
             <button type="submit" disabled={busy || !query.trim()} className="rounded bg-foreground text-background px-3 disabled:opacity-50">{busy ? 'Searching…' : 'Search'}</button>
           </div>
         </form>
+        {useCurrent && mapping?.current && <p className="text-xs text-foreground-muted">Current concept: {mapping.current.term || 'SNOMED CT'} ({mapping.current.id})</p>}
         {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
         {candidates.length > 1 && <p>Select the intended SNOMED CT concept.</p>}
         {candidates.length > 0 && <SnomedCandidateList candidates={candidates}
