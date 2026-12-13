@@ -1,6 +1,7 @@
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
 import { assignmentRoleMask, canAccessEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
-import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, shardPath } from './editorial-index';
+import { editorialSearchCandidates } from './editorial-search';
+import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, manifestPath, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexManifest } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
@@ -40,11 +41,12 @@ interface TreeResult {
   dashboard?: { oid: string } | null;
 }
 
-async function streamDashboard({ owner, repo }: Repository, token: string, oid: string) {
+async function streamDashboard({ owner, repo }: Repository, token: string, oid: string, signal?: AbortSignal) {
   try {
     const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/blobs/${oid}`, {
       cache: 'no-store',
       redirect: 'error',
+      signal,
       headers: {
         Accept: 'application/vnd.github.raw+json',
         Authorization: `Bearer ${token}`,
@@ -59,7 +61,72 @@ async function streamDashboard({ owner, repo }: Repository, token: string, oid: 
   return null;
 }
 
-export async function loadEditorialBatch(actor: EditorialActor, cursor: EditorialBatch['nextCursor']): Promise<EditorialBatch | { liveTree: string } | { dashboard: ReadableStream<Uint8Array> } | null> {
+function scopedSnapshotOids(manifest: IndexManifest, actor: EditorialActor, mask: number) {
+  const scoped = manifest.scopedDashboards;
+  if (!scoped || !manifest.assignedDashboards) return null;
+  const labels = [
+    actor.roles.includes('division_editor') ? actor.scope?.divisions ?? [] : [],
+    actor.roles.includes('section_editor') ? actor.scope?.sections ?? [] : [],
+  ];
+  const oids = scopedDashboardFields.flatMap((field, index) => {
+    const snapshots = scoped[field];
+    return labels[index].flatMap(label => {
+      const key = label.toLowerCase();
+      return Object.hasOwn(snapshots, key) ? [snapshots[key]] : [];
+    });
+  });
+  const assignments = Object.hasOwn(manifest.assignedDashboards, actor.userId)
+    ? manifest.assignedDashboards[actor.userId][mask] : undefined;
+  if (assignments) oids.push(assignments);
+  const distinct = [...new Set(oids)];
+  // Keep GitHub subrequests bounded even for an account with many labels.
+  return distinct.length <= 16 ? distinct : null;
+}
+
+function streamScopedDashboards(repository: Repository, token: string, oids: string[]) {
+  const encoder = new TextEncoder();
+  const abort = new AbortController();
+  let index = 0;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode('['));
+    },
+    async pull(controller) {
+      if (!reader) {
+        if (index === oids.length) {
+          controller.enqueue(encoder.encode(']'));
+          controller.close();
+          return;
+        }
+        const body = await streamDashboard(repository, token, oids[index], abort.signal);
+        if (abort.signal.aborted) {
+          await body?.cancel();
+          return;
+        }
+        if (!body) throw new Error('Scoped dashboard snapshot is unavailable.');
+        reader = body.getReader();
+        if (index++ > 0) controller.enqueue(encoder.encode(','));
+      }
+      const { value, done } = await reader.read();
+      if (abort.signal.aborted) return;
+      if (done) {
+        reader.releaseLock();
+        reader = undefined;
+        // Schedule the next read even when the just-finished chunk was empty.
+        controller.enqueue(new Uint8Array());
+      } else {
+        controller.enqueue(value);
+      }
+    },
+    async cancel() {
+      abort.abort();
+      await reader?.cancel();
+    },
+  });
+}
+
+export async function loadEditorialBatch(actor: EditorialActor, cursor: EditorialBatch['nextCursor'], search = '', paged = false): Promise<EditorialBatch | { liveTree: string } | { refreshing: true } | { dashboard: ReadableStream<Uint8Array> } | null> {
   const repository = getEditorialRepository();
   const token = githubToken();
   const ref = `refs/heads/${editorialBranch}`;
@@ -77,7 +144,7 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
     const snapshotPath = allDrafts ? dashboardPath : assignedPath;
     const indexed = await githubQuery<TreeResult>(indexedBatchQuery, repository, token, {
       ...variables, manifest: `${ref}:${manifestPath}`, shard: `${ref}:${shardPath(page)}`,
-      dashboard: `${ref}:${snapshotPath ?? dashboardPath}`, includeDashboard: !cursor && snapshotPath !== null,
+      dashboard: `${ref}:${snapshotPath ?? dashboardPath}`, includeDashboard: !cursor && !search && !paged && snapshotPath !== null,
     });
     assertPrivateBranch(indexed);
     if (cursor && cursor.tree !== indexed.object?.oid) return null;
@@ -85,7 +152,11 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
     const manifest = parseManifest(blobText(indexed.manifest));
     if (manifest && manifest.tree === treeOid) {
       if (offset >= manifest.count) return { articles: [], hubs: [], nextCursor: null };
-      if (!cursor) {
+      if (!cursor && !search && !paged) {
+        if (!allDrafts && isScopedEditor(actor.roles)) {
+          const oids = scopedSnapshotOids(manifest, actor, mask);
+          if (oids) return { dashboard: streamScopedDashboards(repository, token, oids) };
+        }
         let oid = allDrafts ? manifest.dashboard : undefined;
         if (!allDrafts && assignedPath && manifest.assignedDashboards) {
           const snapshots = Object.hasOwn(manifest.assignedDashboards, userId) ? manifest.assignedDashboards[userId] : undefined;
@@ -97,9 +168,18 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
           if (dashboard) return { dashboard };
         }
       }
-      const text = blobText(indexed.shard);
-      const entries = text !== null && indexed.shard?.oid === manifest.shards[page]
-        ? parseShard(text, Math.min(EDITORIAL_BATCH_SIZE, manifest.count - offset)) : null;
+      const candidates = search && manifest.search ? editorialSearchCandidates(manifest.search, search, page) : null;
+      const selectedPage = candidates ? candidates[0] : page;
+      if (selectedPage === undefined) return { articles: [], hubs: [], nextCursor: null };
+      const oid = manifest.shards[selectedPage];
+      const shard = selectedPage === page ? indexed.shard : (await githubQuery<{ shard: GitHubTextBlob | null }>(
+        `query($owner:String!,$repo:String!,$oid:GitObjectID!){repository(owner:$owner,name:$repo){shard:object(oid:$oid){... on Blob{oid text isTruncated}}}}`,
+        repository, token, { oid },
+      )).shard;
+      const selectedOffset = selectedPage * EDITORIAL_BATCH_SIZE;
+      const text = blobText(shard);
+      const entries = text !== null && shard?.oid === oid
+        ? parseShard(text, Math.min(EDITORIAL_BATCH_SIZE, manifest.count - selectedOffset)) : null;
       if (entries && treeOid) {
         const articles: EditorialBatch['articles'] = [];
         const collections: NonNullable<EditorialBatch['collections']> = [];
@@ -108,14 +188,18 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
           articles.push({ path, data: dashboardMetadata(data) });
           if (collection) collections.push(collection);
         }
-        const next = offset + entries.length;
+        const next = candidates
+          ? (candidates[1] ?? manifest.shards.length) * EDITORIAL_BATCH_SIZE
+          : offset + entries.length;
         return { articles, collections, hubs: [], nextCursor: next < manifest.count ? { tree: treeOid, offset: next } : null };
       }
     }
+    if (search) return { refreshing: true };
     // Keep cold session verification and live Markdown parsing in separate requests.
     if (!cursor && treeOid) return { liveTree: treeOid };
   }
 
+  if (search) return { refreshing: true };
   const live = await githubQuery<TreeResult>(dashboardTreeQuery, repository, token, variables);
   assertPrivateBranch(live);
   const tree = live.object;

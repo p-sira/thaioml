@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { buildEditorialDashboards, buildEditorialIndex, type DraftTree } from '../src/lib/editorial-index-build';
+import { buildEditorialDashboards, buildEditorialIndex, scopedDashboardPath, type DraftTree } from '../src/lib/editorial-index-build';
 import { EDITORIAL_BATCH_SIZE } from '../src/lib/editorial';
-import { assignedDashboardDirectory, assignedDashboardPath, dashboardPath, draftFilename, editorialDirectory, indexDirectory, indexJson, manifestPath, parseManifest, parseShard, shardPath, type IndexEntry } from '../src/lib/editorial-index';
+import { assignedDashboardDirectory, assignedDashboardPath, dashboardPath, draftFilename, editorialDirectory, indexDirectory, indexJson, manifestPath, parseManifest, parseShard, scopedDashboardDirectory, scopedDashboardFields, shardPath, type IndexEntry } from '../src/lib/editorial-index';
 import { gitBlobSha } from '../src/lib/github-media';
 
 async function main() {
@@ -29,11 +29,14 @@ async function main() {
   }));
   const manifestOid = indexFiles.get(manifestPath);
   const manifest = manifestOid ? parseManifest(git('cat-file', 'blob', manifestOid)) : null;
-  const current = manifest?.concepts && manifest.tree === tree.oid && manifest.count === tree.files.length &&
+  const current = manifest?.search && manifest.concepts && manifest.tree === tree.oid && manifest.count === tree.files.length &&
     manifest.shards.every((oid, page) => indexFiles.get(shardPath(page)) === oid) &&
     [...indexFiles.keys()].filter(path => /^\d{3,}\.json$/.test(path.slice(indexDirectory.length + 1))).length === manifest.shards.length
     ? manifest : null;
-  if (current?.dashboard && indexFiles.get(dashboardPath) === current.dashboard && current.assignedDashboards &&
+  const scoped = current?.scopedDashboards;
+  const scopedCurrent = scoped && scopedDashboardFields.every(field =>
+    Object.entries(scoped[field]).every(([label, oid]) => indexFiles.get(scopedDashboardPath(field, label)) === oid));
+  if (scopedCurrent && current?.dashboard && indexFiles.get(dashboardPath) === current.dashboard && current.assignedDashboards &&
     Object.entries(current.assignedDashboards).every(([username, snapshots]) =>
       Object.entries(snapshots).every(([mask, oid]) => indexFiles.get(assignedDashboardPath(username, Number(mask))) === oid))) return;
 
@@ -52,9 +55,9 @@ async function main() {
     }
     summaries.push(...entries);
   }
-  const { files, dashboard, assignedDashboards } = buildEditorialDashboards(summaries);
+  const { files, dashboard, assignedDashboards, scopedDashboards } = buildEditorialDashboards(summaries);
   for (const [path, content] of files) changed.set(path, content);
-  changed.set(manifestPath, indexJson({ ...updated, dashboard, assignedDashboards }));
+  changed.set(manifestPath, indexJson({ ...updated, dashboard, assignedDashboards, scopedDashboards }));
 
   if (git('rev-parse', 'HEAD').trim() !== head) throw new Error('The editorial checkout changed during generation.');
   const directory = join(cwd, indexDirectory);
@@ -66,7 +69,7 @@ async function main() {
     writeFileSync(file, text);
   }
   for (const path of indexFiles.keys()) {
-    if (path.startsWith(`${assignedDashboardDirectory}/`) && !files.has(path)) unlinkSync(join(cwd, path));
+    if ((path.startsWith(`${assignedDashboardDirectory}/`) || path.startsWith(`${scopedDashboardDirectory}/`)) && !files.has(path)) unlinkSync(join(cwd, path));
   }
   const shards = new Set(updated.shards.map((_, page) => shardPath(page)));
   for (const file of readdirSync(directory)) {

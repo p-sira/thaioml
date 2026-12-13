@@ -79,10 +79,10 @@ describe('Editorial dashboard', () => {
     const search = screen.getByPlaceholderText('Search articles...');
     fireEvent.change(search, { target: { value: 'glaucoma' } });
     expect(await screen.findByRole('link', { name: 'Revise' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByRole('link', { name: 'View / Edit' })).toBeInTheDocument();
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(search).toHaveValue('glaucoma');
+    expect(fetchBatch).toHaveBeenCalledWith('/api/studio/articles?q=glaucoma');
   });
 
   it('loads an initial batch, reveals 10 cards and refills the buffer using the next cursor', async () => {

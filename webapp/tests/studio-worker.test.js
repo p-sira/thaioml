@@ -94,7 +94,7 @@ it('uses current Clerk assignments for each batch and never caches the response'
     acceptsToken: 'session_token', authorizedParties: ['https://example.com'],
   });
   expect(clerk.users.getUser).toHaveBeenCalledWith('user_test');
-  expect(loadEditorialBatch).toHaveBeenCalledWith({ userId: 'user_sam', roles: ['author'] }, null);
+  expect(loadEditorialBatch).toHaveBeenCalledWith({ userId: 'user_sam', roles: ['author'] }, null, '', false);
   expect((await request(api)).status).toBe(403);
   expect(loadEditorialBatch).toHaveBeenCalledTimes(1);
 });

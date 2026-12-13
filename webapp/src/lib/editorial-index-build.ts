@@ -1,9 +1,11 @@
 import { EDITORIAL_BATCH_SIZE, editorialConcept, type EditorialBatch } from './editorial';
 import { assignmentRoles, canAccessEditorialMetadata, name, names } from './editorial-access';
+import { editorialFolderValues } from './editorial-folders';
+import { editorialSearchFilter } from './editorial-search';
 import { conceptId } from './terminology';
 import {
   assignedDashboardPath, dashboardMetadata, dashboardPath, editorialDirectory, indexJson, indexVersion, manifestPath, parseShard, shardPath,
-  type IndexEntry, type IndexManifest,
+  scopedDashboardDirectory, scopedDashboardFields, type ScopedDashboardField, type IndexEntry, type IndexManifest,
 } from './editorial-index';
 import { draftSummary } from './editorial-summary';
 import { editorialCollectionMembership } from './editorial-collections';
@@ -21,6 +23,10 @@ interface PriorIndex {
 }
 
 export type IndexChange = { path: string; content: string | null };
+
+export function scopedDashboardPath(field: ScopedDashboardField, label: string) {
+  return `${scopedDashboardDirectory}/${field}/${gitBlobSha(Buffer.from(label))}.json`;
+}
 
 export function buildEditorialDashboards(entries: IndexEntry[]) {
   const files = new Map<string, string>();
@@ -57,7 +63,20 @@ export function buildEditorialDashboards(entries: IndexEntry[]) {
     }
     return [userId, snapshots];
   }));
-  return { files, dashboard: write(dashboardPath, entries), assignedDashboards };
+  const scopedDashboards = Object.fromEntries(scopedDashboardFields.map(field => {
+    const groups = new Map<string, IndexEntry[]>();
+    for (const entry of entries) {
+      const labels = new Set(editorialFolderValues(entry.data[field]).map(label => label.toLowerCase()));
+      for (const label of labels) {
+        const group = groups.get(label) ?? [];
+        group.push(entry);
+        groups.set(label, group);
+      }
+    }
+    return [field, Object.fromEntries([...groups].map(([label, group]) =>
+      [label, write(scopedDashboardPath(field, label), group)]))];
+  })) as NonNullable<IndexManifest['scopedDashboards']>;
+  return { files, scopedDashboards, dashboard: write(dashboardPath, entries), assignedDashboards };
 }
 
 export async function buildEditorialIndex(
@@ -67,6 +86,7 @@ export async function buildEditorialIndex(
 ): Promise<IndexChange[]> {
   const shards: string[] = [];
   const concepts: string[][] = [];
+  const search: string[] = [];
   const changes: IndexChange[] = [];
   const changedPages: { page: number; files: DraftTree['files'] }[] = [];
   const priorPages = new Set<number>();
@@ -78,10 +98,11 @@ export async function buildEditorialIndex(
     const page = offset / EDITORIAL_BATCH_SIZE;
     const files = tree.files.slice(offset, offset + EDITORIAL_BATCH_SIZE);
     const oldLength = Math.min(EDITORIAL_BATCH_SIZE, (reusable?.tree.files.length ?? 0) - offset);
-    if (reusable?.manifest.concepts && oldLength === files.length && files.every(({ name, oid }, index) => {
+    if (reusable?.manifest.search && reusable.manifest.concepts && oldLength === files.length && files.every(({ name, oid }, index) => {
       const old = oldPositions.get(name);
       return old?.oid === oid && old.offset === offset + index;
     })) {
+      search[page] = reusable.manifest.search[page];
       shards[page] = reusable.manifest.shards[page];
       concepts[page] = reusable.manifest.concepts[page];
       continue;
@@ -126,6 +147,10 @@ export async function buildEditorialIndex(
       if (!entry) throw new Error('Missing editorial metadata.');
       return entry;
     });
+    const terms = entries.flatMap(({ path, data }) => [
+      data.title ?? '', path.slice(editorialDirectory.length + 1), editorialConcept(data),
+    ]);
+    search[page] = editorialSearchFilter(terms, entries.some(entry => entry.collection !== undefined));
     const content = indexJson(entries);
     concepts[page] = [...new Set(entries.flatMap(entry => {
       const id = conceptId(editorialConcept(entry.data));
@@ -140,8 +165,8 @@ export async function buildEditorialIndex(
   }
   const current = reusable?.tree.oid === tree.oid ? reusable?.manifest : undefined;
   changes.push({ path: manifestPath, content: indexJson({
-    version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts,
-    dashboard: current?.dashboard, assignedDashboards: current?.assignedDashboards,
+    version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts, search,
+    dashboard: current?.dashboard, assignedDashboards: current?.assignedDashboards, scopedDashboards: current?.scopedDashboards,
   }) });
   return changes;
 }

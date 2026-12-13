@@ -1,10 +1,14 @@
 import { EDITORIAL_BATCH_SIZE, type ArticleData, type EditorialArticle, type EditorialCollectionMembership } from './editorial';
+import { validEditorialSearchFilter } from './editorial-search';
 import { editorialUserId } from './editorial-access';
 
 export const editorialDirectory = 'editorial';
 export const indexDirectory = 'index';
 export const manifestPath = `${indexDirectory}/manifest.json`;
 export const dashboardPath = `${indexDirectory}/dashboard.json`;
+export const scopedDashboardDirectory = `${indexDirectory}/scoped`;
+export const scopedDashboardFields = ['editorial_division', 'editorial_section'] as const;
+export type ScopedDashboardField = typeof scopedDashboardFields[number];
 export const assignedDashboardDirectory = `${indexDirectory}/assigned`;
 export const assignedDashboardPath = (userId: string, mask: number) => `${assignedDashboardDirectory}/${userId}/${mask}.json`;
 export const indexVersion = 3;
@@ -41,6 +45,8 @@ export interface IndexManifest {
   shards: string[];
   concepts?: string[][];
   dashboard?: string;
+  search?: string[];
+  scopedDashboards?: Record<ScopedDashboardField, Record<string, string>>;
   assignedDashboards?: Record<string, Record<string, string>>;
 }
 
@@ -51,6 +57,14 @@ function validAssignedDashboards(value: unknown) {
       Object.entries(masks).every(([mask, oid]) => /^[1-7]$/.test(mask) && typeof oid === 'string' && gitOid.test(oid)));
 }
 
+function validScopedDashboards(value: NonNullable<IndexManifest['scopedDashboards']>) {
+  return value && typeof value === 'object' && scopedDashboardFields.every(field => {
+    const snapshots = value[field];
+    return snapshots && typeof snapshots === 'object' && !Array.isArray(snapshots) &&
+      Object.values(snapshots).every(oid => typeof oid === 'string' && gitOid.test(oid));
+  });
+}
+
 export function parseManifest(text: string | null): IndexManifest | null {
   if (text === null) return null;
   try {
@@ -59,6 +73,9 @@ export function parseManifest(text: string | null): IndexManifest | null {
       !Number.isSafeInteger(manifest.count) || manifest.count < 0 || !Array.isArray(manifest.shards) ||
       manifest.shards.length !== Math.ceil(manifest.count / EDITORIAL_BATCH_SIZE) ||
       !manifest.shards.every(oid => typeof oid === 'string' && gitOid.test(oid)) ||
+      (manifest.search !== undefined && (!Array.isArray(manifest.search) || manifest.search.length !== manifest.shards.length ||
+        !manifest.search.every(validEditorialSearchFilter))) ||
+      (manifest.scopedDashboards !== undefined && !validScopedDashboards(manifest.scopedDashboards)) ||
       (manifest.dashboard !== undefined && (typeof manifest.dashboard !== 'string' || !gitOid.test(manifest.dashboard))) ||
       (manifest.assignedDashboards !== undefined && !validAssignedDashboards(manifest.assignedDashboards)) ||
       (manifest.concepts !== undefined && (!Array.isArray(manifest.concepts) || manifest.concepts.length !== manifest.shards.length ||

@@ -123,3 +123,39 @@ it('falls back to the first verified shard when the dashboard blob is unavailabl
     .toEqual({ articles: [article], collections: [], hubs: [], nextCursor: null });
   expect(query).toHaveBeenCalledTimes(1);
 });
+
+it('skips unrelated shards for a search and authorizes the selected shard', async () => {
+  const { editorialSearchFilter } = await import('@/lib/editorial-search');
+  const match = { ...article, path: 'editorial/gram-stain.md', data: { title: 'Gram stain', active_author: 'user_viewer' } };
+  const selected = 'e'.repeat(40);
+  query.mockResolvedValueOnce({
+    ...indexed,
+    manifest: { text: JSON.stringify({
+      version: indexVersion, tree, count: 22, shards: [shard, selected],
+      search: [editorialSearchFilter(['unrelated']), editorialSearchFilter(['gram-stain'])],
+    }) },
+  }).mockResolvedValueOnce({ shard: { oid: selected, text: JSON.stringify([match, article]), isTruncated: false } });
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author'] }, null, 'gram stain'))
+    .toEqual({ articles: [match], collections: [], hubs: [], nextCursor: null });
+  expect(query).toHaveBeenCalledTimes(2);
+  expect(query.mock.calls[1][3]).toEqual({ oid: selected });
+});
+
+it('streams only scoped and assigned snapshots permitted by current Clerk metadata', async () => {
+  const unrelated = 'e'.repeat(40);
+  const assigned = 'd'.repeat(40);
+  query.mockResolvedValueOnce({
+    ...indexed,
+    manifest: { text: JSON.stringify({
+      version: indexVersion, tree, count: 1, shards: [shard],
+      scopedDashboards: { editorial_division: { microbiology: dashboard, genetics: unrelated }, editorial_section: {} },
+      assignedDashboards: { user_viewer: { 1: assigned, 4: unrelated } },
+    }) },
+  });
+  const part = { articles: [article], hubs: [], nextCursor: null };
+  const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(part)).mockResolvedValueOnce(Response.json(part));
+  const actor = editorialActor('user_viewer', { roles: ['division_editor', 'author'], editorialDivisions: ['Medical Microbiology'] });
+  const result = await loadEditorialBatch(actor, null);
+  expect(result && 'dashboard' in result && await new Response(result.dashboard).json()).toEqual([part, part]);
+  expect(read.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual([dashboard, assigned]);
+});

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen, Users } from 'lucide-react';
+import { MAX_EDITORIAL_QUERY_LENGTH, normalizeEditorialSearch } from '@/lib/editorial-search';
 import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, editorialConcept, isArticleAssignedTo, contributorIds, type EditorialArticle } from '@/lib/editorial';
 import { fieldStyles } from '@/components/ui/FormField';
 import { buttonStyles } from '@/components/ui/Button';
@@ -26,6 +27,8 @@ export interface DashboardClientProps {
   isReviewer: boolean;
   isStudentReviewer: boolean;
   newArticleForm?: React.ReactNode;
+  onSearch?: (query: string) => void;
+  foldersComplete?: boolean;
   pagination?: { hasMore: boolean; loading: boolean; error: boolean; loadMore: () => void };
 }
 
@@ -123,7 +126,7 @@ function FolderNavigation({ folder, selected, onSelect, showCounts, depth = 0 }:
   );
 }
 
-export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination }: DashboardClientProps) {
+export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination, onSearch, foldersComplete }: DashboardClientProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
@@ -149,12 +152,12 @@ export default function DashboardClient({ articles, publishedArticles, published
   const selectedFolder = useMemo(() => findEditorialFolder(folders, folderId) || folders, [folders, folderId]);
   const searchableArticles = useMemo(() => visibleArticles.map(article => ({
     article,
-    title: (article.data.title || '').toLowerCase(),
-    filename: (article.path.split('/').pop() || '').toLowerCase(),
-    concept: editorialConcept(article.data).toLowerCase(),
+    title: normalizeEditorialSearch(article.data.title || ''),
+    filename: normalizeEditorialSearch(article.path.split('/').pop() || ''),
+    concept: normalizeEditorialSearch(editorialConcept(article.data)),
   })), [visibleArticles]);
 
-  const query = searchQuery.trim().toLowerCase();
+  const query = normalizeEditorialSearch(searchQuery);
   const filteredArticles = useMemo(() => {
     const matches: EditorialArticle[] = [];
     for (const { article, title, filename, concept } of searchableArticles) {
@@ -231,7 +234,8 @@ export default function DashboardClient({ articles, publishedArticles, published
               type="text" 
               placeholder="Search articles..." 
               value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
+              maxLength={MAX_EDITORIAL_QUERY_LENGTH}
+              onChange={(e) => { setSearchQuery(e.target.value); onSearch?.(e.target.value); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
               className={`${fieldStyles} pl-9`}
             />
           </div>
@@ -263,7 +267,7 @@ export default function DashboardClient({ articles, publishedArticles, published
       <nav aria-label="Article folders" className="rounded-lg border border-border p-2 max-h-[40vh] md:max-h-[75vh] overflow-y-auto">
         <h2 className="px-2 py-1 font-semibold text-sm">Folders</h2>
         <ul>
-        <FolderNavigation folder={folders} selected={selectedFolder.id} showCounts={catalogComplete}
+        <FolderNavigation folder={folders} selected={selectedFolder.id} showCounts={catalogComplete && foldersComplete !== false}
           onSelect={id => { setFolderId(id); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }} />
         </ul>
       </nav>
