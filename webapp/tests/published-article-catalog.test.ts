@@ -11,13 +11,13 @@ test('catalog includes only revisable published articles and omits editorial ass
     fs.writeFileSync(path.join(directory, 'asthma.md'), [
       '---', 'title: Asthma', 'review_status: published', 'snomed_id: "195967001"',
       'assigned_editor: user_editor', 'active_author: user_author', 'authors: [user_contributor]',
-      'specialty: [Pulmonology]', '---', 'Article body',
+      'specialty: [Pulmonology]', 'editorial_division: [Medicine]', '---', 'Article body',
     ].join('\n'));
     fs.writeFileSync(path.join(directory, 'draft.md'), '---\ntitle: Draft\nreview_status: drafting\n---\n');
     fs.writeFileSync(path.join(directory, 'index.mdx'), '---\ntitle: Index\nreview_status: published\n---\n');
     expect(buildPublishedArticleCatalog(directory)).toEqual([{
       path: 'webapp/content/docs/articles/asthma.md',
-      data: { title: 'Asthma', review_status: 'published', snomed_id: '195967001', authors: ['user_contributor'], specialty: ['Pulmonology'] },
+      data: { title: 'Asthma', review_status: 'published', snomed_id: '195967001', authors: ['user_contributor'], editorial_division: ['Medicine'] },
     }]);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

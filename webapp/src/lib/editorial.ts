@@ -15,7 +15,6 @@ export interface ArticleData {
   snomed_id?: string
   id?: string | number
   type?: string
-  specialty?: string[]
   tags?: string[]
   parents?: string[]
   editorial_division?: string | string[]

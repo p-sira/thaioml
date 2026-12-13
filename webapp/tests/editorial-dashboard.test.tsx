@@ -177,15 +177,15 @@ describe('Editorial dashboard', () => {
         title: `Topic ${index + 1}`,
         review_status: index % 2 === 0 ? 'drafting' : 'in_review',
         active_author: index === 59 ? 'user_someoneelse' : 'user_psira',
-        specialty: index < 30 ? ['Microbiology'] : ['Pediatrics'],
-        editorial_section: index < 30 ? ['Bacteria'] : [],
+        editorial_division: index < 30 ? ['Medical Science'] : ['Pediatrics'],
+        editorial_section: index < 30 ? ['Medical Science / Microbiology'] : [],
       },
     }));
     render(<DashboardClient articles={articles} currentUser="user_psira" isAdmin={false} isEditor={false}
       isAuthor isReviewer={false} isStudentReviewer={false} />);
     expect(screen.getByRole('button', { name: 'All articles 59' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Medical Science 30' }));
     fireEvent.click(screen.getByRole('button', { name: 'Microbiology 30' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bacteria 30' }));
     expect(screen.getByText('Showing 10 of 30 articles')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(screen.getAllByRole('article')).toHaveLength(20);

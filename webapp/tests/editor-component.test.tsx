@@ -146,7 +146,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     render(<Editor initialContent={existing} filePath="webapp/content/docs/editorial/hypertension.md"
       isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
-    const trigger = screen.getByRole('button', { name: 'Select a folder' });
+    const trigger = screen.getByRole('combobox', { name: 'Specialties' });
     fireEvent.click(trigger);
     const divisions = screen.getByRole('group', { name: 'Editorial divisions' });
     const science = within(divisions).getByRole('button', { name: 'Medical Science' });
@@ -163,7 +163,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     const microbiology = within(sections).getByRole('button', { name: 'Microbiology' });
     fireEvent.click(microbiology);
     expect(trigger).toHaveFocus();
-    expect(screen.queryByRole('dialog', { name: 'Choose a virtual folder' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Choose a specialty' })).not.toBeInTheDocument();
     expect(screen.getByText('Medical Science / Microbiology')).toBeInTheDocument();
     expect(screen.queryByText('Medical Science', { exact: true })).not.toBeInTheDocument();
 
@@ -188,7 +188,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(trigger);
-    fireEvent.pointerDown(screen.getByLabelText('Specialties'));
+    fireEvent.pointerDown(screen.getByPlaceholderText('Article title'));
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
@@ -196,6 +196,38 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     const saved = jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1];
     expect(saved).toContain('editorial_division:\n  - Medical Science\n  - Surgery');
     expect(saved).toContain('editorial_section:\n  - Bacteria\n  - Medical Science / Microbiology');
+  });
+
+  it('filters folders as the user types division names, section names, or a full path', async () => {
+    render(<Editor initialContent={sampleMarkdown} filePath="webapp/content/docs/editorial/hypertension.md"
+      isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
+    const search = screen.getByRole('combobox', { name: 'Specialties' });
+    expect(screen.getAllByLabelText('Specialties')).toEqual([search]);
+    act(() => search.focus());
+
+    fireEvent.change(search, { target: { value: 'cardioLOGY' } });
+    const divisions = () => within(screen.getByRole('group', { name: 'Editorial divisions' }));
+    expect(divisions().getAllByRole('button').map(button => button.textContent)).toEqual(['Medicine', 'Pediatrics']);
+    expect(screen.queryByRole('group', { name: 'Medicine sections' })).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'pediatrics / cardio' } });
+    const sections = within(screen.getByRole('group', { name: 'Pediatrics sections' }));
+    expect(sections.getAllByRole('button').map(button => button.textContent)).toEqual(['Cardiology']);
+    expect(search).toHaveFocus();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    const cardiology = sections.getByRole('button', { name: 'Cardiology' });
+    expect(cardiology).toHaveFocus();
+    fireEvent.click(cardiology);
+    expect(screen.getByText('Pediatrics / Cardiology')).toBeInTheDocument();
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+
+    fireEvent.change(search, { target: { value: 'unknown folder' } });
+    expect(within(screen.getByRole('dialog', { name: 'Choose a specialty' })).getByRole('status')).toHaveTextContent('No matching specialties');
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search).toHaveValue('');
+    expect(search).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('resolves a comment and updates frontmatter when saved to GitHub', async () => {

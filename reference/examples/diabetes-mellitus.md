@@ -7,8 +7,6 @@ parents: []
 synonyms:
   - DM
   - โรคเบาหวาน
-specialty:
-  - Endocrinology
 tags:
   - example
   - diagnosis

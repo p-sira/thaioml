@@ -8,13 +8,13 @@ describe('Editorial virtual folders', () => {
   it('supports overlapping, normalized routes, distinct members and uncategorized articles', () => {
     const bacterium = article('microbe', {
       type: 'organism',
-      specialty: ['Medical Microbiology', 'Infectious disease', 'Pediatrics'],
-      editorial_division: ['MICROBIOLOGY', 'Teaching'],
+      editorial_division: ['Medical Microbiology', 'Teaching', 'Pediatrics'],
       editorial_section: ['Bacteria', 'Teaching / Revision'],
       tags: ['bacteriology'],
     });
-    const drug = article('drug', { type: 'drug', specialty: ['Pharmacology'], tags: ['antibacterial pharmacology'] });
-    const other = article('other');
+    const drug = article('drug', { type: 'drug', editorial_division: ['Medical Science'], editorial_section: ['Medical Science / Pharmacology'], tags: ['antibacterial pharmacology'] });
+    const deprecatedMetadata = { title: 'Legacy article', specialty: ['Ophthalmology'] };
+    const other = article('other', deprecatedMetadata);
     const root = buildEditorialFolders([bacterium, drug, other]);
     expect(root.articles.size).toBe(3);
     expect(findEditorialFolder(root, 'all/infectious%20diseases')?.articles.size).toBe(2);
@@ -24,6 +24,7 @@ describe('Editorial virtual folders', () => {
     expect(findEditorialFolder(root, 'all/pediatrics')?.articles).toEqual(new Set([bacterium.path]));
     expect(findEditorialFolder(root, 'all/infectious%20diseases/antimicrobials')?.articles).toEqual(new Set([drug.path]));
     expect(findEditorialFolder(root, 'uncategorized')?.articles).toEqual(new Set([other.path]));
+    expect(findEditorialFolder(root, 'all/ophthalmology')).toBeUndefined();
     expect(editorialFolderValues([' Medical Microbiology ', 'Microbiology', 'constructor', null])).toEqual(['Microbiology', 'constructor']);
   });
 
@@ -53,7 +54,7 @@ describe('Editorial virtual folders', () => {
   });
 
   it('does not misclassify clinical articles using organism or antimicrobial tags', () => {
-    const disease = article('disease', { type: 'disorder', specialty: ['Infectious Diseases'], tags: ['bacteriology', 'antibacterial pharmacology', 'respiratory infection'] });
+    const disease = article('disease', { type: 'disorder', editorial_division: ['Medicine'], editorial_section: ['Medicine / Infectious Diseases'], tags: ['bacteriology', 'antibacterial pharmacology', 'respiratory infection'] });
     const root = buildEditorialFolders([disease]);
     expect(findEditorialFolder(root, 'all/microbiology/bacteria')).toBeUndefined();
     expect(findEditorialFolder(root, 'all/infectious%20diseases/antimicrobials')).toBeUndefined();

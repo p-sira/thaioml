@@ -63,10 +63,9 @@ const systems: [string, string[]][] = [
 ];
 
 /** Restrict legacy tags to relevant concepts; a clinical mention alone is not membership. */
-function tagPaths(data: ArticleData): string[][] {
+function tagPaths(data: ArticleData, sections: string[]): string[][] {
   const tags = new Set(editorialFolderValues(data.tags).map(key));
   const has = (values: string[]) => values.some(tag => tags.has(tag));
-  const specialties = editorialFolderValues(data.specialty).map(key);
   const type = typeof data.type === 'string' ? key(data.type) : '';
   const paths: string[][] = [];
   if (type === 'organism') {
@@ -83,7 +82,7 @@ function tagPaths(data: ArticleData): string[][] {
     'antiviral drugs', 'antifungal drugs', 'antimalarial drugs', 'antiprotozoal drugs',
     'anthelmintic drugs', 'antimycobacterial drugs',
   ])) paths.push([ID, ANTIMICROBIALS]);
-  if (['disorder', 'finding', 'clinical finding'].includes(type) && specialties.includes(key(ID))) {
+  if (['disorder', 'finding', 'clinical finding'].includes(type) && sections.some(section => key(section) === key(`Medicine / ${ID}`))) {
     for (const [label, match] of systems) {
       if (has(match)) paths.push([ID, SYSTEM, label]);
     }
@@ -95,14 +94,14 @@ function tagPaths(data: ArticleData): string[][] {
 export function articleFolderPaths(article: EditorialArticle): string[][] {
   const { data } = article;
   const divisions = editorialFolderValues(data.editorial_division);
-  const specialties = editorialFolderValues(data.specialty);
-  const paths = [...divisions, ...specialties].map(label => [label]);
-  paths.push(...tagPaths(data), ...(article.collectionPaths || []));
+  const sections = editorialFolderValues(data.editorial_section);
+  const paths = divisions.map(label => [label]);
+  paths.push(...tagPaths(data, sections), ...(article.collectionPaths || []));
   for (const parent of editorialFolderValues(data.parents)) {
     const path = parentPaths.get(parent);
     if (path) paths.push(path);
   }
-  for (const section of editorialFolderValues(data.editorial_section)) {
+  for (const section of sections) {
     // Known sections have canonical locations. Custom sections support explicit
     // paths, or nest under a single editorial division when one is provided.
     const segments = section.split('/').flatMap(editorialFolderValues);

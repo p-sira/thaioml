@@ -14,7 +14,6 @@ import { editorialFolderValues } from '@/lib/editorial-folders';
 import { editorialSectionDivisions } from '@/lib/editorial-taxonomy';
 import { EditorialFolderLabels } from './EditorialFolderPicker';
 import EditorialFolderMenu from './EditorialFolderMenu';
-import { FormField, fieldStyles } from '@/components/ui/FormField';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
@@ -599,9 +598,6 @@ export default function Editor({
         ...frontmatter,
         comments,
       };
-      if (typeof dataToSave.specialty === 'string' && dataToSave.specialty !== savedDocument.data.specialty) {
-        dataToSave.specialty = editorialFolderValues(dataToSave.specialty);
-      }
 
       // The server records reviews against the already persisted document, not
       // a reserialization of it or a new version bundled with a review.
@@ -1354,7 +1350,7 @@ export default function Editor({
       </div>
 
       {/* Keep panel contents mounted so collapsing does not discard draft input. */}
-      {isOverlayOpen && <button type="button" tabIndex={-1} aria-label="Dismiss article details" onClick={closeSidebar} className="absolute inset-0 z-40 bg-black/30" />}
+      {isOverlayOpen && <button type="button" tabIndex={-1} aria-label="Dismiss article details" onClick={closeSidebar} className="absolute inset-0 z-40 bg-black/30 [[data-md-color-scheme=leuko]_&]:bg-black/18" />}
       <aside
         ref={sidebarRef}
         id="studio-article-sidebar"
@@ -1530,7 +1526,7 @@ export default function Editor({
                 </dl>
               </details>
               <div className="space-y-3 border-t border-border pt-3">
-                <h3 className="text-sm font-semibold text-foreground">Virtual folders</h3>
+                <h3 className="text-sm font-semibold text-foreground">Specialties</h3>
                 <div className="flex flex-wrap gap-1 empty:hidden">
                   <EditorialFolderLabels labels={standaloneDivisions} disabled={isSaving}
                     onRemove={canEditContent ? division => handleFrontmatterChange(
@@ -1540,12 +1536,6 @@ export default function Editor({
                     onRemove={canEditContent ? removeEditorialSection : undefined} />
                 </div>
                 {canEditContent && <EditorialFolderMenu disabled={isSaving} onSelect={addEditorialFolder} />}
-                <FormField label="Specialties" htmlFor="folder-specialty">
-                  <input id="folder-specialty" className={fieldStyles} type="text"
-                    value={typeof frontmatter.specialty === 'string' ? frontmatter.specialty : editorialFolderValues(frontmatter.specialty).join(', ')}
-                    onChange={event => handleFrontmatterChange('specialty', event.target.value)}
-                    disabled={!canEditContent || isSaving} placeholder="Pediatrics, Endocrinology" />
-                </FormField>
               </div>
 
               <div className="mb-3">

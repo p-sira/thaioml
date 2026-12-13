@@ -10,7 +10,7 @@ Authors (Contributors) are the primary creators of content on ThaiOML.
 - **Writing Style:** Follow the recommended style below, using concise bullets, meaningful headings, comparison tables where appropriate, and selective emphasis. Include high-yield facts specifically for the Thai National Licensing Exam (NL).
 - **Language:** Write the core content in English. Thai is permitted specifically for mnemonics. Thai is also allowed in parentheses for highly region-specific terms.
 - **Formatting & Visuals:** All content is written in Markdown. Integrate clinical images and `mermaid` flowcharts directly within the relevant bullet points rather than in separate figure sections.
-- **Metadata:** Ensure you fill out the required YAML frontmatter fields (like `type`, `specialty`, and `tags`) via ThaiOML Studio.
+- **Metadata:** Complete the article metadata in ThaiOML Studio. Use **Specialties** to choose the relevant editorial divisions and sections.
 - **Author Credit:** Credit contributors who create or substantially revise the article as authors. Authorship is cumulative across revisions. Routine formatting, proofreading, or review alone does not establish authorship. Authors may also serve as editors, but cannot independently review their own article.
 - **Editorial Workflow:** We operate on a multi-stage editorial workflow:
   1. **Pitch:** Start by creating a new article and filling out the Title and **Abstract** (a short list of the proposed content). Set the `review_status` to `pitch`. You do not need to write the full article yet.
