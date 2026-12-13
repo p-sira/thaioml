@@ -135,6 +135,8 @@ Studio's `/term` command and link dialog insert `snomed:` links and support link
 
 The SNOMED mappings panel also lists explicit links from the current Markdown body, grouped separately from automatic mappings. Repeated explicit links with the same label and concept ID appear once. Edit explicit links directly in the article; listing them does not create automatic mappings or modify stored metadata.
 
+Studio's rich-text editor displays eligible automatic mappings as temporary inline link decorations using the same phrase matcher as publication. Hovering a mapped phrase shows its saved concept label or ID and opens the existing Studio concept route. Correcting or removing a mapping from its hover menu affects every eligible occurrence. Decorations update when the body or mappings change; they do not modify Markdown or require terminology requests. Raw Markdown mode continues to display the original body.
+
 At build time, both `snomed_id` and legacy `id` identify article destinations. Explicit `snomed:ID` links (including legacy `snomed://ID` and reference-style links) and mapped phrases become relative article links, or `/stub/{id}` when no article exists. Automatic phrase matching is case-sensitive and excludes existing links, headings, code, and generated citations/references; self-concept mappings are omitted. Duplicate article concept IDs and invalid mappings fail the build.
 
 Terminology suggestions use the imported SNOMED CT RF2 database as the authority for active concepts and descriptions. When local terminology is unavailable, lookup fails rather than selecting an unverified external result. Rebuild the private editorial index to version 4 before deploying synonym search.

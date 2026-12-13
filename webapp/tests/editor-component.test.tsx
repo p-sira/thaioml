@@ -64,6 +64,29 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     role: 'editor',
   };
 
+  it('renders automatic mappings without rewriting Markdown and removes all occurrences together', async () => {
+    const body = '# MS\n\nMS, **MS**, MS disease, MSs, ms, Self, `MS`, [MS](/existing).\n';
+    const source = stringifyArticleDocument(body, {
+      title: 'Draft', review_status: 'drafting', snomed_id: '789',
+      snomed_links: { MS: '123 | Multiple sclerosis', 'MS disease': '456 | Other concept', Self: '789 | Self' },
+    });
+    const { container } = render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const occurrences = () => container.querySelectorAll('.ProseMirror [data-snomed-mapping="MS"]');
+    await waitFor(() => expect(occurrences()).toHaveLength(2));
+    expect(occurrences()[0]).toHaveAttribute('title', 'Multiple sclerosis (SNOMED CT 123)');
+    expect(container.querySelectorAll('.ProseMirror [data-snomed-mapping]')).toHaveLength(3);
+    fireEvent.mouseMove(occurrences()[0]);
+    expect(screen.getByRole('link', { name: /SNOMED: Multiple sclerosis/i })).toHaveAttribute('href', '/studio/concept/123');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove mapping' }));
+    expect(occurrences()).toHaveLength(0);
+    expect(container.querySelectorAll('.ProseMirror [data-snomed-mapping]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1));
+    const saved = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
+    expect(saved.content).toBe(body);
+    expect(saved.data.snomed_links).toEqual({ 'MS disease': '456 | Other concept', Self: '789 | Self' });
+  });
+
   it('keeps the current concept until an ambiguous metadata suggestion is selected', async () => {
     jest.mocked(getSnomedSuggestion).mockResolvedValueOnce({
       candidates: [

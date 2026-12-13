@@ -72,6 +72,8 @@ describe('Custom Link Popup and Dialog Components', () => {
 
     const mockRun = jest.fn();
     const mockEditor = {
+      on: jest.fn(),
+      off: jest.fn(),
       view: {
         posAtDOM: jest.fn().mockReturnValue(10),
       },
@@ -101,6 +103,9 @@ describe('Custom Link Popup and Dialog Components', () => {
         editor={mockEditor}
         containerRef={containerRef}
         onEditLink={handleEdit}
+        onCorrectMapping={jest.fn()}
+        onRemoveMapping={jest.fn()}
+        mappingsEditable={true}
         editable={true}
       />
     );

@@ -35,7 +35,8 @@ import ReferencesPanel from './ReferencesPanel';
 import TermSearchDialog from './TermSearchDialog';
 import SynonymEditor from './SynonymEditor';
 import { articleSynonyms, validateArticleSynonyms } from '@/lib/article-synonyms';
-import { terminologyLinks } from '@/lib/terminology';
+import { terminologyLinks, terminologyMatcher } from '@/lib/terminology';
+import { SnomedMappings, updateSnomedMappings } from './extensions/SnomedMappings';
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
 import { contributorIds, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
@@ -81,6 +82,7 @@ import {
   ImagePlus,
   Check,
   Eye,
+  Pencil,
 } from 'lucide-react';
 
 const ArticlePreview = lazy(() => import('./ArticlePreview'));
@@ -283,6 +285,7 @@ export default function Editor({
         HighlightMark,
         TextColorMark,
         Citation,
+        SnomedMappings,
       ],
       content: initialBody,
       editorProps: {
@@ -323,6 +326,12 @@ export default function Editor({
       onReference: openReferenceForm,
     });
   }, [editor, frontmatter.references, openTermSearch, openReferenceForm]);
+
+  const matcher = useMemo(() => terminologyMatcher(frontmatter.snomed_links, frontmatter.snomed_id ?? frontmatter.id),
+    [frontmatter.snomed_links, frontmatter.snomed_id, frontmatter.id]);
+  useLayoutEffect(() => {
+    if (editor) updateSnomedMappings(editor, matcher);
+  }, [editor, matcher]);
 
   // Capture the initial document when TipTap supplies a new editor instance.
   // Its create event is asynchronous; an immediate save must still preserve
@@ -431,6 +440,17 @@ export default function Editor({
   const richBody = richBodyChanged ? editorMarkdown : bodySnapshot?.body ?? initialBody;
   const body = rawMarkdown ?? richBody;
   const automaticMappings = Object.entries(terminologyLinks(frontmatter.snomed_links));
+  const removeMapping = (phrase: string) => {
+    if (!canEditBody || isLinking) return;
+    setFrontmatter(previous => {
+      const links = terminologyLinks(previous.snomed_links);
+      delete links[phrase];
+      const next = { ...previous };
+      if (Object.keys(links).length) next.snomed_links = links;
+      else delete next.snomed_links;
+      return next;
+    });
+  };
   const explicitMappings = explicitSnomedLinks(body);
   const bodyChanged = body !== savedDocument.content;
   const hasUnsavedChanges = bodyChanged
@@ -1427,6 +1447,9 @@ export default function Editor({
           editor={editor}
           containerRef={editorContainerRef}
           onEditLink={handleEditLinkFromHover}
+          onCorrectMapping={setMappingToCorrect}
+          onRemoveMapping={removeMapping}
+          mappingsEditable={canEditBody && !isLinking}
           editable={canEditBody}
         />}
 
@@ -1693,19 +1716,14 @@ export default function Editor({
                   <dl className="mt-2 space-y-2 break-words">
                     {automaticMappings.map(([phrase, target]) => (
                       <div key={phrase}>
-                        <dt className="font-medium text-foreground">{phrase}</dt>
+                        <dt className="flex items-center gap-1 font-medium text-foreground">
+                          <span className="min-w-0 break-words">{phrase}</span>
+                          {canEditBody && <>
+                            <button type="button" disabled={isLinking} aria-label={`Correct mapping ${phrase}`} title="Correct mapping" onClick={() => setMappingToCorrect(phrase)} className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-foreground disabled:opacity-50"><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></button>
+                            <button type="button" disabled={isLinking} aria-label={`Remove mapping ${phrase}`} title="Remove mapping" onClick={() => removeMapping(phrase)} className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-red-500 disabled:opacity-50"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>
+                          </>}
+                        </dt>
                         <dd className="text-foreground-muted">{target}</dd>
-                        {canEditBody && <div className="flex gap-2 mt-1 text-xs">
-                          <button type="button" disabled={isLinking} aria-label={`Correct mapping ${phrase}`} onClick={() => setMappingToCorrect(phrase)} className="rounded border border-border px-2 py-1 disabled:opacity-50">Correct</button>
-                          <button type="button" disabled={isLinking} aria-label={`Remove mapping ${phrase}`} onClick={() => setFrontmatter(previous => {
-                            const links = terminologyLinks(previous.snomed_links);
-                            delete links[phrase];
-                            const next = { ...previous };
-                            if (Object.keys(links).length) next.snomed_links = links;
-                            else delete next.snomed_links;
-                            return next;
-                          })} className="rounded border border-border px-2 py-1 disabled:opacity-50">Remove</button>
-                        </div>}
                       </div>
                     ))}
                   </dl>

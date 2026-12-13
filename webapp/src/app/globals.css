@@ -89,7 +89,8 @@ body {
 }
 
 /* Shared content link styling for the library and Studio. */
-.prose a {
+.prose a,
+.ProseMirror .editor-mapped-term {
   color: var(--md-link-fg-color);
   font-weight: inherit;
   text-decoration: underline;
@@ -101,8 +102,13 @@ body {
 }
 
 .prose a:hover,
-.prose a:focus-visible {
+.prose a:focus-visible,
+.ProseMirror .editor-mapped-term:hover {
   text-decoration-color: var(--md-link-fg-color);
+}
+
+.ProseMirror .editor-mapped-term {
+  cursor: text;
 }
 
 /* =========================================================================
