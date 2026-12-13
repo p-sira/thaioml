@@ -46,7 +46,11 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
     <article className="bg-background rounded-xl border border-border shadow-sm p-4 flex flex-col gap-3">
       <div>
         <div className="flex justify-between items-start mb-2">
-          <h2 className="font-semibold text-foreground-strong">{data.title || 'Untitled'}</h2>
+          <h2 className="font-semibold text-foreground-strong">
+            <Link href={articleHref(article)} prefetch={false} className="text-accent hover:underline focus-visible:underline">
+              {data.title || 'Untitled'}
+            </Link>
+          </h2>
           <span className="text-xs px-2 py-1 bg-surface text-foreground-muted rounded-full font-medium whitespace-nowrap ml-2">
             Status: {data.review_status || 'unknown'}
           </span>

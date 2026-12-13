@@ -50,9 +50,11 @@ describe('Editorial dashboard', () => {
     fireEvent.change(search, { target: { value: '195967001' } });
     expect(await screen.findByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Revise' })).toHaveAttribute('href', '/studio/editorial/asthma.md?revise=1');
+    expect(screen.getByRole('link', { name: 'Asthma' })).toHaveAttribute('href', '/studio/editorial/asthma.md?revise=1');
     fireEvent.change(search, { target: { value: '  GLAUCOMA.MD  ' } });
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'View / Edit' })).toHaveAttribute('href', '/studio/editorial/glaucoma.md');
+    expect(screen.getByRole('link', { name: 'Glaucoma' })).toHaveAttribute('href', '/studio/editorial/glaucoma.md');
     fireEvent.change(search, { target: { value: ' aStHmA ' } });
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
