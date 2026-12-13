@@ -1,9 +1,11 @@
 import Link from 'next/link';
-import { Fragment } from 'react';
+import { Fragment, useId } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { getArticleCredits } from '@/lib/article-credits';
 import type { ArticlePublication } from '@/lib/article-publication';
 
-export default function ArticleCredits({ metadata, publication }: { metadata: Parameters<typeof getArticleCredits>[0]; publication?: ArticlePublication }) {
+export default function ArticleCredits({ metadata, publication, compact = false }: { metadata: Parameters<typeof getArticleCredits>[0]; publication?: ArticlePublication; compact?: boolean }) {
+  const popoverId = useId();
   const credits = getArticleCredits(metadata);
   const groups = [
     ['Authors', credits.authors],
@@ -14,9 +16,8 @@ export default function ArticleCredits({ metadata, publication }: { metadata: Pa
 
   if (!publication && !groups.some(([, names]) => names.length)) return null;
 
-  return (
-    <footer aria-label="Article credits" className="mt-10 border-t border-border pt-5 text-sm text-foreground-muted">
-      <dl className="space-y-1">
+  const details = (
+      <dl className="space-y-1 wrap-anywhere">
         {groups.filter(([, names]) => names.length > 0).map(([label, names]) => (
           <div key={label}>
             <dt className="inline font-medium text-foreground">{label}: </dt>
@@ -46,6 +47,26 @@ export default function ArticleCredits({ metadata, publication }: { metadata: Pa
           </div>
         )}
       </dl>
+  );
+
+  if (compact) {
+    return (
+      <div className="not-prose -mt-3 mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-foreground-muted">
+        {publication && <span>Version {publication.version} · Updated <time dateTime={publication.last_modified}>{new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(publication.last_modified))}</time></span>}
+        <button type="button" popoverTarget={popoverId} className="inline-flex items-center gap-1 rounded cursor-pointer hover:text-accent focus-visible:outline-2 focus-visible:outline-accent">
+          Article details <ChevronDown aria-hidden="true" size={14} />
+        </button>
+        <div id={popoverId} popover="auto" role="region" aria-label="Article details" className="article-details-popover rounded-lg border border-border bg-surface p-4 text-sm text-foreground-muted shadow-lg">
+          <p className="mb-3 font-semibold text-foreground">Article details</p>
+          {details}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <footer aria-label="Article credits" className="mt-10 border-t border-border pt-5 text-sm text-foreground-muted">
+      {details}
     </footer>
   );
 }

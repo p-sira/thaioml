@@ -325,6 +325,23 @@ body {
   line-height: 1.5;
 }
 
+/* Native popover: no layout shift, with a centered fallback for browsers
+   that support popovers but not CSS anchor positioning. */
+.article-details-popover {
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  margin: auto;
+}
+@supports (position-area: bottom span-right) {
+  .article-details-popover {
+    inset: auto;
+    margin: 0.5rem 0;
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  }
+}
+
 .article-media, .editor-media-image {
   display: block;
   max-width: 100%;

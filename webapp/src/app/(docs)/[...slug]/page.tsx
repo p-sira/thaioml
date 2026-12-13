@@ -19,6 +19,13 @@ export default async function Page(props: {
 
   const MDX = page.data.body;
   const isArticle = params.slug[0] === 'articles';
+  const publication = isArticle ? (publications as Record<string, ArticlePublication>)[page.path.replace(/^articles\//, '')] : undefined;
+  function ArticleHeading(props: ComponentPropsWithoutRef<'h1'>) {
+    return <>
+      <h1 {...props} />
+      <ArticleCredits metadata={page!.data} publication={publication} compact />
+    </>;
+  }
   function ArticleLink(props: ComponentPropsWithoutRef<'a'>) {
     const attributes = articlePreviewAttributes(props.href, page!.url, path => {
       const target = source.getPageByUrl(path);
@@ -58,9 +65,9 @@ export default async function Page(props: {
         prose-blockquote:border-foreground/30 prose-blockquote:text-foreground/70
         prose-strong:text-foreground prose-li:text-foreground
         ${isArticle ? 'prose-h1:mb-5 prose-h2:mt-7 prose-h2:mb-3 prose-h3:mt-5 prose-h3:mb-2 prose-li:my-1' : ''}`}>
-        <MDX components={{ a: ArticleLink, img: ArticleImage, ...(isArticle ? { li: ArticleListItem, table: ArticleTable } : {}) }} />
+        <MDX components={{ a: ArticleLink, img: ArticleImage, ...(isArticle ? { h1: ArticleHeading, li: ArticleListItem, table: ArticleTable } : {}) }} />
       </ArticleAbstractPreviews>
-      {isArticle && <ArticleCredits metadata={page.data} publication={(publications as Record<string, ArticlePublication>)[page.path.replace(/^articles\//, '')]} />}
+      {isArticle && <ArticleCredits metadata={page.data} publication={publication} />}
     </div>
   );
 }
