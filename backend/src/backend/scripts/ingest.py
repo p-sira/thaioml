@@ -67,10 +67,6 @@ def load_documents(base_path: str):
                 "snomed_fsn": metadata.get("snomed_fsn", ""),
             }
 
-            # Add specialty if it exists and is list
-            if "specialty" in metadata and isinstance(metadata["specialty"], list):
-                base_metadata["specialty"] = ", ".join(metadata["specialty"])
-
             if "parents" in metadata and isinstance(metadata["parents"], list):
                 base_metadata["parents"] = [str(p) for p in metadata["parents"]]
 
