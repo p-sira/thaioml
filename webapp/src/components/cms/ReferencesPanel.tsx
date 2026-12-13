@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { citationErrors, numberReferences, referenceErrors, type ArticleReference } from '@/lib/citations';
 
 interface ReferencesPanelProps {
@@ -11,9 +11,10 @@ interface ReferencesPanelProps {
   onInsert: (ids: string[]) => void;
   editingIds: string[] | null;
   onCancelEdit: () => void;
+  idInputRef?: Ref<HTMLInputElement>;
 }
 
-export default function ReferencesPanel({ value, groups, editable, onChange, onInsert, editingIds, onCancelEdit }: ReferencesPanelProps) {
+export default function ReferencesPanel({ value, groups, editable, onChange, onInsert, editingIds, onCancelEdit, idInputRef }: ReferencesPanelProps) {
   const [selected, setSelected] = useState<string[]>([]);
   const [id, setId] = useState('');
   const [text, setText] = useState('');
@@ -78,7 +79,7 @@ export default function ReferencesPanel({ value, groups, editable, onChange, onI
         {editingIds && <button type="button" className="ml-2 underline" onClick={() => { setEditingSelection(null); onCancelEdit(); }}>Cancel editing</button>}
         <div className="space-y-2">
           <h3 className="font-semibold">Add reference</h3>
-          <label className="block">Reference ID<input className={inputClass} value={id} onChange={event => setId(event.target.value)} placeholder="ada-2026" /></label>
+          <label className="block">Reference ID<input ref={idInputRef} className={inputClass} value={id} onChange={event => setId(event.target.value)} placeholder="ada-2026" /></label>
           <label className="block">New reference text<textarea className={inputClass} value={text} onChange={event => setText(event.target.value)} /></label>
           <label className="block">New source URL (optional)<input className={inputClass} value={url} onChange={event => setUrl(event.target.value)} placeholder="https://doi.org/..." /></label>
           {formError && <p role="alert">{formError}</p>}

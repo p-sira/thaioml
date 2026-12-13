@@ -2,17 +2,23 @@ import '@testing-library/jest-dom';
 import { Editor as TiptapEditor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import matter from 'gray-matter';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { Citation, editorCitationGroups } from '@/components/cms/extensions/Citation';
 import Editor from '@/components/cms/Editor';
 import { saveMarkdownFile } from '@/app/actions/github';
-import { autoLinkContent } from '@/app/actions/medical';
+import { autoLinkContent, getSnomedSuggestion } from '@/app/actions/medical';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/app/actions/github', () => ({ saveMarkdownFile: jest.fn(async (_path: string, content: string) => ({ success: true, content, sha: 'saved-sha' })), moveMarkdownFile: jest.fn() }));
 jest.mock('@/app/actions/medical', () => ({ autoLinkContent: jest.fn(), getSnomedSuggestion: jest.fn() }));
+// jsdom does not calculate popup geometry; keep TipTap's real suggestion lifecycle.
+jest.mock('@floating-ui/dom', () => ({
+  ...jest.requireActual('@floating-ui/dom'),
+  computePosition: async () => ({ x: 0, y: 0, placement: 'bottom-start', strategy: 'absolute' }),
+  autoUpdate: (_reference: unknown, _floating: unknown, update: () => void) => { update(); return () => {}; },
+}));
 
 const source = stringifyArticleDocument('- Claim [@b; @a]. Repeat [@b].', {
   title: 'Test', review_status: 'drafting', references: [{ id: 'a', text: 'First source' }, { id: 'b', text: 'Second source' }], comments: [],
@@ -33,6 +39,76 @@ describe('Citation editor integration', () => {
     else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
   });
   beforeEach(() => jest.clearAllMocks());
+
+  it('opens the reference form via /ref and cites the newly added reference via @id', async () => {
+    render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);
+    await waitFor(() => expect(document.querySelector('.tiptap')).toBeInTheDocument());
+    const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
+    const editor = dom.editor;
+    act(() => { editor.commands.focus('end'); editor.commands.insertContent(' /ref'); });
+    const add = await screen.findByRole('button', { name: 'Add reference' });
+    fireEvent.click(add);
+    const input = screen.getByLabelText('Reference ID');
+    expect(input).toHaveFocus();
+    expect(editor.getText()).not.toContain('/ref');
+    fireEvent.change(input, { target: { value: 'ref-2026' } });
+    fireEvent.change(screen.getByLabelText('New reference text'), { target: { value: 'New source' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+    act(() => { editor.commands.focus('end'); editor.commands.insertContent(' @ref-2026'); });
+    await screen.findByRole('button', { name: /@ref-2026/ });
+    fireEvent.keyDown(dom, { key: 'Enter' });
+    await waitFor(() => expect(editorCitationGroups(editor.state.doc)).toContainEqual(['ref-2026']));
+    expect(editor.getText()).not.toContain('@ref-2026');
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
+    expect(parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content).toContain('[@ref-2026]');
+  });
+
+  it('opens SNOMED search from /term and inserts a confirmed concept as a link', async () => {
+    jest.mocked(getSnomedSuggestion).mockResolvedValue({ id: '38341003', term: 'Hypertension' });
+    render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);
+    await waitFor(() => expect(document.querySelector('.tiptap')).toBeInTheDocument());
+    const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
+    act(() => { dom.editor.commands.focus('end'); dom.editor.commands.insertContent(' /term'); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Term Search' }));
+    const input = screen.getByLabelText('Medical term');
+    fireEvent.change(input, { target: { value: 'hypertension' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByText('SNOMED CT 38341003');
+    fireEvent.click(screen.getByRole('button', { name: 'Insert term' }));
+    expect(dom.querySelector('a[href="snomed:38341003"]')).toHaveTextContent('Hypertension');
+    expect(dom.textContent).not.toContain('/term');
+  });
+
+  it('groups consecutive reference shortcuts without duplicates or crossing text boundaries', async () => {
+    const documentData = parseArticleDocument(source).data;
+    render(<Editor isEditor initialContent={stringifyArticleDocument('Claim', documentData)} filePath="editorial/test.md" />);
+    await waitFor(() => expect(document.querySelector('.tiptap')).toBeInTheDocument());
+    const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
+    const editor = dom.editor;
+    async function cite(prefix: string, id: string) {
+      await act(async () => { editor.commands.focus('end'); editor.commands.insertContent(`${prefix}@${id}`); });
+      const item = await screen.findByRole('button', { name: new RegExp(`^@${id} `) });
+      await act(async () => { fireEvent.click(item); });
+    }
+
+    await cite(' ', 'b');
+    await cite('  ', 'a');
+    await cite('', 'b');
+    expect(editorCitationGroups(editor.state.doc)).toEqual([['b', 'a']]);
+    expect(dom.querySelector('[data-citation-label]')).toHaveAttribute('data-citation-label', '[1, 2]');
+
+    await cite('. Another claim ', 'a');
+    expect(editorCitationGroups(editor.state.doc)).toEqual([['b', 'a'], ['a']]);
+    await act(async () => { editor.commands.focus('end'); editor.commands.splitBlock(); });
+    await cite('', 'b');
+    expect(editorCitationGroups(editor.state.doc)).toEqual([['b', 'a'], ['a'], ['b']]);
+
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
+    const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content;
+    expect(saved).toContain('Claim [@b; @a]. Another claim [@a]');
+  });
 
   it('round-trips citation atoms, escaped text and code and derives live numbers', () => {
     const editor = new TiptapEditor({ extensions: [StarterKit, Markdown, Citation], content: '- Claim [@b; @a]. Repeat [@b]. Literal \\[@literal] and `[@code]`.\n\n[@linked]\n\n[@linked]: https://example.org' });

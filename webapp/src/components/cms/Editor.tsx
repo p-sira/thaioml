@@ -1,6 +1,7 @@
 'use client';
 
 import { useEditor, EditorContent } from '@tiptap/react';
+import type { Editor as TiptapEditor, Range } from '@tiptap/core';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
@@ -19,7 +20,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, use
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion } from '@/app/actions/medical';
-import { SlashCommand, getSuggestionOptions } from './extensions/SlashCommand';
+import { SlashCommand, updateSlashCommandStorage } from './extensions/SlashCommand';
 import { CommentMark } from './extensions/CommentMark';
 import UserAutocomplete from './UserAutocomplete';
 import CommentsSidebar from './comments/CommentsSidebar';
@@ -29,6 +30,7 @@ import { HighlightMark, HighlightColor } from './extensions/HighlightMark';
 import { TextColorMark, TextColor } from './extensions/TextColorMark';
 import { Citation, editorCitationGroups } from './extensions/Citation';
 import ReferencesPanel from './ReferencesPanel';
+import TermSearchDialog from './TermSearchDialog';
 import { terminologyLinks } from '@/lib/terminology';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
 import { contributorIds, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
@@ -189,6 +191,10 @@ export default function Editor({
   const [citationGroups, setCitationGroups] = useState<string[][]>([]);
   const citationRange = useRef<{ from: number; to: number } | null>(null);
   const [editingCitationIds, setEditingCitationIds] = useState<string[] | null>(null);
+  const [referenceFocusRequest, setReferenceFocusRequest] = useState(0);
+  const referenceIdInput = useRef<HTMLInputElement>(null);
+  const [termSearchOpen, setTermSearchOpen] = useState(false);
+  const termPosition = useRef<number | null>(null);
   const [saveError, setSaveError] = useState('');
   const isNarrow = useSyncExternalStore(subscribeToWorkspace, isNarrowWorkspace, serverWorkspace);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
@@ -210,6 +216,9 @@ export default function Editor({
       sidebarCloseRef.current?.focus({ preventScroll: true });
     }
   }, [isOverlayOpen]);
+  useLayoutEffect(() => {
+    if (referenceFocusRequest) referenceIdInput.current?.focus();
+  }, [referenceFocusRequest]);
 
   // Link modal state (replaces browser window.prompt)
   const [linkDialogState, setLinkDialogState] = useState<{
@@ -221,6 +230,21 @@ export default function Editor({
 
   // Container ref for click-to-focus and scroll synchronization
   const editorContainerRef = useRef<HTMLDivElement>(null);
+
+  const openTermSearch = useCallback((editor: TiptapEditor, range: Range) => {
+    if (!editor.isEditable || !editor.chain().deleteRange(range).run()) return;
+    termPosition.current = range.from;
+    setTermSearchOpen(true);
+  }, []);
+  const openReferenceForm = useCallback((editor: TiptapEditor, range: Range) => {
+    if (!editor.isEditable || !editor.chain().deleteRange(range).run()) return;
+    citationRange.current = { from: range.from, to: range.from };
+    setEditingCitationIds(null);
+    setSidebarTab('references');
+    if (isNarrowWorkspace()) setMobileSidebarOpen(true);
+    else setDesktopSidebarOpen(true);
+    setReferenceFocusRequest(count => count + 1);
+  }, []);
 
   const editor = useEditor(
     {
@@ -237,9 +261,7 @@ export default function Editor({
         Markdown,
         MarkdownImage,
         ...markdownTableExtensions,
-        SlashCommand.configure({
-          suggestion: getSuggestionOptions(),
-        }),
+        SlashCommand,
         CommentMark,
         HighlightMark,
         TextColorMark,
@@ -262,6 +284,9 @@ export default function Editor({
         }
       },
       onTransaction: ({ transaction }) => {
+        if (termPosition.current !== null && transaction.docChanged) {
+          termPosition.current = transaction.mapping.map(termPosition.current);
+        }
         if (citationRange.current && transaction.docChanged) {
           citationRange.current = {
             from: transaction.mapping.map(citationRange.current.from),
@@ -272,6 +297,15 @@ export default function Editor({
     },
     [initialBody]
   );
+
+  useLayoutEffect(() => {
+    if (!editor) return;
+    updateSlashCommandStorage(editor, {
+      references: frontmatter.references,
+      onTerm: openTermSearch,
+      onReference: openReferenceForm,
+    });
+  }, [editor, frontmatter.references, openTermSearch, openReferenceForm]);
 
   // Capture the initial document when TipTap supplies a new editor instance.
   // Its create event is asynchronous; an immediate save must still preserve
@@ -1329,6 +1363,22 @@ export default function Editor({
             onClose={() => setLinkDialogState(null)}
           />
         )}
+        {termSearchOpen && (
+          <TermSearchDialog
+            onClose={() => { setTermSearchOpen(false); termPosition.current = null; editor.commands.focus(); }}
+            onInsert={(id, term) => {
+              const pos = termPosition.current;
+              if (canEditBody && pos !== null) {
+                editor.chain().focus().insertContentAt(pos, [
+                  { type: 'text', text: term, marks: [{ type: 'link', attrs: { href: `snomed:${id}` } }] },
+                  { type: 'text', text: ' ' },
+                ]).run();
+              }
+              termPosition.current = null;
+              setTermSearchOpen(false);
+            }}
+          />
+        )}
 
         {/* Status bar */}
         <div className="bg-surface border-t border-border px-3 py-2 text-xs text-foreground-muted flex flex-wrap items-center justify-between gap-x-4 gap-y-1 shrink-0">
@@ -1436,6 +1486,7 @@ export default function Editor({
               value={frontmatter.references}
               groups={citationGroups}
               editable={canEditBody}
+              idInputRef={referenceIdInput}
               onChange={value => handleFrontmatterChange('references', value)}
               editingIds={editingCitationIds}
               onCancelEdit={() => setEditingCitationIds(null)}
@@ -1688,6 +1739,7 @@ export default function Editor({
                     Type <code className="bg-border px-1 rounded">/term</code> to
                     lookup SNOMED CT terms
                   </li>
+                  <li>Type <code className="bg-border px-1 rounded">/ref</code> to add a reference or <code className="bg-border px-1 rounded">@</code> followed by its ID to insert a citation.</li>
                   <li>
                     Use <b>Auto Link</b> for automatic entity linking
                   </li>
