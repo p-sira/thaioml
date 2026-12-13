@@ -2,6 +2,9 @@ import '@testing-library/jest-dom';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
+import { EditorView } from '@codemirror/view';
+import { EditorState } from '@codemirror/state';
+import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 
 // Mock useRouter
 jest.mock('next/navigation', () => ({
@@ -60,6 +63,53 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('edits and saves exact Markdown without exposing article metadata or containers', async () => {
+    const body = '# Heading\n\nA **bold** claim [@ref-2026].\n\n<!-- Keep this comment. -->\n';
+    const source = stringifyArticleDocument(body, {
+      title: 'Draft', review_status: 'drafting', references: [{ id: 'ref-2026', text: 'Reference text' }], snomed_links: { hypertension: '38341003' },
+    });
+    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const toggle = screen.getByRole('button', { name: 'Markdown' });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('complementary', { name: 'Article details' })).not.toBeInTheDocument();
+    const raw = screen.getByLabelText('Article Markdown');
+    const view = EditorView.findFromDOM(raw)!;
+    expect(view.state.doc.toString()).toBe(body);
+    expect(raw.querySelector('.cm-line span')).not.toBeNull();
+    const edited = body.replace('A **bold** claim', 'An **updated** claim');
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: edited } }));
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('updated')).toBeVisible();
+    fireEvent.click(toggle);
+    expect(EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!.state.doc.toString()).toBe(edited);
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1));
+    const saved = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
+    expect(saved.content).toBe(edited);
+    expect(saved.data.references).toEqual([{ id: 'ref-2026', text: 'Reference text' }]);
+    expect(saved.data.snomed_links).toEqual({ hypertension: '38341003' });
+    expect(saved.data.title).toBe('Draft');
+  });
+
+  it('validates citations in the raw source and respects read-only roles', async () => {
+    const { unmount } = render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nMissing [@unknown].\n' } }));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Missing reference: unknown.');
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+    unmount();
+
+    render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isStudentReviewer currentUser="user_student" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const raw = screen.getByLabelText('Article Markdown');
+    expect(raw).toHaveAttribute('contenteditable', 'false');
+    expect(EditorView.findFromDOM(raw)!.state.facet(EditorState.readOnly)).toBe(true);
   });
 
   it('opens details as a narrow-screen overlay and retains panel input across collapse', async () => {

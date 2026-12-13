@@ -5,6 +5,7 @@ import type { Editor as TiptapEditor, Range } from '@tiptap/core';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
+import RawMarkdownEditor from './RawMarkdownEditor';
 import { markdownTableExtensions, validateMarkdownTableRoundTrip } from './extensions/MarkdownTable';
 import TableToolbar from './TableToolbar';
 import MediaPanel from './MediaPanel';
@@ -125,7 +126,9 @@ export default function Editor({
   const [savedContent, setSavedContent] = useState(initialContent);
   const [savedSha, setSavedSha] = useState(initialSha);
   const [isStaged, setIsStaged] = useState(initialIsStaged);
-  const [savedEditorMarkdown, setSavedEditorMarkdown] = useState<string | null>(null);
+  const [bodySnapshot, setBodySnapshot] = useState<{ body: string; editorMarkdown: string } | null>(null);
+  const [rawMarkdown, setRawMarkdown] = useState<string | null>(null);
+  const rawMode = rawMarkdown !== null;
   const [reviewKind, setReviewKind] = useState<ReviewKind>('professional');
   const [reviewer, setReviewer] = useState('');
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
@@ -199,7 +202,7 @@ export default function Editor({
   const isNarrow = useSyncExternalStore(subscribeToWorkspace, isNarrowWorkspace, serverWorkspace);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const isSidebarOpen = isNarrow ? mobileSidebarOpen : desktopSidebarOpen;
+  const isSidebarOpen = !rawMode && (isNarrow ? mobileSidebarOpen : desktopSidebarOpen);
   const setIsSidebarOpen = isNarrow ? setMobileSidebarOpen : setDesktopSidebarOpen;
   const isOverlayOpen = isNarrow && isSidebarOpen;
   const sidebarRef = useRef<HTMLElement>(null);
@@ -314,13 +317,13 @@ export default function Editor({
   if (editor && editor !== initializedEditor) {
     setInitializedEditor(editor);
     // @ts-expect-error tiptap-markdown extends storage dynamically
-    setSavedEditorMarkdown(editor.storage.markdown.getMarkdown());
+    setBodySnapshot({ body: initialBody, editorMarkdown: editor.storage.markdown.getMarkdown() });
     setCitationGroups(editorCitationGroups(editor.state.doc));
   }
 
   useEffect(() => {
-    editor?.setEditable(canEditBody, false);
-  }, [editor, canEditBody]);
+    editor?.setEditable(canEditBody && !rawMode, false);
+  }, [editor, canEditBody, rawMode]);
 
   // Count open comments
   const openCommentsCount = useMemo(
@@ -376,7 +379,7 @@ export default function Editor({
 
   // Trigger creating a comment from current selection
   const handleTriggerAddComment = useCallback(() => {
-    if (!editor || isSaving) return;
+    if (!editor || isSaving || rawMode) return;
     const { from, to } = editor.state.selection;
     if (from === to) {
       alert('Please select text in the article first to add a comment.');
@@ -387,12 +390,12 @@ export default function Editor({
     setPendingComment({ highlightedText: selectedText });
     setSidebarTab('comments');
     setIsSidebarOpen(true);
-  }, [editor, isSaving, setIsSidebarOpen]);
+  }, [editor, isSaving, rawMode, setIsSidebarOpen]);
 
   // Keyboard shortcut Ctrl/Cmd+Alt+M to add comment on selection
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.altKey && (e.key === 'm' || e.key === 'M')) {
+      if (!rawMode && (e.ctrlKey || e.metaKey) && e.altKey && (e.key === 'm' || e.key === 'M')) {
         e.preventDefault();
         handleTriggerAddComment();
       }
@@ -400,7 +403,7 @@ export default function Editor({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleTriggerAddComment]);
+  }, [handleTriggerAddComment, rawMode]);
 
   if (!editor) {
     return null;
@@ -410,7 +413,10 @@ export default function Editor({
   // Markdown serializer cannot round-trip every supported article construct.
   // @ts-expect-error tiptap-markdown extends storage dynamically
   const editorMarkdown: string = editor.storage.markdown.getMarkdown();
-  const bodyChanged = savedEditorMarkdown !== null && editorMarkdown !== savedEditorMarkdown;
+  const richBodyChanged = bodySnapshot !== null && editorMarkdown !== bodySnapshot.editorMarkdown;
+  const richBody = richBodyChanged ? editorMarkdown : bodySnapshot?.body ?? initialBody;
+  const body = rawMarkdown ?? richBody;
+  const bodyChanged = body !== savedDocument.content;
   const hasUnsavedChanges = bodyChanged
     || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
     || JSON.stringify(comments) !== JSON.stringify(savedDocument.data.comments ?? []);
@@ -426,6 +432,32 @@ export default function Editor({
   const canRecordReview = isStaged && Boolean(savedSha) && !hasUnsavedChanges && !isSaving && !isLinking && !isSuggesting
     && Boolean(selectedReviewer) && reviewConfirmed
     && ['in_review', 'approved'].includes(frontmatter.review_status);
+
+  const toggleMarkdownMode = () => {
+    setSaveError('');
+    try {
+      if (rawMarkdown !== null) {
+        if (rawMarkdown !== richBody) {
+          editor.commands.setContent(rawMarkdown);
+          // @ts-expect-error tiptap-markdown extends storage dynamically
+          setBodySnapshot({ body: rawMarkdown, editorMarkdown: editor.storage.markdown.getMarkdown() });
+          setCitationGroups(editorCitationGroups(editor.state.doc));
+          citationRange.current = null;
+          setEditingCitationIds(null);
+        }
+        setRawMarkdown(null);
+      } else {
+        if (richBodyChanged) {
+          validateMarkdownTableRoundTrip(editor, richBody);
+          validateMarkdownImageRoundTrip(editor, richBody);
+        }
+        setMediaOpen(false);
+        setRawMarkdown(richBody);
+      }
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Unable to switch editor mode.');
+    }
+  };
 
   // Submit new pending comment
   const handleSubmitPendingComment = (content: string) => {
@@ -625,9 +657,6 @@ export default function Editor({
     setSaveSuccess(false);
     setSaveError('');
     try {
-      // @ts-expect-error tiptap-markdown extends storage dynamically
-      const markdown: string = editor.storage.markdown.getMarkdown();
-
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const dataToSave: Record<string, any> = {
         ...frontmatter,
@@ -637,14 +666,14 @@ export default function Editor({
       // The server records reviews against the already persisted document, not
       // a reserialization of it or a new version bundled with a review.
       const fileContent = reviewRequest ? savedContent : stringifyArticleDocument(
-        markdown === savedEditorMarkdown ? savedDocument.content : markdown,
+        body,
         dataToSave,
       );
-      const issues = citationErrors(dataToSave.references, editorCitationGroups(editor.state.doc));
-      if (issues.length) throw new Error(issues.join('\n'));
-      if (!reviewRequest && markdown !== savedEditorMarkdown) {
-        validateMarkdownTableRoundTrip(editor, markdown);
-        validateMarkdownImageRoundTrip(editor, markdown);
+      if (!reviewRequest && !rawMode && richBodyChanged) {
+        const issues = citationErrors(dataToSave.references, editorCitationGroups(editor.state.doc));
+        if (issues.length) throw new Error(issues.join('\n'));
+        validateMarkdownTableRoundTrip(editor, body);
+        validateMarkdownImageRoundTrip(editor, body);
       }
       validateCitationDocument(fileContent);
       terminologyLinks(dataToSave.snomed_links);
@@ -683,7 +712,8 @@ export default function Editor({
         setSavedContent(result.content);
         setSavedSha(result.sha ?? null);
         setIsStaged(true);
-        setSavedEditorMarkdown(markdown);
+        if (rawMode) setRawMarkdown(canonical.content);
+        else setBodySnapshot({ body: canonical.content, editorMarkdown });
         setFrontmatter(canonical.data);
         setComments(Array.isArray(canonical.data.comments) ? canonical.data.comments : []);
         setReviewConfirmed(false);
@@ -738,10 +768,8 @@ export default function Editor({
   const handleAutoLink = async () => {
     setIsLinking(true);
     try {
-      // @ts-expect-error tiptap-markdown extends storage dynamically
-      const markdown = editor.storage.markdown.getMarkdown();
       const result = await autoLinkContent(
-        markdown,
+        body,
         frontmatter.title,
         frontmatter.snomed_id ?? frontmatter.id
       );
@@ -872,11 +900,12 @@ export default function Editor({
   };
 
   // Word count & character count calculations
-  const characterCount = editor.storage.characterCount
+  const characterCount = rawMarkdown !== null ? rawMarkdown.length : editor.storage.characterCount
     ? editor.storage.characterCount.characters()
     : editor.getText().length;
-  const wordCount = editor.getText().trim()
-    ? editor.getText().trim().split(/\s+/).length
+  const countText = (rawMarkdown ?? editor.getText()).trim();
+  const wordCount = countText
+    ? countText.split(/\s+/).length
     : 0;
 
   return (
@@ -888,6 +917,7 @@ export default function Editor({
         <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
           {/* Formatting tools */}
           <div className="flex items-center flex-wrap gap-1">
+            {!rawMode && <>
             <fieldset disabled={!canEditBody} className="flex items-center flex-wrap gap-1 disabled:opacity-50">
             {/* History */}
             <div className="flex items-center border-r border-border pr-1 mr-1">
@@ -1130,6 +1160,7 @@ export default function Editor({
                 </span>
               )}
             </button>
+            </>}
 
             {/* Medical Auto Link */}
             <div className="flex items-center space-x-1 ml-1 group relative">
@@ -1158,8 +1189,19 @@ export default function Editor({
 
           {/* Right Toolbar: Actions & Panels */}
           <div className="flex items-center gap-2 ml-auto">
-            {/* Sidebar toggle button */}
             <button
+              type="button"
+              onClick={toggleMarkdownMode}
+              aria-pressed={rawMode}
+              disabled={isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen}
+              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${rawMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
+              title="Toggle raw Markdown mode"
+            >
+              <Code className="w-4 h-4" />
+              <span>Markdown</span>
+            </button>
+            {/* Sidebar toggle button */}
+            {!rawMode && <button
               type="button"
               ref={sidebarToggleRef}
               onMouseDown={event => event.preventDefault()}
@@ -1172,7 +1214,7 @@ export default function Editor({
             >
               {isSidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRight className="w-4 h-4" />}
               <span>Details</span>
-            </button>
+            </button>}
 
             {/* Save Button */}
             <button
@@ -1221,7 +1263,7 @@ export default function Editor({
           )}
 
         {/* Floating Bubble Menu on text selection */}
-        {editor && (
+        {editor && !rawMode && (
           <BubbleMenu
             editor={editor}
             className="flex items-center gap-1 bg-surface border border-border rounded-lg p-1 shadow-xl text-foreground text-xs z-30 animate-in fade-in zoom-in-95 duration-150"
@@ -1336,20 +1378,22 @@ export default function Editor({
         ) : (
           <div
             ref={editorContainerRef}
+            hidden={rawMode}
             className="flex-1 bg-background focus:outline-none [&>div]:min-h-full"
           >
             <EditorContent editor={editor} />
           </div>
         )}
+        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown} editable={canEditBody} onChange={setRawMarkdown} />}
         </div>
 
         {/* Link Hover Preview and Quick Actions Popup */}
-        <LinkHoverPopup
+        {!rawMode && <LinkHoverPopup
           editor={editor}
           containerRef={editorContainerRef}
           onEditLink={handleEditLinkFromHover}
           editable={canEditBody}
-        />
+        />}
 
         {/* Custom Link Dialog replacing window.prompt */}
         {linkDialogState?.isOpen && (
