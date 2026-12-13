@@ -12,7 +12,6 @@ import { remarkCitations } from '@/lib/remark-citations';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
 import { articlePreviewAttributes } from '@/lib/article-preview';
 import { articleSlug, parseMediaPath } from '@/lib/article-media';
-import type { EditorialArticle } from '@/lib/editorial';
 import type { TerminologyIndex } from '@/lib/terminology';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import ArticleListItem from '@/components/ArticleListItem';
@@ -20,7 +19,8 @@ import terminology from '../../../.source/terminology.json';
 import catalog from '../../../public/studio-articles.json';
 
 const origin = 'https://thaioml.org';
-const articles = new Map((catalog as EditorialArticle[]).map(({ path, data }) => [`/${path.replace(/\.mdx?$/, '')}`, data]));
+const publishedArticles: readonly { path: string; data: { title: string; abstract?: string } }[] = catalog;
+const articles = new Map(publishedArticles.map(({ path, data: { title, abstract } }) => [`/${path.replace(/\.mdx?$/, '')}`, { title, abstract }]));
 
 // Parse Markdown as data. Never evaluate draft MDX, HTML or JavaScript.
 const processor = unified().use(remarkParse).use(remarkGfm)
