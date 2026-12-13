@@ -393,8 +393,8 @@ body {
   .article-page .overflow-x-auto { overflow: visible; }
   .article-page .article-disclosure > details > summary { display: none !important; }
   .article-page .article-disclosure > details::details-content { display: block; content-visibility: visible; }
-  .article-page .prose ul > li.article-disclosure::marker { content: normal; }
-  .article-page .prose ol > li.article-disclosure { padding-inline-start: 0; }
+  .article-page .prose .article-disclosure { padding-inline-end: 0; }
+  .article-page .prose .article-disclosure > details { margin-inline-end: 0; }
 }
 
 .article-media, .editor-media-image {
@@ -419,17 +419,18 @@ body {
   outline-offset: 3px;
 }
 
-/* Native list disclosures replace the bullet marker while leaving parent links intact. */
-.prose li.article-disclosure {
+/* The disclosure sits at the right edge of the label, separate from its links. */
+.prose .article-disclosure {
   position: relative;
+  padding-inline-end: 1.75rem;
 }
-.prose ul > li.article-disclosure::marker {
-  content: '';
+.prose .article-disclosure > details {
+  margin-inline-end: -1.75rem;
 }
-.prose li.article-disclosure > details > summary {
+.prose .article-disclosure > details > summary {
   position: absolute;
   inset-block-start: 0;
-  inset-inline-start: -1.25em;
+  inset-inline-end: 0;
   display: grid;
   place-items: center;
   width: 1.5em;
@@ -439,10 +440,10 @@ body {
   color: var(--md-default-fg-color--light);
   list-style: none;
 }
-.prose li.article-disclosure > details > summary::-webkit-details-marker {
+.prose .article-disclosure > details > summary::-webkit-details-marker {
   display: none;
 }
-.prose li.article-disclosure > details > summary::before {
+.prose .article-disclosure > details > summary::before {
   content: '';
   width: 0.45em;
   height: 0.45em;
@@ -450,20 +451,13 @@ body {
   border-bottom: 1.5px solid currentColor;
   transform: rotate(-45deg);
 }
-.prose li.article-disclosure > details[open] > summary::before {
+.prose .article-disclosure > details[open] > summary::before {
   transform: rotate(45deg);
 }
-.prose li.article-disclosure > details > summary:hover,
-.prose li.article-disclosure > details > summary:focus-visible {
+.prose .article-disclosure > details > summary:hover,
+.prose .article-disclosure > details > summary:focus-visible {
   color: var(--md-accent-fg-color);
 }
-.prose li.article-disclosure > details > summary:focus-visible {
+.prose .article-disclosure > details > summary:focus-visible {
   outline: 2px solid var(--md-accent-fg-color);
-}
-/* Keep the original numbering when an ordered item also has children. */
-.prose ol > li.article-disclosure {
-  padding-inline-start: 1.65em;
-}
-.prose ol > li.article-disclosure > details > summary {
-  inset-inline-start: 0;
 }

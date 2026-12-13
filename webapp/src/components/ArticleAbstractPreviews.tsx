@@ -53,10 +53,38 @@ export default function ArticleAbstractPreviews({ children, className }: {
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === 'Escape') active?.hide();
     };
+    const reveal = (hash: string) => {
+      if (!hash) return;
+      let id: string;
+      try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
+      const target = document.getElementById(id);
+      if (!target || !container.current?.contains(target)) return;
+      let opened = false;
+      const open = (details: HTMLDetailsElement) => {
+        if (!details.open) {
+          details.open = true;
+          opened = true;
+        }
+      };
+      const section = target.matches('h2,h3,h4,h5,h6') && target.parentElement?.matches('.article-section')
+        ? target.parentElement.querySelector<HTMLDetailsElement>(':scope > details') : null;
+      if (section) open(section);
+      for (let parent = target.parentElement; parent && parent !== container.current; parent = parent.parentElement) {
+        if (parent instanceof HTMLDetailsElement && parent.parentElement?.matches('.article-disclosure')) open(parent);
+      }
+      return opened ? target : undefined;
+    };
+    const revealHash = () => reveal(window.location.hash)?.scrollIntoView();
+    const revealLink = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!(link instanceof HTMLAnchorElement) || link.target && link.target !== '_self' || link.download) return;
+      if (link.origin === location.origin && link.pathname === location.pathname && link.search === location.search) reveal(link.hash);
+    };
     const closedDetails = new Set<HTMLDetailsElement>();
     const beforePrint = () => {
       active?.hide();
-      container.current?.querySelectorAll<HTMLDetailsElement>('li.article-disclosure > details:not([open])').forEach(details => {
+      container.current?.querySelectorAll<HTMLDetailsElement>('.article-disclosure > details:not([open])').forEach(details => {
         closedDetails.add(details);
         details.open = true;
       });
@@ -66,10 +94,15 @@ export default function ArticleAbstractPreviews({ children, className }: {
       closedDetails.clear();
     };
     document.addEventListener('keydown', dismiss);
+    document.addEventListener('click', revealLink);
+    window.addEventListener('hashchange', revealHash);
+    revealHash();
     window.addEventListener('beforeprint', beforePrint);
     window.addEventListener('afterprint', afterPrint);
     return () => {
       document.removeEventListener('keydown', dismiss);
+      document.removeEventListener('click', revealLink);
+      window.removeEventListener('hashchange', revealHash);
       window.removeEventListener('beforeprint', beforePrint);
       window.removeEventListener('afterprint', afterPrint);
       previews.destroy();

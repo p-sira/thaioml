@@ -86,7 +86,7 @@ AI-generated drafts remain in `drafting` with human authorship unassigned until 
 
 Use nested bullets, **bold** key findings and thresholds, and the disease sections `Introduction`, `Pathophysiology`, `Presentation`, `Evaluation`, `Treatment`, `Complications`. Keep core clinical text in English; Thai supports mnemonics and localized terms. Place visuals and exam alerts within the relevant bullet hierarchy.
 
-Published articles automatically render items containing nested lists with a disclosure control. All groups start expanded; readers can collapse the nested list and any following blocks within that item. Parent text, links and citations remain visible, and ordered lists retain their numbering. Ordinary Markdown indentation is sufficient, as demonstrated in the example article; no additional syntax or Studio changes are needed.
+Published articles and Studio Preview automatically render section headings (levels 2–6) and items containing nested lists with a disclosure chevron at the right edge of the line. All groups start expanded; readers can collapse a heading's section (including its subsections) or the nested list and following blocks within an item. Headings, parent text, links, citations, bullets and numbering remain visible. Ordinary Markdown headings and indentation are sufficient, as demonstrated in the example article.
 
 | Feature | Stored syntax |
 | --- | --- |

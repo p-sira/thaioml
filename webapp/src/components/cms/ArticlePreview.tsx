@@ -11,6 +11,7 @@ import type { Root } from 'hast';
 import { remarkCitations } from '@/lib/remark-citations';
 import { remarkArticleTables } from '@/lib/remark-article-tables';
 import { remarkArticleMarks } from '@/lib/remark-article-marks';
+import { rehypeArticleSections } from '@/lib/rehype-article-sections';
 import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
 import { articlePreviewAttributes } from '@/lib/article-preview';
@@ -37,7 +38,7 @@ const processor = unified().use(remarkParse).use(remarkGfm)
         return { type: 'element', tagName: 'sup', properties: {}, children: state.all(node) };
       },
     },
-  });
+  }).use(rehypeArticleSections, { preview: true });
 
 function safeUrl(value: string | undefined, path: string, image = false) {
   if (!value) return;

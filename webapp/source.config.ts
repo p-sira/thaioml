@@ -12,6 +12,7 @@ import { remarkThaiOMLLinker } from './src/lib/remark-thaioml-linker';
 import { remarkCitations } from './src/lib/remark-citations';
 import { remarkArticleTables } from './src/lib/remark-article-tables';
 import { remarkArticleMarks } from './src/lib/remark-article-marks';
+import { rehypeArticleSections } from './src/lib/rehype-article-sections';
 import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { pageSchema } from 'fumadocs-core/source/schema';
 import { z } from 'zod';
@@ -75,5 +76,6 @@ export default defineConfig({
     remarkImageOptions: false,
     remarkPlugins: [remarkArticleTables, remarkArticleMarks, remarkCitations, [remarkThaiOMLLinker, terminology, terminologyPath]],
     remarkRehypeOptions: { handlers: flexiTableHandlers() },
+    rehypePlugins: defaults => [...defaults, rehypeArticleSections],
   },
 });
