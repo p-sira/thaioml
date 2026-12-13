@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
   Highlighter,
   Baseline,
@@ -15,7 +16,6 @@ export interface ColorOption<T extends string> {
   id: T;
   label: string;
   swatchClass: string;
-  previewClass?: string;
 }
 
 export const HIGHLIGHT_OPTIONS: ColorOption<HighlightColor>[] = [
@@ -56,128 +56,117 @@ export const TEXT_COLOR_OPTIONS: ColorOption<TextColor>[] = [
     id: 'default',
     label: 'Default',
     swatchClass: 'bg-foreground border-border',
-    previewClass: 'text-foreground',
   },
   {
     id: 'muted',
     label: 'Muted Gray',
     swatchClass: 'bg-foreground-muted border-border',
-    previewClass: 'text-foreground-muted',
   },
   {
     id: 'accent',
     label: 'Theme Accent',
     swatchClass: 'bg-accent border-accent/40',
-    previewClass: 'text-accent',
   },
   {
     id: 'blue',
     label: 'Blue',
     swatchClass: 'bg-sky-500 border-sky-600/40',
-    previewClass: 'text-sky-600 dark:text-sky-400',
   },
   {
     id: 'green',
     label: 'Green',
     swatchClass: 'bg-emerald-500 border-emerald-600/40',
-    previewClass: 'text-emerald-600 dark:text-emerald-400',
   },
   {
     id: 'amber',
     label: 'Amber',
     swatchClass: 'bg-amber-500 border-amber-600/40',
-    previewClass: 'text-amber-600 dark:text-amber-400',
   },
   {
     id: 'red',
     label: 'Red',
     swatchClass: 'bg-rose-500 border-rose-600/40',
-    previewClass: 'text-rose-600 dark:text-rose-400',
   },
   {
     id: 'purple',
     label: 'Purple',
     swatchClass: 'bg-purple-500 border-purple-600/40',
-    previewClass: 'text-purple-600 dark:text-purple-400',
   },
 ];
 
-interface HighlightPickerProps {
+interface ColorPickerProps<T extends string> {
   currentColor?: string | null;
-  onSelect: (color: HighlightColor) => void;
+  onSelect: (color: T) => void;
   onClear: () => void;
   compact?: boolean;
 }
 
-export function HighlightPickerDropdown({
+function ColorPickerDropdown<T extends string>({
   currentColor,
   onSelect,
   onClear,
   compact = false,
-}: HighlightPickerProps) {
+  options,
+  defaultColor,
+  icon: Icon,
+  label,
+  clearLabel,
+}: ColorPickerProps<T> & {
+  options: ColorOption<T>[];
+  defaultColor?: T;
+  icon: LucideIcon;
+  label: string;
+  clearLabel: string;
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (!containerRef.current?.contains(e.target as HTMLElement)) {
+    if (!isOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setIsOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (containerRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
         setIsOpen(false);
       }
     };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
-    };
-
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('keydown', handleKeyDown);
-    }
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen]);
 
-  const activeOption = HIGHLIGHT_OPTIONS.find(o => o.id === currentColor);
+  const selectedColor = currentColor || defaultColor;
+  const activeOption = options.find(option => option.id === selectedColor);
+  const active = Boolean(currentColor && currentColor !== defaultColor);
 
   return (
     <div ref={containerRef} className="relative inline-flex items-center">
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setIsOpen(prev => !prev)}
-        className={`p-1.5 rounded transition flex items-center gap-0.5 ${
-          currentColor
-            ? 'bg-border text-foreground-strong'
-            : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-        } ${compact ? 'text-xs' : 'text-xs'}`}
-        title="Highlight Color (Adapts with theme)"
-        aria-label="Highlight Color"
-        aria-haspopup="true"
+        onClick={() => setIsOpen(open => !open)}
+        className={`flex items-center gap-0.5 rounded p-1.5 text-xs transition ${active ? 'bg-border text-foreground-strong' : 'text-foreground-muted hover:bg-border/60 hover:text-foreground'}`}
+        title={`${label} (Adapts with theme)`}
+        aria-label={label}
         aria-expanded={isOpen}
       >
-        <Highlighter className="w-3.5 h-3.5" />
-        <span
-          className={`w-2 h-2 rounded-full border border-border/80 ${
-            activeOption ? activeOption.swatchClass : 'bg-transparent'
-          }`}
-        />
-        {!compact && <ChevronDown className="w-2.5 h-2.5 opacity-60" />}
+        <Icon className="h-3.5 w-3.5" />
+        <span className={`h-2 w-2 rounded-full border border-border/80 ${activeOption?.swatchClass ?? 'bg-transparent'}`} />
+        {!compact && <ChevronDown className="h-2.5 w-2.5 opacity-60" />}
       </button>
 
       {isOpen && (
-        <div className="absolute top-full left-0 mt-1 z-50 p-2.5 bg-surface border border-border rounded-xl shadow-xl w-48 text-foreground animate-in fade-in-0 zoom-in-95 duration-100">
-          <div className="text-[11px] font-semibold text-foreground-muted mb-2 px-1 flex items-center justify-between">
-            <span>Adaptive Highlight</span>
-            {currentColor && (
-              <span className="text-[10px] text-accent font-normal capitalize">
-                {currentColor}
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5 mb-2">
-            {HIGHLIGHT_OPTIONS.map(option => {
-              const isSelected = currentColor === option.id;
+        <div role="group" aria-label={`${label} options`} className="absolute left-0 top-full z-50 mt-1 w-48 rounded-xl border border-border bg-surface p-2.5 text-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-100">
+          <div className="mb-2 px-1 text-[11px] font-semibold text-foreground-muted">{label}</div>
+          <div className="mb-2 grid grid-cols-4 gap-1.5">
+            {options.map(option => {
+              const isSelected = selectedColor === option.id;
               return (
                 <button
                   key={option.id}
@@ -186,39 +175,29 @@ export function HighlightPickerDropdown({
                     onSelect(option.id);
                     setIsOpen(false);
                   }}
-                  className={`relative flex flex-col items-center justify-center p-2 rounded-lg border transition hover:scale-105 ${
-                    isSelected
-                      ? 'border-accent ring-2 ring-accent/20 bg-background'
-                      : 'border-border/60 hover:border-border hover:bg-background/60'
-                  }`}
+                  className={`relative flex aspect-square items-center justify-center rounded-lg border transition ${isSelected ? 'border-accent bg-background ring-2 ring-accent/20' : 'border-border/60 hover:border-border hover:bg-background/60'}`}
                   title={option.label}
+                  aria-label={option.label}
+                  aria-pressed={isSelected}
                 >
-                  <span
-                    className={`w-4 h-4 rounded-full border shadow-2xs ${option.swatchClass}`}
-                  />
-                  <span className="text-[10px] mt-1 text-foreground-muted truncate w-full text-center">
-                    {option.id}
+                  <span aria-hidden="true" className={`flex h-5 w-5 items-center justify-center rounded-full border text-xs font-semibold leading-none text-background shadow-2xs ${option.swatchClass}`}>
+                    {option.id === 'accent' ? 'a' : null}
                   </span>
-                  {isSelected && (
-                    <span className="absolute top-1 right-1 text-accent">
-                      <Check className="w-2.5 h-2.5" />
-                    </span>
-                  )}
+                  {isSelected && <Check aria-hidden="true" className="absolute right-0.5 top-0.5 h-2.5 w-2.5 text-accent" />}
                 </button>
               );
             })}
           </div>
-
           <button
             type="button"
             onClick={() => {
               onClear();
               setIsOpen(false);
             }}
-            className="w-full py-1 px-2 text-[11px] font-medium text-foreground-muted hover:text-foreground hover:bg-border/60 rounded-md transition flex items-center justify-center gap-1.5"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-foreground-muted transition hover:bg-border/60 hover:text-foreground"
           >
-            <RotateCcw className="w-3 h-3" />
-            <span>Remove highlight</span>
+            <RotateCcw className="h-3 w-3" />
+            <span>{clearLabel}</span>
           </button>
         </div>
       )}
@@ -226,133 +205,10 @@ export function HighlightPickerDropdown({
   );
 }
 
-interface TextColorPickerProps {
-  currentColor?: string | null;
-  onSelect: (color: TextColor) => void;
-  onClear: () => void;
-  compact?: boolean;
+export function HighlightPickerDropdown(props: ColorPickerProps<HighlightColor>) {
+  return <ColorPickerDropdown {...props} options={HIGHLIGHT_OPTIONS} icon={Highlighter} label="Highlight Color" clearLabel="Remove highlight" />;
 }
 
-export function TextColorPickerDropdown({
-  currentColor,
-  onSelect,
-  onClear,
-  compact = false,
-}: TextColorPickerProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (!containerRef.current?.contains(e.target as HTMLElement)) {
-        setIsOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
-    };
-
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('keydown', handleKeyDown);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen]);
-
-  const activeOption = TEXT_COLOR_OPTIONS.find(
-    o => o.id === (currentColor || 'default')
-  );
-
-  return (
-    <div ref={containerRef} className="relative inline-flex items-center">
-      <button
-        type="button"
-        onClick={() => setIsOpen(prev => !prev)}
-        className={`p-1.5 rounded transition flex items-center gap-0.5 ${
-          currentColor && currentColor !== 'default'
-            ? 'bg-border text-foreground-strong'
-            : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-        } ${compact ? 'text-xs' : 'text-xs'}`}
-        title="Text Color (Adapts with theme)"
-        aria-label="Text Color"
-        aria-haspopup="true"
-        aria-expanded={isOpen}
-      >
-        <Baseline className="w-3.5 h-3.5" />
-        <span
-          className={`w-2 h-2 rounded-full border border-border/80 ${
-            activeOption ? activeOption.swatchClass : 'bg-foreground'
-          }`}
-        />
-        {!compact && <ChevronDown className="w-2.5 h-2.5 opacity-60" />}
-      </button>
-
-      {isOpen && (
-        <div className="absolute top-full left-0 mt-1 z-50 p-2.5 bg-surface border border-border rounded-xl shadow-xl w-52 text-foreground animate-in fade-in-0 zoom-in-95 duration-100">
-          <div className="text-[11px] font-semibold text-foreground-muted mb-2 px-1 flex items-center justify-between">
-            <span>Adaptive Text Color</span>
-            {currentColor && currentColor !== 'default' && (
-              <span className="text-[10px] text-accent font-normal capitalize">
-                {currentColor}
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-4 gap-1.5 mb-2">
-            {TEXT_COLOR_OPTIONS.map(option => {
-              const isSelected =
-                (currentColor || 'default') === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => {
-                    onSelect(option.id);
-                    setIsOpen(false);
-                  }}
-                  className={`relative flex flex-col items-center justify-center p-1.5 rounded-lg border transition hover:scale-105 ${
-                    isSelected
-                      ? 'border-accent ring-2 ring-accent/20 bg-background'
-                      : 'border-border/60 hover:border-border hover:bg-background/60'
-                  }`}
-                  title={option.label}
-                >
-                  <span
-                    className={`w-4 h-4 rounded-full border shadow-2xs ${option.swatchClass}`}
-                  />
-                  <span
-                    className={`text-[10px] mt-1 font-semibold truncate ${
-                      option.previewClass || 'text-foreground'
-                    }`}
-                  >
-                    A
-                  </span>
-                  {isSelected && (
-                    <span className="absolute top-0.5 right-0.5 text-accent">
-                      <Check className="w-2 h-2" />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              onClear();
-              setIsOpen(false);
-            }}
-            className="w-full py-1 px-2 text-[11px] font-medium text-foreground-muted hover:text-foreground hover:bg-border/60 rounded-md transition flex items-center justify-center gap-1.5"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reset text color</span>
-          </button>
-        </div>
-      )}
-    </div>
-  );
+export function TextColorPickerDropdown(props: ColorPickerProps<TextColor>) {
+  return <ColorPickerDropdown {...props} options={TEXT_COLOR_OPTIONS} defaultColor="default" icon={Baseline} label="Text Color" clearLabel="Reset text color" />;
 }
