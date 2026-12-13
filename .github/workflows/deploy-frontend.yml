@@ -2,8 +2,13 @@ name: Deploy Frontend to Cloudflare
 
 on:
   workflow_dispatch:
+    inputs:
+      skip_if_unchanged:
+        description: Skip deployment if this code and publication history were already deployed
+        type: boolean
+        default: false
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '7 * * * *'
   push:
     branches: ["main"]
     paths:
@@ -58,7 +63,7 @@ jobs:
 
       - name: Check last successful deployment
         id: deployed
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || inputs.skip_if_unchanged == true
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/thaioml-deployed

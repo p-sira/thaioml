@@ -52,6 +52,7 @@ Keep environment-specific values in environment variables or deployment secrets.
 | `THAIOML_BOT_GITHUB_TOKEN` | Webapp server | Content repository only: Contents read/write, no application repository access or workflow permissions |
 | `THAIOML_EDITORIAL_REPOSITORY` | Webapp server | Private editorial repository (`owner/name`); production supplied through the GitHub Actions repository variable of the same name |
 | `THAIOML_CONTENT_READ_TOKEN` | Application repository Actions secret | Fine-grained read-only token for the private content repository (Contents read) |
+| `THAIOML_DEPLOY_TOKEN` | Private content repository Actions secret | Separate fine-grained token for the application repository only (Actions read/write), used to dispatch the frontend deployment |
 | `THAIOML_CONTENT_REPOSITORY_DIR` | Build environment | Local pinned Git repository containing the full content history |
 | `NEXT_PUBLIC_API_URL` | Webapp | Browser-visible backend URL |
 | `BACKEND_URL` | Webapp server | Server-side backend URL |
@@ -83,7 +84,11 @@ Run the same offline rebuild when upgrading an index that lacks search filters, 
 
 ## Isolated content deployment
 
-The trusted application workflow polls the content repository every 15 minutes and can also be dispatched manually. It fetches a pinned commit and its history into a bare repository with a read-only credential. It never checks out or runs content-repository code. The importer accepts only regular non-executable `articles/{slug}.md` files in the published state and referenced, hash-verified raster figures under `media/articles/{slug}/`. Other paths never enter the application build. Article metadata uses YAML only; articles compile in plain Markdown mode. Publication and contributor history are derived from the same pinned private commit. A cache marker records successful deployments so unchanged content does not trigger a new build. Scheduled GitHub Actions runs can be delayed.
+The private editorial repository's [publication workflow](examples/published-content-deploy-workflow.yml) dispatches the trusted application deployment on pushes to `editorial` that change `articles/**` or `media/articles/**`. It uses a separate Actions credential and does not check out or execute content-repository code. The Studio bot retains its content-only access. The application workflow also checks for publication changes hourly as a fallback and supports manual deployment.
+
+The application workflow fetches a pinned commit and its history into a bare repository with a read-only credential. It never checks out or runs content-repository code. The importer accepts only regular non-executable `articles/{slug}.md` files in the published state and referenced, hash-verified raster figures under `media/articles/{slug}/`. Other paths never enter the application build. Article metadata uses YAML only; articles compile in plain Markdown mode. Publication and contributor history are derived from the same pinned private commit. A cache marker records successful deployments; publication dispatches and scheduled runs skip builds when the code and publication history are unchanged. Manual dispatches build by default and can opt into this check. Scheduled GitHub Actions runs can be delayed.
+
+To enable event-driven publication, set `THAIOML_DEPLOY_TOKEN` in the private content repository's Actions secrets. Select only the application repository when creating the fine-grained token, with Actions read/write permission. Deploy the updated application workflow first, then install the publication workflow in the private repository's `.github/workflows/published-content-deploy.yml`. Dispatch the private workflow manually to verify the connection.
 
 ### One-time cutover
 

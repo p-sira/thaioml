@@ -1,0 +1,23 @@
+# Install as .github/workflows/published-content-deploy.yml in the private editorial repository.
+name: Deploy published content
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [editorial]
+    paths:
+      - 'articles/**'
+      - 'media/articles/**'
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request frontend deployment
+        env:
+          GH_TOKEN: ${{ secrets.THAIOML_DEPLOY_TOKEN }}
+        run: |
+          : "${GH_TOKEN:?Set THAIOML_DEPLOY_TOKEN}"
+          gh workflow run deploy-frontend.yml --repo p-sira/thaioml --ref main --raw-field skip_if_unchanged=true
