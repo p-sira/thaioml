@@ -8,8 +8,8 @@ export default function Navbar() {
     <nav aria-label="Primary" className="w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-2 px-4 sm:px-8 bg-background border-b border-foreground/10">
       {/* Left: Logo & Text */}
       <div className="flex items-center min-w-0">
-        <Link href="/" className="flex items-center gap-3 group no-underline">
-          <Image src="/logo.svg" loading="eager" alt="ThaiOML Logo" width={64} height={64} className="theme-logo-invert group-hover:opacity-80 transition" />
+        <Link href="/" draggable={false} className="flex items-center gap-3 group no-underline select-none">
+          <Image src="/logo.svg" loading="eager" alt="ThaiOML Logo" width={64} height={64} draggable={false} className="theme-logo-invert group-hover:opacity-80 transition" />
         </Link>
       </div>
 
