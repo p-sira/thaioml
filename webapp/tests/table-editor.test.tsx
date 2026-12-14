@@ -8,6 +8,7 @@ import { stringifyArticleDocument } from '@/lib/article-document';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import MarkdownIt from 'markdown-it';
+import multiMarkdownTable from 'markdown-it-multimd-table';
 import Editor from '@/components/cms/Editor';
 import { Citation } from '@/components/cms/extensions/Citation';
 import { CommentMark } from '@/components/cms/extensions/CommentMark';
@@ -151,6 +152,31 @@ describe('Studio Markdown tables', () => {
     }
   });
 
+  it('round-trips headerless tables and allows a vertical merge from the first row', () => {
+    const editor = makeEditor('| :--- | ---: |\n| **RUQ**<br>Liver | LUQ |\n| RLQ | LLQ |');
+    try {
+      expect(editor.view.dom.querySelectorAll('th')).toHaveLength(0);
+      expect(editor.view.dom.querySelectorAll('td')).toHaveLength(4);
+      const saved = markdown(editor);
+      expect(saved.trimStart()).toMatch(/^\| :--- \| ---: \|/);
+      validateMarkdownTableRoundTrip(editor, saved);
+      const positions: number[] = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'tableCell') positions.push(pos);
+      });
+      editor.commands.setCellSelection({ anchorCell: positions[0], headCell: positions[2] });
+      expect(canMergeMarkdownCells(editor)).toBe(true);
+      expect(mergeMarkdownCells(editor)).toBe(true);
+      const merged = markdown(editor);
+      expect(merged).toContain('| ^^ | LLQ |');
+      validateMarkdownTableRoundTrip(editor, merged);
+      editor.commands.setContent(merged);
+      expect(editor.view.dom.querySelector('td[rowspan="2"]')).toHaveTextContent('RUQLiverRLQ');
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('rejects tables that cannot be represented losslessly in GFM', () => {
     const editor = makeEditor(source);
     try {
@@ -198,12 +224,23 @@ describe('Studio Markdown tables', () => {
     expect(await screen.findByRole('button', { name: 'Insert table' })).toBeDisabled();
   });
 
+  it('inserts and saves a headerless grid from Studio', async () => {
+    const initial = matter.stringify('Existing prose.\n', { title: 'Tables', review_status: 'drafting' });
+    render(<Editor initialContent={initial} filePath="editorial/table.md" isEditor />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Insert headerless table' }));
+    await waitFor(() => expect(document.querySelectorAll('.ProseMirror td')).toHaveLength(9));
+    expect(document.querySelectorAll('.ProseMirror th')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
+    expect(matter(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content).toMatch(/\| --- \| --- \| --- \|\n\|/);
+  });
+
   // Opt-in audit for a local editorial corpus, which is intentionally not
   // checked into main. Compare the original rendered tables as well as the
   // editor's structured cells after serialization.
   const corpus = process.env.THAIOML_TABLE_AUDIT_DIR;
   (corpus ? it : it.skip)('round-trips every table in the local article corpus', () => {
-    const parser = new MarkdownIt({ html: true });
+    const parser = new MarkdownIt({ html: true }).use(multiMarkdownTable, { rowspan: true, headerless: true, multibody: false, autolabel: false });
     installCitationRule(parser);
     parser.renderer.rules.thaioml_citation = (tokens, i) => `<span data-citation-ids="${tokens[i].meta.join(';')}"></span>`;
     const renderedTables = (body: string) => {

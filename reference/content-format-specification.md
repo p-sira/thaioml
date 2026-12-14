@@ -105,7 +105,7 @@ Highlight colors: `amber`, `emerald`, `sky`, `purple`, `rose`, `accent`. Text co
 
 ### Tables
 
-Use pipe tables with one header row, a rectangular grid and one paragraph per cell. Inline formatting, SNOMED links, citations, literal escaped pipes and column alignment are supported. Ordinary tables use GFM syntax; merged cells use MultiMarkdown spans. Consecutive closing pipes (`||`) extend a cell across columns, and `^^` continues the cell above into the next body row. Keep a space between pipes for an ordinary empty cell. Select adjacent cells in Studio and use Merge cells or Split cell; vertical merges cannot cross the header/body boundary. When merging populated cells, their paragraphs are joined with line breaks. Complex HTML tables and multiple block elements per cell remain unsupported. Studio blocks saves of changed bodies when a table cannot be serialized and parsed back without changing its structure or cell content. Metadata-only saves preserve the original Markdown body.
+Use pipe tables with an optional single header row, a rectangular grid and one paragraph per cell. Start with the delimiter row for a headerless table, such as a spatial grid. Inline formatting, SNOMED links, citations, literal escaped pipes and column alignment are supported. Ordinary tables use GFM syntax; headerless tables and merged cells use MultiMarkdown syntax. Consecutive closing pipes (`||`) extend a cell across columns, and `^^` continues the cell above into the next body row. Keep a space between pipes for an ordinary empty cell. In Studio, use Insert headerless table to create a grid without header cells. Select adjacent cells and use Merge cells or Split cell; vertical merges cannot cross the header/body boundary. When merging populated cells, their paragraphs are joined with line breaks. Complex HTML tables and multiple block elements per cell remain unsupported. Studio blocks saves of changed bodies when a table cannot be serialized and parsed back without changing its structure or cell content. Metadata-only saves preserve the original Markdown body.
 
 ```markdown
 | Category | Finding | Context |
@@ -113,6 +113,12 @@ Use pipe tables with one header row, a rectangular grid and one paragraph per ce
 | First | A | B |
 | ^^ | C | D |
 | Second | Shared finding and context ||
+```
+
+```markdown
+| --- | --- |
+| Upper left | Upper right |
+| Lower left | Lower right |
 ```
 
 ### Media

@@ -40,6 +40,20 @@ it('renders the native table grid with spans and preserves the other GFM constru
   expect(output).toContain('"dataFootnoteRef":true');
 });
 
+it('renders headerless grids without a header row in the compiler and preview', () => {
+  const body = '| :--- | ---: |\n| **RUQ**<br>Liver | LUQ |\n| RLQ | LLQ |';
+  const output = JSON.stringify(processor.runSync(processor.parse(body)));
+  expect(output).not.toContain('"tagName":"thead"');
+  expect(output).not.toContain('"tagName":"th"');
+  render(<ArticlePreview body={body} metadata={{ snomed_links: { Liver: { target: '10200004 | Liver', matchCase: false } } }} filePath="articles/test.md" />);
+  const table = screen.getByRole('table');
+  expect(table.querySelectorAll('tr')).toHaveLength(2);
+  expect(table.querySelectorAll('td')).toHaveLength(4);
+  expect(table.querySelector('thead, th')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Liver' })).toHaveAttribute('href', '/stub/10200004');
+  expect(screen.getByRole('cell', { name: 'LUQ' })).toHaveStyle({ textAlign: 'right' });
+});
+
 it('renders merged cells, alignment, escaped pipes, citations and terminology in Studio', () => {
   const { container } = render(<ArticlePreview body={markdown.replace('Combined', 'Combined [@study]<br>[Term](snomed:999999999999)')} metadata={{ references: [{ id: 'study', text: 'Source text.' }] }} filePath="articles/test.md" />);
   const table = screen.getByRole('table');

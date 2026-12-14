@@ -25,6 +25,10 @@ export default function TableToolbar({ editor }: { editor: Editor }) {
         onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>
         <Table2 className="w-4 h-4" />
       </button>
+      {!controls.inTable && <button type="button" className={style} disabled={!controls.canInsert}
+        onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: false }).run()}>
+        Insert headerless table
+      </button>}
       {controls.inTable && <>
         <button type="button" className={style} onClick={() => editor.chain().focus().addRowAfter().run()}>Add row below</button>
         <button type="button" className={style} onClick={() => editor.chain().focus().addColumnAfter().run()}>Add column right</button>

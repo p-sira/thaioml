@@ -7,7 +7,7 @@ import { visit } from 'unist-util-visit';
 export const remarkArticleTables: Plugin<[], Root> = function () {
   (this.data().micromarkExtensions ??= []).push({ disable: { null: ['table'] } });
   remarkFlexiTable.call(this, {
-    headerless: false,
+    headerless: true,
     singleCaret: false,
     colspanRight: false,
     multiline: false,
