@@ -6,6 +6,7 @@ on:
     paths:
       - "backend/**"
       - "webapp/**"
+      - "tests/e2e/**"
       - ".github/workflows/test.yml"
       - "package.json"
       - "package-lock.json"
@@ -14,6 +15,7 @@ on:
     paths:
       - "backend/**"
       - "webapp/**"
+      - "tests/e2e/**"
       - ".github/workflows/test.yml"
       - "package.json"
       - "package-lock.json"
@@ -22,6 +24,20 @@ jobs:
   test:
     # Keep browser dependencies on a known Ubuntu release.
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: thaioml_test
+          POSTGRES_PASSWORD: thaioml_test
+          POSTGRES_DB: snomed_ingestion_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U thaioml_test -d snomed_ingestion_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
 
     steps:
       - name: Checkout code
@@ -51,7 +67,9 @@ jobs:
       - name: Install backend dependencies
         run: cd backend && uv sync
 
-      - name: Run Backend Unit Tests
+      - name: Run backend tests
+        env:
+          SNOMED_TEST_DATABASE_URL: postgresql+psycopg://thaioml_test:thaioml_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/snomed_ingestion_test
         run: cd backend && uv run pytest
 
       - name: Run Webapp Unit Tests
