@@ -103,24 +103,31 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const search = hasMore && loaded.nextCursor ? normalizeEditorialSearch(query) : '';
   const searchResults = useDraftSearch(search);
   const scoped = Boolean(props.actor && isScopedEditor(props.actor.roles));
-  const inFlight = useRef(false);
+  const inFlight = useRef<AbortController | null>(null);
   const started = useRef(false);
 
   const loadMore = useCallback(async () => {
     if (inFlight.current || !hasMore || error) return;
-    inFlight.current = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    inFlight.current = controller;
     setLoading(true);
     try {
       const cursor = loaded.nextCursor;
       const query = cursor ? `?${new URLSearchParams({ tree: cursor.tree, offset: String(cursor.offset) })}` : '';
       let batch: EditorialBatch;
+      const response = await fetch(`/api/studio/articles${query}`, { signal });
       try {
-        batch = await readBatch(await fetch(`/api/studio/articles${query}`));
+        batch = await readBatch(response);
       } catch (error) {
-        if (cursor || !scoped) throw error;
-        batch = await readBatch(await fetch('/api/studio/articles?paged=1'));
+        // Only retry an incomplete snapshot stream. An HTTP failure or a
+        // departed dashboard must not immediately trigger another Worker call.
+        if (signal.aborted || cursor || !scoped || !response.ok) throw error;
+        batch = await readBatch(await fetch('/api/studio/articles?paged=1', { signal }));
       }
+      if (signal.aborted) return;
       const collections = await batchCollections(batch);
+      if (signal.aborted) return;
       setLoaded(previous => ({
         articles: [...previous.articles, ...batch.articles],
         collections: [...previous.collections, ...collections],
@@ -128,12 +135,20 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       }));
       setHasMore(batch.nextCursor !== null);
     } catch {
-      setError(true);
+      if (!signal.aborted) setError(true);
     } finally {
-      inFlight.current = false;
-      setLoading(false);
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        if (!signal.aborted) setLoading(false);
+      }
     }
   }, [loaded.nextCursor, hasMore, error, scoped]);
+
+  useEffect(() => () => {
+    inFlight.current?.abort();
+    inFlight.current = null;
+    started.current = false;
+  }, []);
 
   useEffect(() => {
     if (started.current) return;

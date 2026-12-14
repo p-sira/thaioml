@@ -59,6 +59,20 @@ it('precomputes unique assigned articles for each matching role combination', ()
   expect(assignedDashboards.user_bob[1]).toBeUndefined();
 });
 
+it('defers a large rebuild before requesting any draft bodies', async () => {
+  const tree: DraftTree = {
+    oid: 'a'.repeat(40),
+    files: Array.from({ length: 4247 }, (_, i) => ({ name: `topic-${i}.md`, oid: 'b'.repeat(40) })),
+  };
+  const readDrafts = jest.fn(async () => []);
+  expect(await buildEditorialIndex(tree, readDrafts, undefined, { pages: 4, drafts: 10 })).toEqual([]);
+  expect(readDrafts).not.toHaveBeenCalled();
+
+  const smallTree = { ...tree, files: tree.files.slice(0, 11) };
+  expect(await buildEditorialIndex(smallTree, readDrafts, undefined, { pages: 4, drafts: 10 })).toEqual([]);
+  expect(readDrafts).not.toHaveBeenCalled();
+});
+
 it('rebuilds older shards and indexes normalized aliases without coercing invalid metadata', async () => {
   const tree: DraftTree = { oid: 'a'.repeat(40), files: [{ name: 'topic.md', oid: 'b'.repeat(40) }] };
   const previous = {

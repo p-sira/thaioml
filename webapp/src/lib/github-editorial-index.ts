@@ -96,7 +96,11 @@ export async function commitEditorialFiles(
       stagedTree.then(root => draftTree(client, repository, root)),
       priorIndex(),
     ]);
-    const indexChanges = await buildEditorialIndex(tree, files => readDrafts(client, repository, files, changed), previous);
+    // Keep a request-sized update synchronous. The private repository's
+    // push workflow rebuilds the index when a larger update is needed.
+    const indexChanges = await buildEditorialIndex(tree, files => readDrafts(client, repository, files, changed), previous, {
+      pages: 4, drafts: 10,
+    });
     if (!indexChanges.some(change => change.content === null)) return indexChanges;
     const existing = await indexContent(client, repository, indexDirectory, head);
     const paths = new Set(Array.isArray(existing) ? existing.map(file => file.path) : []);

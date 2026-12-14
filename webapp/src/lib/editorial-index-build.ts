@@ -25,6 +25,11 @@ interface PriorIndex {
 
 export type IndexChange = { path: string; content: string | null };
 
+interface IndexWorkLimit {
+  pages: number;
+  drafts: number;
+}
+
 export function scopedDashboardPath(field: ScopedDashboardField, label: string) {
   return `${scopedDashboardDirectory}/${field}/${gitBlobSha(Buffer.from(label))}.json`;
 }
@@ -84,6 +89,7 @@ export async function buildEditorialIndex(
   tree: DraftTree,
   readDrafts: (files: DraftTree['files']) => Promise<string[]>,
   previous?: PriorIndex,
+  limit?: IndexWorkLimit,
 ): Promise<IndexChange[]> {
   const shards: string[] = [];
   const concepts: string[][] = [];
@@ -109,6 +115,10 @@ export async function buildEditorialIndex(
       continue;
     }
     changedPages.push({ page, files });
+    // A large insertion, deletion or stale index can shift every later shard.
+    // The existing manifest is tied to its old tree and will not authorize
+    // reads of the new tree. Leave the full rebuild to the offline workflow.
+    if (limit && changedPages.length > limit.pages) return [];
     if (reusable) {
       for (const { name, oid } of files) {
         const old = oldPositions.get(name);
@@ -134,6 +144,7 @@ export async function buildEditorialIndex(
   // saves read just the changed draft, since unchanged entries are reusable.
   const missing = changedPages.flatMap(({ files }) => files.filter(file => !summaries.has(file.name) ||
     oldPositions.get(file.name)?.oid !== file.oid));
+  if (limit && missing.length > limit.drafts) return [];
   const contents = await readDrafts(missing);
   if (contents.length !== missing.length) throw new Error('GitHub returned incomplete editorial drafts.');
   for (const [index, file] of missing.entries()) {

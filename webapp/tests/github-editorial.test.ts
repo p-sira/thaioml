@@ -342,6 +342,18 @@ describe('Editorial server actions', () => {
     expect(updateRef).not.toHaveBeenCalled();
   });
 
+  it('commits a draft without rebuilding a large stale index in the save request', async () => {
+    signIn('sira', ['editor']);
+    getTree.mockResolvedValueOnce({ data: { tree: Array.from({ length: 4247 }, (_, i) => ({
+      path: `topic-${i}.md`, sha: 'a'.repeat(40), mode: '100644', type: 'blob',
+    })) } });
+    await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(fetchGitHub).not.toHaveBeenCalled();
+    expect(createTree).toHaveBeenCalledTimes(1);
+    expect(createCommit).toHaveBeenCalledWith(expect.objectContaining({ tree: 'next-tree', parents: ['commit'] }));
+    expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ sha: 'next-commit', force: false }));
+  });
+
   it('fetches the root separately when GitHub truncates the staged tree', async () => {
     signIn('sira', ['editor']);
     createTree.mockResolvedValueOnce({ data: { ...stagedRoot, tree: [], truncated: true } });

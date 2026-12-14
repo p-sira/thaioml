@@ -10,7 +10,7 @@ const originalFetch = globalThis.fetch;
 beforeEach(() => {
   fetchBatch.mockReset();
   fetchPublished.mockReset().mockResolvedValue(json([]));
-  globalThis.fetch = (input, init) => input === '/studio-articles.json' ? fetchPublished(input, init) : fetchBatch(input);
+  globalThis.fetch = (input, init) => input === '/studio-articles.json' ? fetchPublished(input, init) : fetchBatch(input, init);
 });
 
 afterEach(() => {
@@ -94,7 +94,7 @@ describe('Editorial dashboard', () => {
     expect(await screen.findByRole('link', { name: 'View / Edit' })).toBeInTheDocument();
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(search).toHaveValue('glaucoma');
-    expect(fetchBatch).toHaveBeenCalledWith('/api/studio/articles?q=glaucoma');
+    expect(fetchBatch).toHaveBeenCalledWith('/api/studio/articles?q=glaucoma', { signal: expect.any(AbortSignal) });
   });
 
   it('loads an initial batch, reveals 10 cards and refills the buffer using the next cursor', async () => {
@@ -110,10 +110,10 @@ describe('Editorial dashboard', () => {
     expect(screen.getAllByRole('article')).toHaveLength(10);
     expect(screen.getByRole('button', { name: 'All articles' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'My Active Articles' })).toBeInTheDocument();
-    expect(fetchBatch).toHaveBeenCalledWith('/api/studio/articles');
+    expect(fetchBatch).toHaveBeenCalledWith('/api/studio/articles', { signal: expect.any(AbortSignal) });
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(screen.getByText('Showing 20 of 40 articles')).toBeInTheDocument());
-    expect(fetchBatch).toHaveBeenCalledWith(`/api/studio/articles?tree=${nextCursor.tree}&offset=20`);
+    expect(fetchBatch).toHaveBeenCalledWith(`/api/studio/articles?tree=${nextCursor.tree}&offset=20`, { signal: expect.any(AbortSignal) });
     expect(screen.getAllByRole('article')).toHaveLength(20);
     expect(screen.getByRole('button', { name: 'All articles 40' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'My Active Articles 40' })).toBeInTheDocument();
@@ -147,6 +147,33 @@ describe('Editorial dashboard', () => {
     render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
     expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeInTheDocument();
     expect(fetchBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a scoped dashboard HTTP failure as a paged request', async () => {
+    fetchBatch.mockResolvedValueOnce({ ok: false, status: 503 });
+    render(<DashboardLoader actor={{ userId: 'user_psira', roles: ['division_editor'], scope: { divisions: ['Medicine'], sections: [] } }}
+      currentUser="user_psira" isAdmin={false} isEditor isAuthor={false} isReviewer={false} isStudentReviewer={false} />);
+    expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeInTheDocument();
+    expect(fetchBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a paged request if a scoped snapshot stream is interrupted', async () => {
+    fetchBatch.mockResolvedValueOnce({ ok: true, json: async () => { throw new Error('Incomplete response'); } })
+      .mockResolvedValueOnce(json({ articles: [draft], hubs: [], nextCursor: null }));
+    render(<DashboardLoader actor={{ userId: 'user_psira', roles: ['division_editor'], scope: { divisions: ['Medicine'], sections: [] } }}
+      currentUser="user_psira" isAdmin={false} isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    expect(await screen.findByRole('heading', { name: 'Glaucoma' })).toBeInTheDocument();
+    expect(fetchBatch).toHaveBeenCalledTimes(2);
+    expect(fetchBatch).toHaveBeenLastCalledWith('/api/studio/articles?paged=1', { signal: expect.any(AbortSignal) });
+  });
+
+  it('cancels an outstanding dashboard request when leaving Studio', () => {
+    fetchBatch.mockImplementationOnce(() => new Promise(() => {}));
+    const view = render(<DashboardLoader currentUser="user_psira" isAdmin={false} isEditor={false} isAuthor isReviewer={false} isStudentReviewer={false} />);
+    const { signal } = fetchBatch.mock.calls[0][1];
+    expect(signal.aborted).toBe(false);
+    view.unmount();
+    expect(signal.aborted).toBe(true);
   });
 
   it('builds folders in the browser from the authorized classification article', async () => {

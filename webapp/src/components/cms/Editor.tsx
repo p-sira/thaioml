@@ -843,7 +843,7 @@ export default function Editor({
         throw new Error('This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.');
       }
       const result = await (publishing ? moveMarkdownFile(...publishArgs) : saveMarkdownFile(...saveArgs)).catch(() => {
-        throw new Error('Studio could not confirm the save. Your edits are still open. Check your connection and verify the saved revision in another tab before retrying.');
+        throw new Error('Studio did not receive a save confirmation. The server may be temporarily overloaded, your connection may have been interrupted, or Studio may have been updated. Your edits are still open. Check the saved revision in another tab before retrying. If Studio has been updated, copy your edits or recover them from Browser drafts after reloading.');
       });
       if (!result.success) throw new Error(result.error);
       if (publishing) {
