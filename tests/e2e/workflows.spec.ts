@@ -29,7 +29,7 @@ test.describe("Key Workflows", () => {
 
     await expect(page).toHaveURL(/\/search\/?\?q=privacy[+%20]+policy$/);
     await expect(searchInput).toHaveValue("privacy policy");
-    const result = page.getByRole("heading", { level: 3, name: "Privacy Policy" }).getByRole("link");
+    const result = page.getByRole("heading", { level: 3, name: "Privacy Policy", exact: true }).getByRole("link");
     await expect(result).toHaveAttribute("href", "/privacy-policy");
     await result.click();
     await expect(page).toHaveURL(/\/privacy-policy\/?$/);
@@ -55,7 +55,7 @@ test.describe("Key Workflows", () => {
 
     await searchInput.fill("privacy policy");
     await searchInput.press("Enter");
-    await expect(page.getByRole("heading", { level: 3, name: "Privacy Policy" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3, name: "Privacy Policy", exact: true })).toBeVisible();
     await page.goBack();
     await expect(searchInput).toHaveValue("zzqjxvqwzjxzvqx");
     await expect(page.getByText(/No results found for/)).toBeVisible();
