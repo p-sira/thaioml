@@ -7,6 +7,7 @@ import { Building2, Mail, ExternalLink, Pencil } from 'lucide-react';
 import { editorialUserId, isEditorialRole } from '@/lib/editorial-access';
 import { getUserRoles } from '@/lib/auth';
 import { isPublicProfile, publishedContributionCount } from '@/lib/profile-visibility';
+import { publicContributorId } from '@/lib/public-contributor-identity';
 import { profileIdentifier, profileUsername, readProfileCredentials, readPublicProfile } from '@/lib/user-profile';
 import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { buttonStyles } from '@/components/ui/Button';
@@ -23,15 +24,16 @@ const getProfile = cache(async (identifier: string) => {
   if (!isId && !profileUsername.test(identifier)) notFound();
 
   const { users } = await clerkClient();
+  const targetId = publicContributorId(identifier);
   const user = isId
-    ? await users.getUser(identifier).catch((error: unknown) => {
+    ? await users.getUser(targetId).catch((error: unknown) => {
       if (error && typeof error === 'object' && 'status' in error && error.status === 404) notFound();
       throw error;
     })
     : (await users.getUserList({ username: [identifier], limit: 1 })).data.find(
       candidate => candidate.username?.toLowerCase() === identifier.toLowerCase(),
     );
-  if (!user || (isId && user.id !== identifier)) notFound();
+  if (!user || (isId && user.id !== targetId)) notFound();
   const isPublic = isPublicProfile(user);
   if (!isPublic && (await currentUser())?.id !== user.id) notFound();
   const canonicalIdentifier = profileIdentifier(user);

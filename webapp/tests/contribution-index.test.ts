@@ -63,6 +63,31 @@ describe('Public contribution index', () => {
     expect(fs.readdirSync(assets)).toHaveLength(0);
   });
 
+  it.each(['pk_live_example', 'pk_test_example'])('combines verified cross-instance credits without duplicating an article or role (%s)', key => {
+    const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: key });
+    try {
+      const development = 'user_3J5RKNYTZ7pSxKVuSk19c4PDnJs';
+      const production = 'user_3NMqHIbhokKmtcHBcH5W7c1jW2N';
+      article('old.md', { authors: [development] });
+      article('current.md', { authors: [production] });
+      article('both.md', { authors: [development, production], editors: [development, production] });
+      article('independent.md', { authors: [development], reviewers: [production] });
+      article('review.md', { reviewers: [development], review_history: [{ reviewer: development, kind: 'professional', reviewed_at: '2026-12-01T00:00:00Z' }] });
+      const index = buildContributionIndex(articles, new Map());
+      const localId = key.startsWith('pk_live_') ? production : development;
+      expect(index.size).toBe(1);
+      expect(index.get(localId)).toEqual([
+        { url: '/articles/review', title: 'review.md', roles: ['Reviewer'] },
+        { url: '/articles/both', title: 'both.md', roles: ['Author', 'Editor'] },
+        { url: '/articles/current', title: 'current.md', roles: ['Author'] },
+        { url: '/articles/independent', title: 'independent.md', roles: ['Author'] },
+        { url: '/articles/old', title: 'old.md', roles: ['Author'] },
+      ]);
+    } finally {
+      env.restore();
+    }
+  });
+
   it('keeps page buttons bounded for long lists', () => {
     expect(paginationPageNumbers(1, 100)).toEqual([1, 2, 'end-gap', 100]);
     expect(paginationPageNumbers(50, 100)).toEqual([1, 'start-gap', 49, 50, 51, 'end-gap', 100]);

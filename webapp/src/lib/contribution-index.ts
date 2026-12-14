@@ -5,6 +5,7 @@ import { getArticleCredits } from './article-credits';
 import { ARTICLE_PAGE_SIZE } from './article-pagination';
 import { contributionFilename, type Contribution } from './contributions';
 import { publicArticleHistory } from './article-publication-index';
+import { publicContributorId } from './public-contributor-identity';
 
 /** Latest public revision dates, collected in one build-time Git history walk. */
 export function articleRevisionDates(articleDirectory: string, history = publicArticleHistory(articleDirectory)): Map<string, number> {
@@ -47,28 +48,29 @@ export function buildContributionIndex(articleDirectory: string, dates = article
       if (!slug) continue;
       const url = `/articles/${slug.split('/').filter(Boolean).map(encodeURIComponent).join('/')}`;
       const credits = getArticleCredits(data);
-      const roles = new Map<string, string[]>();
+      const revision = dates.get(relative) ?? 0;
+      const roles = new Map<string, { roles: Set<string>; timestamp: number }>();
       for (const [role, ids] of [
         ['Author', credits.authors],
         ['Student reviewer', credits.student_reviewers],
         ['Reviewer', credits.reviewers],
         ['Editor', credits.editors],
       ] as const) {
-        for (const userId of ids) {
-          const existing = roles.get(userId) ?? [];
-          existing.push(role);
+        for (const creditedId of ids) {
+          const userId = publicContributorId(creditedId);
+          const existing = roles.get(userId) ?? { roles: new Set<string>(), timestamp: 0 };
+          if ((role === 'Student reviewer' || role === 'Reviewer') && existing.roles.has('Author')) continue;
+          existing.roles.add(role);
+          const timestamp = role === 'Student reviewer' ? reviewDate(data.review_history, creditedId, 'student') || revision
+            : role === 'Reviewer' ? reviewDate(data.review_history, creditedId, 'professional') || revision
+              : revision;
+          existing.timestamp = Math.max(existing.timestamp, timestamp);
           roles.set(userId, existing);
         }
       }
-      for (const [userId, articleRoles] of roles) {
+      for (const [userId, { roles: articleRoles, timestamp }] of roles) {
         const articles = index.get(userId) ?? [];
-        const revision = dates.get(relative) ?? 0;
-        const timestamp = Math.max(...articleRoles.map(role => {
-          if (role === 'Student reviewer') return reviewDate(data.review_history, userId, 'student') || revision;
-          if (role === 'Reviewer') return reviewDate(data.review_history, userId, 'professional') || revision;
-          return revision;
-        }));
-        articles.push({ url, title: data.title, roles: articleRoles, type: typeof data.type === 'string' ? data.type : undefined, timestamp });
+        articles.push({ url, title: data.title, roles: [...articleRoles], type: typeof data.type === 'string' ? data.type : undefined, timestamp });
         index.set(userId, articles);
       }
     }

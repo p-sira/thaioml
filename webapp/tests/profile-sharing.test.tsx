@@ -11,7 +11,7 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('@/components/profile/CredentialSettings', () => () => null);
 jest.mock('@/app/user/[userId]/ProfileContributions', () => function ProfileContributions() { return <section aria-label="Article contributions" />; });
-jest.mock('../.source/contributions.json', () => ({ user_example: 3 }));
+jest.mock('../.source/contributions.json', () => ({ user_example: 3, user_3NMqHIbhokKmtcHBcH5W7c1jW2N: 7, user_3J5RKNYTZ7pSxKVuSk19c4PDnJs: 7 }));
 
 const route = (userId: string) => ({ params: Promise.resolve({ userId }) });
 const props = route('example');
@@ -89,6 +89,25 @@ it('keeps the persistent route for accounts without an unambiguous username', as
   for (const username of [null, 'user_other']) {
     mockUser({ ...user, username });
     expect((await generateMetadata(route('user_example'))).alternates?.canonical?.toString()).toBe('https://thaioml.org/user/user_example');
+  }
+});
+
+it.each(['pk_live_example', 'pk_test_example'])('resolves cross-instance contributor links and uses the combined count (%s)', async key => {
+  const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: key });
+  try {
+    const development = 'user_3J5RKNYTZ7pSxKVuSk19c4PDnJs';
+    const production = 'user_3NMqHIbhokKmtcHBcH5W7c1jW2N';
+    const [current, other] = key.startsWith('pk_live_') ? [production, development] : [development, production];
+    mockUser({ ...user, id: current, username: 'psira' });
+    for (const id of [current, other]) {
+      await expect(UserProfilePage(route(id))).rejects.toThrow('Redirect: /user/psira');
+      expect(getUser).toHaveBeenLastCalledWith(current);
+    }
+    expect((await generateMetadata(route('psira'))).description).toContain('Contributed to 7 published articles');
+    getUser.mockRejectedValue({ status: 404 });
+    await expect(UserProfilePage(route(other))).rejects.toThrow('Not found');
+  } finally {
+    env.restore();
   }
 });
 
