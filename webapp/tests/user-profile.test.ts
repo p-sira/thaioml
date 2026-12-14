@@ -1,10 +1,12 @@
 import { auth, clerkClient, currentUser } from '@clerk/nextjs/server'
-import { savePublicProfile, saveProfileCredentials } from '@/app/actions/profile'
+import { savePublicProfile, saveProfileCredentials, setProfileVisibility } from '@/app/actions/profile'
 import { readPublicProfile, readProfileCredentials } from '@/lib/user-profile'
 
 jest.mock('@clerk/nextjs/server', () => ({ auth: jest.fn(), clerkClient: jest.fn(), currentUser: jest.fn() }))
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 jest.mock('@/lib/auth', () => ({ getUserRoles: (user: { publicMetadata: { roles: string[] } }) => user.publicMetadata.roles }))
+jest.mock('server-only', () => ({}), { virtual: true })
+jest.mock('../.source/contributions.json', () => ({ user_contributor: 1 }))
 
 const profile = { bio: 'Researcher', affiliations: ['University'], links: ['https://example.org'], contactEmails: [] }
 const credentials = { verifiedMD: true, specialties: ['Cardiology', 'Internal medicine'] }
@@ -48,6 +50,21 @@ test('medical credential assignment requires division editor or higher, a differ
   expect((await saveProfileCredentials('user_target', credentials)).error).toBeTruthy()
   jest.mocked(currentUser).mockResolvedValue(null)
   expect((await saveProfileCredentials('user_target', credentials)).error).toBeTruthy()
+  expect(updateUserMetadata).not.toHaveBeenCalled()
+})
+
+test('only the authenticated owner can change voluntary visibility with an explicit boolean', async () => {
+  expect(await setProfileVisibility(true)).toEqual({ error: null })
+  expect(updateUserMetadata).toHaveBeenLastCalledWith('user_owner', { privateMetadata: { thaiomlProfilePublic: true } })
+  expect(await setProfileVisibility(false)).toEqual({ error: null })
+  expect(updateUserMetadata).toHaveBeenLastCalledWith('user_owner', { privateMetadata: { thaiomlProfilePublic: false } })
+  updateUserMetadata.mockClear()
+  expect((await setProfileVisibility('true')).error).toBeTruthy()
+  expect((await setProfileVisibility({ userId: 'user_target', isPublic: true })).error).toBeTruthy()
+  jest.mocked(auth).mockResolvedValue({ userId: 'user_contributor' } as Awaited<ReturnType<typeof auth>>)
+  expect((await setProfileVisibility(false)).error).toBeTruthy()
+  jest.mocked(auth).mockResolvedValue({ userId: null } as Awaited<ReturnType<typeof auth>>)
+  expect((await setProfileVisibility(true)).error).toBeTruthy()
   expect(updateUserMetadata).not.toHaveBeenCalled()
 })
 

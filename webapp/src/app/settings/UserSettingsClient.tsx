@@ -43,10 +43,12 @@ function currentSection() {
 }
 
 export default function UserSettingsClient({
-  currentTheme, profile
+  currentTheme, profile, isPublicProfile, hasPublishedCredits
 }: {
   currentTheme: string
   profile: PublicProfile
+  isPublicProfile: boolean
+  hasPublishedCredits: boolean
 }) {
   const section = useSyncExternalStore(subscribeToHash, currentSection, () => 'profile')
 
@@ -84,7 +86,7 @@ export default function UserSettingsClient({
                     <UserProfileAccountPanel>
                       <UserProfileProfileSection />
                       <UserProfileUsernameSection />
-                      <PublicProfileSettings profile={profile} />
+                      <PublicProfileSettings profile={profile} isPublic={isPublicProfile} hasPublishedCredits={hasPublishedCredits} />
                     </UserProfileAccountPanel>
                   ) : (
                     <UserProfileSecurityPanel>

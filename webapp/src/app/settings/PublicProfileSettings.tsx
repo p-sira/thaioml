@@ -5,7 +5,7 @@ import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { FormField, fieldStyles } from '@/components/ui/FormField'
 import { PROFILE_AFFILIATION_MAX_LENGTH, PROFILE_LIST_LIMITS, type PublicProfile } from '@/lib/user-profile'
-import { savePublicProfile } from '../actions/profile'
+import { savePublicProfile, setProfileVisibility } from '../actions/profile'
 
 function ProfileListFields({ name, label, entryLabel, values, hint, type = 'text', maxLength, placeholder }: {
   name: keyof typeof PROFILE_LIST_LIMITS
@@ -65,9 +65,27 @@ function ProfileListFields({ name, label, entryLabel, values, hint, type = 'text
   )
 }
 
-export default function PublicProfileSettings({ profile }: { profile: PublicProfile }) {
+export default function PublicProfileSettings({ profile, isPublic, hasPublishedCredits }: { profile: PublicProfile; isPublic: boolean; hasPublishedCredits: boolean }) {
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ error: string | null } | null>(null)
+  const [publicVisibility, setPublicVisibility] = useState(isPublic)
+  const [changingVisibility, setChangingVisibility] = useState(false)
+  const [visibilityError, setVisibilityError] = useState('')
+
+  async function changeVisibility() {
+    const next = !publicVisibility
+    setChangingVisibility(true)
+    setVisibilityError('')
+    try {
+      const result = await setProfileVisibility(next)
+      if (result.error) setVisibilityError(result.error)
+      else setPublicVisibility(next)
+    } catch {
+      setVisibilityError('Could not change profile visibility. Please try again.')
+    } finally {
+      setChangingVisibility(false)
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -92,10 +110,27 @@ export default function PublicProfileSettings({ profile }: { profile: PublicProf
   return (
     <form onSubmit={submit} className="max-w-xl space-y-5 border-t border-border pt-6">
       <div>
-        <h3 className="font-semibold text-foreground">Public details</h3>
-        <p className="mt-2 text-sm text-muted-foreground">These optional details are visible to anyone visiting your profile.</p>
+        <h3 className="font-semibold text-foreground">Profile details</h3>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {hasPublishedCredits
+            ? 'Your profile is public because you have received credit on a published article.'
+            : publicVisibility
+              ? 'Your profile is public. You can make it private at any time before receiving published article credit.'
+              : 'Your profile is private. You can choose to make it public, and it will become public if you receive credit on a published article.'}
+        </p>
+        <p className="mt-2 text-sm text-foreground-muted">
+          Public profiles display your name, username, photo, editorial roles, verified credentials, and saved optional details, including public contact emails.
+        </p>
+        {!hasPublishedCredits && (
+          <div className="mt-3 space-y-2">
+            <Button variant="secondary" onClick={changeVisibility} disabled={changingVisibility || saving}>
+              {changingVisibility ? 'Updating…' : publicVisibility ? 'Make profile private' : 'Make profile public'}
+            </Button>
+            {visibilityError && <p role="alert" className="text-sm text-foreground">{visibilityError}</p>}
+          </div>
+        )}
       </div>
-      <fieldset disabled={saving} className="space-y-5">
+      <fieldset disabled={saving || changingVisibility} className="space-y-5">
         <FormField label="Bio" htmlFor="profile-bio" hint="Up to 600 characters.">
           <textarea id="profile-bio" name="bio" rows={5} maxLength={600} defaultValue={profile.bio} className={fieldStyles} />
         </FormField>
@@ -111,7 +146,7 @@ export default function PublicProfileSettings({ profile }: { profile: PublicProf
           name="contactEmails" label="Public contact emails" entryLabel="Email" values={profile.contactEmails}
           hint={`Up to ${PROFILE_LIST_LIMITS.contactEmails} email addresses you want to publish.`} type="email" maxLength={254}
         />
-        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save public details'}</Button>
+        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile details'}</Button>
       </fieldset>
       {message && <p role={message.error ? 'alert' : 'status'} className="text-sm text-foreground">{message.error || 'Profile saved.'}</p>}
     </form>

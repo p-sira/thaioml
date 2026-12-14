@@ -42,7 +42,7 @@ export default async function StudioUsersPage({ searchParams }: { searchParams: 
       <Link href="/studio" className="inline-flex items-center gap-2 text-sm text-accent"><ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Studio</Link>
       <div className="space-y-2">
         <h1 className="text-xl font-bold text-foreground-strong flex items-center gap-2"><Users className="w-5 h-5" aria-hidden="true" /> Manage Users</h1>
-        <p className="text-sm text-foreground-muted">Assign contributor roles and editorial sections, and verify medical credentials. Verify medical student status or relevant professional qualifications before assigning review roles.</p>
+        <p className="text-sm text-foreground-muted">Assign contributor roles and editorial sections, and verify medical credentials. Verify medical student status or relevant professional qualifications before assigning review roles. Inform contributors that published credits make their names and profiles public; see the <Link href="/privacy-policy" className="underline">Privacy Policy</Link>.</p>
       </div>
       <form action="/studio/users" method="get" className="flex flex-wrap items-end gap-2">
         <FormField label="Search users" htmlFor="user-search" className="flex-1 min-w-48">

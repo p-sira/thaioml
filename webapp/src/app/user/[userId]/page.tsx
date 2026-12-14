@@ -4,9 +4,9 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { Building2, Mail, ExternalLink, Pencil } from 'lucide-react';
-import { editorialUserId } from '@/lib/editorial-access';
+import { editorialUserId, isEditorialRole } from '@/lib/editorial-access';
 import { getUserRoles } from '@/lib/auth';
-import contributionCounts from '../../../../.source/contributions.json';
+import { isPublicProfile, publishedContributionCount } from '@/lib/profile-visibility';
 import { readProfileCredentials, readPublicProfile } from '@/lib/user-profile';
 import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { buttonStyles } from '@/components/ui/Button';
@@ -16,41 +16,47 @@ import ProfileContributions from './ProfileContributions';
 import ShareLink from '@/components/ShareLink';
 import { profileSocialMetadata } from '@/lib/social-metadata';
 
+export const dynamic = 'force-dynamic';
+
 const getProfile = cache(async (userId: string) => {
   if (!editorialUserId.test(userId)) notFound();
 
-  const client = await clerkClient();
-  const user = await client.users.getUser(userId).catch((error: unknown) => {
+  const total = publishedContributionCount(userId);
+  const user = await (await clerkClient()).users.getUser(userId).catch((error: unknown) => {
     if (error && typeof error === 'object' && 'status' in error && error.status === 404) notFound();
     throw error;
   });
+  if (!user || user.id !== userId) notFound();
+  const isPublic = isPublicProfile(user);
+  if (!isPublic && (await currentUser())?.id !== userId) notFound();
   const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username || 'Unknown';
   const profile = readPublicProfile(user.privateMetadata);
-  const total = (contributionCounts as Record<string, number>)[user.id] ?? 0;
-  return { user, name, profile, total };
+  return { user, name, profile, total, isPublic };
 });
 
 type ProfilePageProps = { params: Promise<{ userId: string }> };
 
 export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
   const { userId } = await params;
-  const { user, name, profile, total } = await getProfile(userId);
-  return profileSocialMetadata({ userId: user.id, name, bio: profile.bio, total, imageUrl: user.hasImage ? user.imageUrl : undefined });
+  const { user, name, profile, total, isPublic } = await getProfile(userId);
+  if (!isPublic) return { title: 'Private profile | ThaiOML', robots: { index: false, follow: false } };
+  return profileSocialMetadata({ userId: user.id, name, bio: profile.bio, total: getUserRoles(user).some(isEditorialRole) ? total : 0, imageUrl: user.hasImage ? user.imageUrl : undefined });
 }
 
 export default async function UserProfilePage({ params }: ProfilePageProps) {
   const { userId } = await params;
-  const { user, name, profile, total } = await getProfile(userId);
+  const { user, name, profile, total, isPublic } = await getProfile(userId);
   const credentials = readProfileCredentials(user.privateMetadata);
   const roles = getUserRoles(user);
-  const viewer = await currentUser();
+  const showContributions = roles.some(isEditorialRole);
+  const viewer = isPublic ? await currentUser() : user;
   const isOwner = viewer?.id === user.id;
   const canManageCredentials = viewer && !isOwner && canManageEditorialUsers(getUserRoles(viewer));
   const hasDetails = profile.bio || profile.affiliations.length > 0 || profile.links.length > 0 || profile.contactEmails.length > 0;
   
   return (
     <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] lg:gap-8">
+      <div className={showContributions ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] lg:gap-8' : 'mx-auto max-w-xl'}>
         <div className="min-w-0 space-y-4">
           <section aria-label="Profile" className="rounded-xl border border-border bg-background p-5 sm:p-6">
             <div className="flex items-center gap-4 lg:flex-col lg:items-start">
@@ -79,9 +85,9 @@ export default async function UserProfilePage({ params }: ProfilePageProps) {
                 <Pencil size={14} aria-hidden="true" /> Edit profile
               </Link>
             )}
-            <div className="mt-4 flex flex-wrap items-center gap-2">
+            {isPublic ? <div className="mt-4 flex flex-wrap items-center gap-2">
               <ShareLink title={`${name} | ThaiOML`} path={`/user/${user.id}`} mode="profile" />
-            </div>
+            </div> : <p className="mt-4 text-sm text-foreground-muted">Private profile. Only you can view this page. You can make it public in your settings. Published article credits also make your profile public.</p>}
 
             {hasDetails && (
               <div className="mt-5 pt-5 border-t border-border space-y-5 text-sm leading-relaxed">
@@ -140,7 +146,7 @@ export default async function UserProfilePage({ params }: ProfilePageProps) {
           {canManageCredentials && <CredentialSettings userId={user.id} credentials={credentials} />}
         </div>
 
-        <ProfileContributions key={user.id} userId={user.id} total={total} />
+        {showContributions && <ProfileContributions key={user.id} userId={user.id} total={total} />}
       </div>
     </div>
   );

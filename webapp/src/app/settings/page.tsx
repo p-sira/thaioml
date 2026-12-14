@@ -1,6 +1,7 @@
 import UserSettingsClient from './UserSettingsClient'
 import { requireUser } from '@/lib/auth'
 import { readPublicProfile } from '@/lib/user-profile'
+import { isPublicProfile, publishedContributionCount } from '@/lib/profile-visibility'
 
 export default async function SettingsPage() {
   const user = await requireUser('/settings')
@@ -10,7 +11,7 @@ export default async function SettingsPage() {
   return (
     <div className="px-4 py-8 sm:px-6">
       <div className="flex justify-center">
-        <UserSettingsClient currentTheme={currentTheme} profile={readPublicProfile(user.privateMetadata)} />
+        <UserSettingsClient currentTheme={currentTheme} profile={readPublicProfile(user.privateMetadata)} isPublicProfile={isPublicProfile(user)} hasPublishedCredits={publishedContributionCount(user.id) > 0} />
       </div>
     </div>
   )

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { getUserRoles } from '@/lib/auth'
 import { canManageEditorialUsers } from '@/lib/editorial-roles'
 import { credentialsSchema, publicProfileSchema } from '@/lib/user-profile'
+import { publishedContributionCount } from '@/lib/profile-visibility'
 
 function refreshProfile(user: { id: string; username: string | null }) {
   revalidatePath(`/user/${encodeURIComponent(user.id)}`)
@@ -22,6 +23,21 @@ export async function savePublicProfile(input: unknown) {
     privateMetadata: { thaiomlProfile: { ...parsed.data, contactEmail: null } },
   })
   refreshProfile(user)
+  revalidatePath('/settings')
+  return { error: null }
+}
+
+export async function setProfileVisibility(isPublic: unknown) {
+  const { userId } = await auth()
+  if (!userId) return { error: 'Sign in to edit your profile.' }
+  if (typeof isPublic !== 'boolean') return { error: 'Invalid profile visibility.' }
+  if (publishedContributionCount(userId) > 0) return { error: 'Profiles with published article credits remain public for attribution.' }
+
+  const client = await clerkClient()
+  await client.users.updateUserMetadata(userId, {
+    privateMetadata: { thaiomlProfilePublic: isPublic },
+  })
+  revalidatePath(`/user/${encodeURIComponent(userId)}`)
   revalidatePath('/settings')
   return { error: null }
 }

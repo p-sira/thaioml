@@ -1970,6 +1970,7 @@ export default function Editor({
               <section className="space-y-3 py-4 first:pt-0 last:pb-0">
                 <h3 className="text-sm font-semibold text-foreground">Article credits</h3>
                 <p className="text-xs text-foreground-muted">Saved author and editor credits are retained across revisions.</p>
+                <p className="text-xs text-foreground-muted">Published credits identify contributors by name and link to their public profiles. Inform contributors before crediting them in a published article.</p>
                 {(['authors', 'editors'] as const).map(field => (
                   <UserAutocomplete key={field} {...contributorPicker}
                     label={field === 'authors' ? 'Authors' : 'Editors'}

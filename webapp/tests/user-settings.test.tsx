@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom'
 import type { ReactNode } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { savePublicProfile } from '@/app/actions/profile'
+import { savePublicProfile, setProfileVisibility } from '@/app/actions/profile'
 import UserSettingsClient from '@/app/settings/UserSettingsClient'
 
 jest.mock('@clerk/nextjs', () => ({
@@ -37,7 +37,7 @@ jest.mock('@clerk/ui/experimental', () => {
   }
 })
 
-jest.mock('@/app/actions/profile', () => ({ savePublicProfile: jest.fn() }))
+jest.mock('@/app/actions/profile', () => ({ savePublicProfile: jest.fn(), setProfileVisibility: jest.fn() }))
 jest.mock('@/app/settings/ThemeSettings', () => function DisplaySettings() { return <h2>Display settings</h2> })
 jest.mock('@/app/settings/PrivacySettings', () => function PrivacySettings() { return <h2>Privacy settings</h2> })
 
@@ -53,12 +53,13 @@ function navigate(hash: string) {
 }
 
 it('puts Clerk identity fields beside public details and sign-in methods under Security', () => {
-  render(<UserSettingsClient currentTheme="leuko" profile={profile} />)
+  render(<UserSettingsClient currentTheme="leuko" profile={profile} isPublicProfile={false} hasPublishedCredits={false} />)
   const settingsNav = within(screen.getByRole('navigation', { name: 'Settings' }))
   expect(settingsNav.getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page')
   expect(screen.getByRole('heading', { name: 'Profile photo and name' })).toBeVisible()
   expect(screen.getByRole('heading', { name: 'Username' })).toBeVisible()
   expect(screen.getByLabelText('Bio')).toHaveValue('Medical educator')
+  expect(screen.getByText(/Your profile is private/)).toBeVisible()
   expect(screen.queryByRole('heading', { name: 'Email addresses' })).not.toBeInTheDocument()
 
   navigate('#/security')
@@ -71,7 +72,7 @@ it('puts Clerk identity fields beside public details and sign-in methods under S
 
 it('opens existing settings deep links and still accepts the previous public profile link', () => {
   window.history.replaceState(null, '', '/settings#/theme-settings')
-  render(<UserSettingsClient currentTheme="leuko" profile={profile} />)
+  render(<UserSettingsClient currentTheme="leuko" profile={profile} isPublicProfile={false} hasPublishedCredits={false} />)
   expect(screen.getByRole('heading', { name: 'Display settings' })).toBeVisible()
 
   navigate('#/privacy-settings')
@@ -83,7 +84,9 @@ it('opens existing settings deep links and still accepts the previous public pro
 
 it('adds and removes individual entries, enforces the limits, and omits empty fields on save', async () => {
   jest.mocked(savePublicProfile).mockResolvedValueOnce({ error: null })
-  render(<UserSettingsClient currentTheme="leuko" profile={profile} />)
+  render(<UserSettingsClient currentTheme="leuko" profile={profile} isPublicProfile hasPublishedCredits />)
+  expect(screen.getByText(/Your profile is public/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Make profile private' })).not.toBeInTheDocument()
 
   for (const [label, limit] of [['Affiliation', 4], ['Link', 4], ['Email', 2]] as const) {
     const add = screen.getByRole('button', { name: `Add ${label.toLowerCase()}` })
@@ -102,7 +105,7 @@ it('adds and removes individual entries, enforces the limits, and omits empty fi
   fireEvent.change(screen.getByRole('textbox', { name: 'Link 1' }), { target: { value: 'https://example.org' } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Email 1' }), { target: { value: 'first@example.org' } })
   fireEvent.change(screen.getByRole('textbox', { name: 'Email 2' }), { target: { value: 'second@example.org' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save public details' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save profile details' }))
 
   await waitFor(() => expect(savePublicProfile).toHaveBeenCalledWith({
     bio: profile.bio,
@@ -111,4 +114,15 @@ it('adds and removes individual entries, enforces the limits, and omits empty fi
     contactEmails: ['first@example.org', 'second@example.org'],
   }))
   expect(await screen.findByText('Profile saved.')).toBeVisible()
+})
+
+it('allows changing visibility independently of saving profile details', async () => {
+  jest.mocked(setProfileVisibility).mockResolvedValue({ error: null })
+  render(<UserSettingsClient currentTheme="leuko" profile={profile} isPublicProfile={false} hasPublishedCredits={false} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Make profile public' }))
+  expect(await screen.findByRole('button', { name: 'Make profile private' })).toBeVisible()
+  expect(setProfileVisibility).toHaveBeenLastCalledWith(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Make profile private' }))
+  expect(await screen.findByRole('button', { name: 'Make profile public' })).toBeVisible()
+  expect(setProfileVisibility).toHaveBeenLastCalledWith(false)
 })
