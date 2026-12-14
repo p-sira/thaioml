@@ -17,6 +17,18 @@ export function getAnalyticsConsent() {
   }
 }
 
+function redactSearchQuery(properties?: Record<string, unknown>) {
+  if (!properties) return
+  for (const [key, value] of Object.entries(properties)) {
+    if (typeof value !== 'string' || (!key.endsWith('_url') && !key.endsWith('_referrer') && key !== '$referrer')) continue
+    const url = URL.parse(value)
+    if (url?.searchParams.has('q')) {
+      url.searchParams.delete('q')
+      properties[key] = url.href
+    }
+  }
+}
+
 export function initializeAnalytics() {
   const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN || process.env.NEXT_PUBLIC_POSTHOG_KEY
   if (initialized || !projectToken || getAnalyticsConsent() !== 'granted') return
@@ -29,7 +41,18 @@ export function initializeAnalytics() {
     loaded: () => {
       if (getAnalyticsConsent() === 'granted') posthog.opt_in_capturing({ captureEventName: false })
     },
-    before_send: event => getAnalyticsConsent() === 'granted' ? event : null,
+    before_send: event => {
+      if (!event || getAnalyticsConsent() !== 'granted') return null
+      redactSearchQuery(event.properties)
+      redactSearchQuery(event.$set)
+      redactSearchQuery(event.$set_once)
+      return event
+    },
+    mask_personal_data_properties: true,
+    custom_personal_data_properties: ['q'],
+    mask_all_text: true,
+    mask_all_element_attributes: true,
+    disable_session_recording: true,
   })
   initialized = true
 }

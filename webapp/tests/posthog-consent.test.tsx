@@ -54,8 +54,21 @@ test('accepting the banner starts analytics and revoking consent stops capture',
 
   const filterEvent = config?.before_send;
   if (typeof filterEvent !== 'function') throw new Error('Missing consent check');
-  const event = { event: '$pageview', properties: {} };
+  const searchUrl = 'https://example.invalid/search/?q=sample+query';
+  const event = {
+    uuid: '00000000-0000-4000-8000-000000000000',
+    event: '$pageview',
+    properties: { $pathname: '/search/', $current_url: searchUrl, $referrer: searchUrl, $session_entry_url: searchUrl },
+    $set_once: { $initial_current_url: searchUrl },
+  };
   expect(filterEvent(event)).toBe(event);
+  expect(event.properties).toEqual({
+    $pathname: '/search/',
+    $current_url: 'https://example.invalid/search/',
+    $referrer: 'https://example.invalid/search/',
+    $session_entry_url: 'https://example.invalid/search/',
+  });
+  expect(event.$set_once.$initial_current_url).toBe('https://example.invalid/search/');
   document.cookie = 'cookie_consent=; path=/; max-age=0';
   expect(filterEvent(event)).toBeNull();
   document.cookie = 'cookie_consent=granted; path=/';
