@@ -2,7 +2,7 @@ import { source } from '@/lib/source';
 import { notFound } from 'next/navigation';
 import ArticleCredits from '@/components/ArticleCredits';
 import ShareLink from '@/components/ShareLink';
-import ArticleTools from '@/components/ArticleTools';
+import ArticleTools, { PrintArticle } from '@/components/ArticleTools';
 import ArticleContents from '@/components/ArticleContents';
 import { getArticleCredits } from '@/lib/article-credits';
 import publications from '../../../../.source/article-publications.json';
@@ -84,6 +84,7 @@ export default async function Page(props: {
           <h1>{page.data.title}</h1>
           <ArticleCredits metadata={page.data} publication={publication} compact actions={<ArticleTools title={page.data.title} path={page.url} citation={citation} version={publication?.version} />}>
             <ShareLink title={page.data.title} path={page.url} />
+            <PrintArticle />
           </ArticleCredits>
           <ArticleContents items={toc} mobile />
         </>}

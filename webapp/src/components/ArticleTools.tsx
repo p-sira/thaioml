@@ -3,6 +3,10 @@
 import { Flag, Printer } from 'lucide-react';
 import ShareLink from './ShareLink';
 
+export function PrintArticle() {
+  return <button type="button" className="article-ui not-prose inline-flex items-center gap-1 rounded cursor-pointer text-sm text-foreground-muted hover:text-accent focus-visible:outline-2 focus-visible:outline-accent" onClick={() => window.print()}><Printer size={14} aria-hidden="true" /> Print</button>;
+}
+
 export default function ArticleTools({ title, path, citation, version }: { title: string; path: string; citation: string; version?: number }) {
   const subject = `Article error: ${title}`;
   const report = (url: string) => `mailto:info@thaioml.org?${new URLSearchParams({ subject, body: `Article: ${title}\n${version ? `Version: ${version}\n` : ''}URL: ${url}\n\nPlease describe the error and, if possible, provide a supporting reference:\n` }).toString().replace(/\+/g, '%20')}`;
@@ -13,6 +17,5 @@ export default function ArticleTools({ title, path, citation, version }: { title
       event.preventDefault();
       window.location.href = report(new URL(path, window.location.origin).href);
     }}><Flag size={14} aria-hidden="true" /> Report an error</a>
-    <button type="button" className={actionClass} onClick={() => window.print()}><Printer size={14} aria-hidden="true" /> Print article</button>
   </div>;
 }
