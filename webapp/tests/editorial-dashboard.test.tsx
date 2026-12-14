@@ -16,6 +16,7 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch;
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 const json = (data: unknown) => ({ ok: true, json: async () => data });
@@ -238,6 +239,67 @@ describe('Editorial dashboard', () => {
     fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'Topic 60' } });
     expect(screen.getByText('No articles found.')).toBeInTheDocument();
   });
+
+  it('restores the selected folder, archived tab, filter, revealed cards and scroll for the same account', async () => {
+    const articles = Array.from({ length: 25 }, (_, index) => ({
+      path: `editorial/topic-${index}.md`,
+      data: { title: `Topic ${index + 1}`, review_status: 'drafting', editorial_division: 'Medicine' },
+    }));
+    fetchBatch.mockResolvedValue(json({ articles, hubs: [], nextCursor: null }));
+    const dashboard = (currentUser = 'user_psira') => render(<DashboardLoader currentUser={currentUser} isAdmin isEditor isAuthor
+      isReviewer={false} isStudentReviewer={false} />);
+    const first = dashboard();
+    fireEvent.click(await screen.findByRole('button', { name: 'Medicine 25' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archived & Others 25' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'drafting' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(screen.getAllByRole('article')).toHaveLength(20);
+    const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const originalScrollY = window.scrollY;
+    try {
+      Object.defineProperty(window, 'scrollY', { value: 650, configurable: true });
+      fireEvent.scroll(window);
+      first.unmount();
+      const second = dashboard();
+      await screen.findByRole('heading', { name: 'Topic 20' });
+      expect(screen.getByRole('button', { name: 'Medicine 25' })).toHaveAttribute('aria-current', 'true');
+      expect(screen.getByRole('combobox')).toHaveValue('drafting');
+      expect(screen.getAllByRole('article')).toHaveLength(20);
+      expect(scroll).toHaveBeenCalledWith({ top: 650, behavior: 'instant' });
+      second.unmount();
+      dashboard('user_other');
+      expect(screen.getByRole('combobox')).toHaveValue('all');
+      expect(await screen.findByRole('button', { name: 'All articles 25' })).toHaveAttribute('aria-current', 'true');
+      expect(screen.queryByRole('article')).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'scrollY', { value: originalScrollY, configurable: true });
+      scroll.mockRestore();
+    }
+  });
+
+  it('refills the revealed card count when returning without a reusable article cache', async () => {
+    const articles = Array.from({ length: 30 }, (_, index) => ({
+      path: `editorial/topic-${index}.md`,
+      data: { title: `Topic ${index + 1}`, review_status: 'drafting', active_author: 'user_psira' },
+    }));
+    const dashboard = () => render(<DashboardLoader currentUser="user_psira" isAdmin={false} isEditor={false}
+      isAuthor isReviewer={false} isStudentReviewer={false} />);
+    fetchBatch.mockResolvedValueOnce(json({ articles, hubs: [], nextCursor: null }));
+    const first = dashboard();
+    await screen.findByRole('heading', { name: 'Topic 10' });
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(screen.getAllByRole('article')).toHaveLength(30);
+    first.unmount();
+
+    const cursor = { tree: 'a'.repeat(40), offset: 20 };
+    fetchBatch.mockResolvedValueOnce(json({ articles: articles.slice(0, 20), hubs: [], nextCursor: cursor }))
+      .mockResolvedValueOnce(json({ articles: articles.slice(20), hubs: [], nextCursor: null }));
+    dashboard();
+    await screen.findByRole('heading', { name: 'Topic 30' });
+    expect(screen.getAllByRole('article')).toHaveLength(30);
+    expect(fetchBatch.mock.lastCall[0]).toBe(`/api/studio/articles?tree=${cursor.tree}&offset=20`);
+  });
 });
 
 describe('Studio dashboard session cache', () => {
@@ -261,8 +323,6 @@ describe('Studio dashboard session cache', () => {
     })[name as 'X-Studio-Revision'] ?? null },
   });
   const unchanged = { ...batch(null), status: 204 };
-
-  afterEach(() => window.sessionStorage.clear());
 
   it('validates a partial cache before displaying it and resumes from the saved cursor', async () => {
     fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard));
@@ -325,8 +385,9 @@ describe('Studio dashboard session cache', () => {
     fetchBatch.mockResolvedValueOnce(unchanged)
       .mockResolvedValueOnce(batch({ articles: [], hubs: [], nextCursor: null }));
     dashboard();
-    await screen.findByRole('heading', { name: 'First topic' });
-    expect(screen.queryByRole('heading', { name: 'Second topic' })).toBeNull();
+    expect(screen.getByPlaceholderText('Search articles...')).toHaveValue('SECOND-topic');
+    await screen.findByRole('heading', { name: 'Second topic' });
+    expect(screen.queryByRole('heading', { name: 'First topic' })).toBeNull();
     fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'second topic' } });
     expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
     expect(screen.getByText('Showing 1 of 1 articles')).toBeVisible();

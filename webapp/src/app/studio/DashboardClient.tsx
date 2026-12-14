@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen, Users } from 'lucide-react';
 import { MAX_EDITORIAL_QUERY_LENGTH, normalizeEditorialSearch } from '@/lib/editorial-search';
@@ -13,6 +13,7 @@ import { ALL_ARTICLES, buildEditorialFolders, editorialFolderValues, findEditori
 import { canEditEditorialMetadata, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from '@/lib/editorial-access';
 import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { useRecentArticlePaths } from './studio-history';
+import { useDashboardView, useDashboardScroll } from './dashboard-view';
 import { studioArticleHref } from '@/lib/studio-article-route';
 
 export interface DashboardClientProps {
@@ -134,11 +135,8 @@ function FolderNavigation({ folder, selected, onSelect, showCounts, depth = 0 }:
 }
 
 export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination, onSearch, foldersComplete }: DashboardClientProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
-  const [visibleCount, setVisibleCount] = useState(EDITORIAL_DISPLAY_SIZE);
-  const [folderId, setFolderId] = useState(ALL_ARTICLES);
+  const [{ searchQuery, statusFilter, activeTab, visibleCount, folderId }, updateView] = useDashboardView(currentUser);
+  useEffect(() => { onSearch?.(searchQuery); }, [onSearch, searchQuery]);
   const scopedEditor = Boolean(actor && isScopedEditor(actor.roles) && !isUnrestrictedEditor(actor.roles));
   const chief = actor?.roles.includes('editor_in_chief') ?? false;
   const canManageUsers = actor ? canManageEditorialUsers(actor.roles) : isEditor;
@@ -156,7 +154,8 @@ export default function DashboardClient({ articles, publishedArticles, published
     return article ? [article] : [];
   });
   const folders = useMemo(() => buildEditorialFolders(visibleArticles), [visibleArticles]);
-  const selectedFolder = useMemo(() => findEditorialFolder(folders, folderId) || folders, [folders, folderId]);
+  const selectedFolder = useMemo(() => findEditorialFolder(folders, folderId) ||
+    (foldersComplete !== false && !publishedLoading ? folders : undefined), [folders, folderId, foldersComplete, publishedLoading]);
   const searchableArticles = useMemo(() => visibleArticles.map(article => ({
     article,
     title: normalizeEditorialSearch(article.data.title || ''),
@@ -169,7 +168,7 @@ export default function DashboardClient({ articles, publishedArticles, published
   const filteredArticles = useMemo(() => {
     const matches: EditorialArticle[] = [];
     for (const { article, title, filename, concept, synonyms } of searchableArticles) {
-      if (!selectedFolder.articles.has(article.path)) continue;
+      if (!selectedFolder?.articles.has(article.path)) continue;
       if (statusFilter !== 'all' && article.data.review_status !== statusFilter) continue;
       if (query && !title.includes(query) && !filename.includes(query) && !concept.includes(query) && !synonyms.some(synonym => synonym.includes(query))) continue;
       matches.push(article);
@@ -203,12 +202,14 @@ export default function DashboardClient({ articles, publishedArticles, published
   const { hasMore = false, loading = false, error = false, loadMore } = pagination ?? {};
   const draftsComplete = !hasMore && !loading && !error;
   const catalogComplete = draftsComplete && !publishedLoading && !publishedError;
+  useDashboardScroll(currentUser, !loading && !publishedLoading,
+    hasMore && !error && displayedArticles.length < visibleCount, visibleCount > EDITORIAL_DISPLAY_SIZE, loadMore);
   const sentinel = useRef<HTMLDivElement>(null);
   const revealMore = useCallback(() => {
-    if (canReveal) setVisibleCount(count => count + EDITORIAL_DISPLAY_SIZE);
+    if (canReveal) updateView({ visibleCount: visibleCount + EDITORIAL_DISPLAY_SIZE });
     // Refill the buffer as the last loaded cards are revealed.
     if (hasMore && !loading && !error && shouldRefill) loadMore?.();
-  }, [canReveal, hasMore, loading, error, loadMore, shouldRefill]);
+  }, [canReveal, hasMore, loading, error, loadMore, shouldRefill, updateView, visibleCount]);
 
   useEffect(() => {
     if (!sentinel.current || typeof IntersectionObserver === 'undefined' || (!canReveal && (!hasMore || loading || error))) return;
@@ -243,7 +244,7 @@ export default function DashboardClient({ articles, publishedArticles, published
               placeholder="Search articles..." 
               value={searchQuery}
               maxLength={MAX_EDITORIAL_QUERY_LENGTH}
-              onChange={(e) => { setSearchQuery(e.target.value); onSearch?.(e.target.value); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
+              onChange={(e) => updateView({ searchQuery: e.target.value, visibleCount: EDITORIAL_DISPLAY_SIZE })}
               className={`${fieldStyles} pl-9`}
             />
           </div>
@@ -251,7 +252,7 @@ export default function DashboardClient({ articles, publishedArticles, published
             <Filter className="w-4 h-4 shrink-0 text-foreground-muted" />
             <select 
               value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
+              onChange={(e) => updateView({ statusFilter: e.target.value, visibleCount: EDITORIAL_DISPLAY_SIZE })}
               className={fieldStyles}
             >
               <option value="all">All Statuses</option>
@@ -275,8 +276,8 @@ export default function DashboardClient({ articles, publishedArticles, published
       <nav aria-label="Article folders" className="rounded-lg border border-border p-2 max-h-[40vh] md:max-h-[75vh] overflow-y-auto">
         <h2 className="px-2 py-1 font-semibold text-sm">Folders</h2>
         <ul>
-        <FolderNavigation folder={folders} selected={selectedFolder.id} showCounts={catalogComplete && foldersComplete !== false}
-          onSelect={id => { setFolderId(id); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }} />
+        <FolderNavigation folder={folders} selected={selectedFolder?.id ?? folderId} showCounts={catalogComplete && foldersComplete !== false}
+          onSelect={id => updateView({ folderId: id, visibleCount: EDITORIAL_DISPLAY_SIZE })} />
         </ul>
       </nav>
       <nav aria-label="Editorial guidelines" className="rounded-lg border border-border p-2">
@@ -302,7 +303,7 @@ export default function DashboardClient({ articles, publishedArticles, published
       {searching ? <h2 className="font-semibold text-foreground-strong">{query ? 'Search results' : 'Published articles'}</h2> : <div className="border-b border-border">
         <nav className="-mb-px flex flex-wrap gap-x-4 sm:gap-x-8">
           <button
-            onClick={() => { setActiveTab('active'); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
+            onClick={() => updateView({ activeTab: 'active', visibleCount: EDITORIAL_DISPLAY_SIZE })}
             className={`
               min-w-0 py-3 px-1 border-b-2 font-medium text-sm
               ${activeTab === 'active' 
@@ -316,7 +317,7 @@ export default function DashboardClient({ articles, publishedArticles, published
             </span>}
           </button>
           <button
-            onClick={() => { setActiveTab('archived'); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
+            onClick={() => updateView({ activeTab: 'archived', visibleCount: EDITORIAL_DISPLAY_SIZE })}
             className={`
               min-w-0 py-3 px-1 border-b-2 font-medium text-sm
               ${activeTab === 'archived' 
