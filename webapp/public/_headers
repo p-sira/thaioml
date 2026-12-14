@@ -1,2 +1,8 @@
 /speculation-rules.json
   Content-Type: application/speculationrules+json
+
+/_next/static/chunks/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/_next/static/media/*
+  Cache-Control: public, max-age=31536000, immutable

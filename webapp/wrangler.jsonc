@@ -9,12 +9,15 @@
   ],
   "compatibility_date": "2026-09-14",
   "compatibility_flags": [
-    "nodejs_compat"
+    "nodejs_compat",
+    "global_fetch_strictly_public"
   ],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS",
-    "run_worker_first": ["/_next/static/*"],
+    // Next.js reuses this build directory for manifests. Other paths use
+    // default asset-first routing so a miss can still reach OpenNext.
+    "run_worker_first": ["/_next/static/build-*"],
     "html_handling": "none",
     "not_found_handling": "none"
   },
