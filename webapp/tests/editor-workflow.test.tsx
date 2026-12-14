@@ -1,0 +1,253 @@
+import { sampleMarkdown, mockCurrentUser } from './editor-fixtures';
+import '@testing-library/jest-dom';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import Editor from '@/components/cms/Editor';
+import * as githubActions from '@/app/actions/github';
+import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
+
+describe('Editor editorial workflow', () => {
+  it('warns when another active author has permission to edit', () => {
+    render(
+      <Editor
+        initialContent={sampleMarkdown}
+        filePath="guidelines/hypertension.md"
+        isEditor={true}
+        currentUser={mockCurrentUser}
+        showActiveAuthorWarning={true}
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Dr Somchai is currently the active author',
+    );
+  });
+
+  it('does not warn when the active author lacks permission to edit', () => {
+    render(
+      <Editor
+        initialContent={sampleMarkdown}
+        filePath="guidelines/hypertension.md"
+        isEditor={true}
+        currentUser={mockCurrentUser}
+        showActiveAuthorWarning={false}
+      />
+    );
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('opens sections beside the divisions and saves each selected path as one badge', async () => {
+    const existing = sampleMarkdown.replace('review_status: drafting', 'review_status: drafting\neditorial_section: Bacteria');
+    render(<Editor initialContent={existing} filePath="editorial/hypertension.md"
+      isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
+    const trigger = screen.getByRole('combobox', { name: 'Specialties' });
+    fireEvent.click(trigger);
+    const divisions = screen.getByRole('group', { name: 'Editorial divisions' });
+    const science = within(divisions).getByRole('button', { name: 'Medical Science' });
+    fireEvent.keyDown(science, { key: 'ArrowRight' });
+    const sections = screen.getByRole('group', { name: 'Medical Science sections' });
+    const divisionOnly = within(sections).getByRole('button', { name: 'Medical Science' });
+    const separator = within(sections).getByRole('separator');
+    expect(divisionOnly).toHaveFocus();
+    expect(sections.firstElementChild).toBe(divisionOnly);
+    expect(divisionOnly.nextElementSibling).toBe(separator);
+    expect(separator.nextElementSibling).toBe(within(sections).getByRole('button', { name: 'Anatomy' }));
+    fireEvent.keyDown(divisionOnly, { key: 'ArrowLeft' });
+    expect(science).toHaveFocus();
+    const microbiology = within(sections).getByRole('button', { name: 'Microbiology' });
+    fireEvent.click(microbiology);
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole('dialog', { name: 'Choose a specialty' })).not.toBeInTheDocument();
+    expect(screen.getByText('Medical Science / Microbiology')).toBeInTheDocument();
+    expect(screen.queryByText('Medical Science', { exact: true })).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Medical Science' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Anatomy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Medical Science / Anatomy' }));
+    expect(screen.getByText('Medical Science / Microbiology')).toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Orthopedics' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Spine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Orthopedics / Spine' }));
+    expect(screen.queryByText('Orthopedics / Spine')).not.toBeInTheDocument();
+    expect(screen.queryByText('Orthopedics', { exact: true })).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Surgery sections' })).getByRole('button', { name: 'Surgery' }));
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Medicine' }), { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(screen.getByPlaceholderText('Article title'));
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalled());
+    const saved = jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1];
+    expect(saved).toContain('editorial_division:\n  - Medical Science\n  - Surgery');
+    expect(saved).toContain('editorial_section:\n  - Bacteria\n  - Medical Science / Microbiology');
+  });
+
+  it('filters folders as the user types division names, section names, or a full path', async () => {
+    render(<Editor initialContent={sampleMarkdown} filePath="editorial/hypertension.md"
+      isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
+    const search = screen.getByRole('combobox', { name: 'Specialties' });
+    expect(screen.getAllByLabelText('Specialties')).toEqual([search]);
+    act(() => search.focus());
+
+    fireEvent.change(search, { target: { value: 'cardioLOGY' } });
+    const divisions = () => within(screen.getByRole('group', { name: 'Editorial divisions' }));
+    expect(divisions().getAllByRole('button').map(button => button.textContent)).toEqual(['Medicine', 'Pediatrics']);
+    expect(screen.queryByRole('group', { name: 'Medicine sections' })).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'pediatrics / cardio' } });
+    const sections = within(screen.getByRole('group', { name: 'Pediatrics sections' }));
+    expect(sections.getAllByRole('button').map(button => button.textContent)).toEqual(['Cardiology']);
+    expect(search).toHaveFocus();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    const cardiology = sections.getByRole('button', { name: 'Cardiology' });
+    expect(cardiology).toHaveFocus();
+    fireEvent.click(cardiology);
+    expect(screen.getByText('Pediatrics / Cardiology')).toBeInTheDocument();
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+
+    fireEvent.change(search, { target: { value: 'unknown folder' } });
+    expect(within(screen.getByRole('dialog', { name: 'Choose a specialty' })).getByRole('status')).toHaveTextContent('No matching specialties');
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search).toHaveValue('');
+    expect(search).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('resolves a comment and updates frontmatter when saved to GitHub', async () => {
+    render(
+      <Editor
+        initialContent={sampleMarkdown}
+        filePath="guidelines/hypertension.md"
+        isEditor={true}
+        currentUser={mockCurrentUser}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Comments/ }));
+
+    // Click resolve on the existing comment
+    const resolveBtn = screen.getByTitle('Mark as resolved');
+    fireEvent.click(resolveBtn);
+
+    // Click Save to GitHub
+    const saveBtn = screen.getByRole('button', { name: /save to github/i });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1);
+    });
+
+    const [savedPath, savedContent] = (githubActions.saveMarkdownFile as jest.Mock).mock.calls[0];
+    expect(savedPath).toBe('guidelines/hypertension.md');
+    // Verify comment status is marked as resolved in saved markdown frontmatter
+    expect(savedContent).toContain('status: resolved');
+    expect(savedContent).toContain('Sira Editor');
+  });
+
+  it('shows cumulative credits in contributor fields and lets editors undo new selections', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [{ id: 'user_new', name: 'New Author', username: 'new' }],
+    });
+    try {
+      const source = '---\ntitle: Draft\nreview_status: drafting\nauthors: [user_author]\neditors: [user_editor]\nreviewers: [user_reviewer]\ncontributor_names: {user_author: Saved Author, user_editor: Saved Editor, user_reviewer: Saved Reviewer}\n---\n\nClinical content.\n';
+      render(<Editor initialContent={source} filePath="test.md" isEditor currentUser={mockCurrentUser} />);
+      const authors = within(screen.getByRole('group', { name: 'Authors' }));
+      expect(authors.getByText('Saved Author')).toBeInTheDocument();
+      expect(authors.queryByRole('button', { name: 'Remove Saved Author' })).not.toBeInTheDocument();
+      const editors = within(screen.getByRole('group', { name: 'Editors' }));
+      expect(editors.getByText('Saved Editor')).toBeInTheDocument();
+      const reviewers = within(screen.getByRole('group', { name: 'Reviewers (current saved revision)' }));
+      expect(reviewers.getByText('Saved Reviewer')).toBeInTheDocument();
+      expect(reviewers.queryByRole('textbox')).not.toBeInTheDocument();
+      fireEvent.change(authors.getByRole('textbox'), { target: { value: 'New Author' } });
+      fireEvent.click(await authors.findByText('New Author'));
+      fireEvent.click(authors.getByRole('button', { name: 'Remove New Author' }));
+      expect(authors.queryByText('New Author')).not.toBeInTheDocument();
+      expect(authors.getByText('Saved Author')).toBeInTheDocument();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('records a confirmed proxy review against the exact saved revision and displays server credits', async () => {
+    const source = '---\ntitle: Review draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
+    const canonical = source.replace('in_review', 'approved').replace('---\n\nClinical', 'reviewers: [user_professor]\nlast_medical_review: "2026-12-12"\nreview_history:\n  - reviewer: user_professor\n    kind: professional\n    revision: abc\n    reviewed_at: "2026-12-12T00:00:00Z"\n    recorded_by: user_sira\n---\n\nClinical');
+    jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({ success: true, content: canonical, sha: 'approved-sha' });
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    const record = screen.getByRole('button', { name: 'Record review' });
+    expect(record).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /received verbal or written confirmation from Professor/i }));
+    expect(record).toBeEnabled();
+    fireEvent.click(record);
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
+      'editorial/test.md', source, expect.any(String), 'draft-sha',
+      { kind: 'professional', reviewer: 'user_professor', confirmed: true },
+    ));
+    await waitFor(() => expect(screen.getByText('Review history (1)')).toBeInTheDocument());
+    expect(screen.getByDisplayValue('Approved')).toBeInTheDocument();
+    expect(screen.getByText('2026-12-12')).toBeInTheDocument();
+    expect(record).toBeDisabled();
+  });
+
+  it('lets an assigned student reviewer confirm their own review without enabling article editing', async () => {
+    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isStudentReviewer currentUser="user_student" />);
+    expect(screen.getByTitle('Bold (Ctrl+B)')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    expect(screen.getByLabelText('Title')).toBeDisabled();
+    expect(screen.getByLabelText('Review type')).toHaveValue('student');
+    expect(screen.getByRole('option', { name: 'Approved' })).toBeDisabled();
+    expect(screen.queryByRole('option', { name: 'Professor' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I confirm that I have reviewed/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Record review' }));
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
+      'editorial/test.md', source, expect.any(String), 'draft-sha',
+      { kind: 'student', reviewer: 'user_student', confirmed: true },
+    ));
+  });
+
+  it('lets an editor approve a saved article and then select Published without a reviewer', async () => {
+    const source = '---\ntitle: Draft\nreview_status: in_review\nai_assistance: none\nactive_author: user_sira\nauthors: [user_sira]\n---\n\nClinical content.\n';
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    expect(screen.getByRole('option', { name: 'Approved' })).toBeEnabled();
+    expect(screen.getByRole('option', { name: 'Published' })).toBeDisabled();
+    fireEvent.change(screen.getByDisplayValue('In Review'), { target: { value: 'approved' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Published' })).toBeEnabled());
+  });
+
+  it('enables all stages for a senior editor with an assigned author', () => {
+    const source = stringifyArticleDocument('Clinical content.\n', { title: 'Draft', review_status: 'pitch', active_author: 'user_sira', ai_assistance: 'none' });
+    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor canOverrideStage currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    for (const name of ['Pitch', 'Accepted', 'Drafting', 'In Review', 'Approved', 'Published']) {
+      expect(screen.getByRole('option', { name })).toBeEnabled();
+    }
+  });
+
+  it('requires a saved revision before recording reviews', () => {
+    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\n---\n\nClinical content.\n';
+    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed title' } });
+    expect(screen.getByRole('button', { name: 'Record review' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /received verbal or written confirmation/i })).toBeDisabled();
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+  });
+});

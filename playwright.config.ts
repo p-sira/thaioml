@@ -29,7 +29,8 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: 'npm run dev -- --hostname 127.0.0.1 --port 3000',
+      // Browser workflows do not use generated social preview images.
+      command: 'npm run dev --ignore-scripts -- --hostname 127.0.0.1 --port 3000',
       cwd: 'webapp',
       url: 'http://127.0.0.1:3000',
       env: {

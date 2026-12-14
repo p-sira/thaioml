@@ -30,11 +30,33 @@ run_backend() (
 
 # With no arguments, run the complete local CI suite.
 [ "$#" -gt 0 ] || set -- backend webapp e2e
+backend=false webapp=false e2e=false
 for suite do
   case "$suite" in
-    backend) run_backend ;;
-    webapp) (cd webapp && npm run test -- --maxWorkers=4) ;;
-    e2e) npm run test:e2e -- --project=chromium --reporter=line --retries=0 ;;
+    backend) backend=true ;;
+    webapp) webapp=true ;;
+    e2e) e2e=true ;;
     *) echo "Unknown test suite: $suite" >&2; exit 2 ;;
   esac
 done
+
+# Backend tests use their own database and can overlap the frontend tests.
+# Keep Jest and Playwright sequential because both initialize generated MDX files.
+if "$backend"; then
+  run_backend &
+  backend_pid=$!
+  trap 'wait "$backend_pid" || :; exit 130' INT
+  trap 'wait "$backend_pid" || :; exit 143' TERM
+fi
+
+status=0
+if "$webapp"; then
+  (cd webapp && npm run test -- --maxWorkers=6) || status=$?
+fi
+if "$e2e" && [ "$status" -eq 0 ]; then
+  npm run test:e2e -- --project=chromium --reporter=line --retries=0 || status=$?
+fi
+if "$backend"; then
+  wait "$backend_pid" || status=$?
+fi
+exit "$status"
