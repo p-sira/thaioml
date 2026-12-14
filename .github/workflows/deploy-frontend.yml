@@ -124,7 +124,8 @@ jobs:
           : "${CF_PREVIEW_DOMAIN:?Set the CF_PREVIEW_DOMAIN repository variable}"
           secrets_file=$(mktemp)
           upload_output=$(mktemp)
-          trap 'rm -f "$secrets_file" "$upload_output"' EXIT
+          promotion_log=$(mktemp)
+          trap 'rm -f "$secrets_file" "$upload_output" "$promotion_log"' EXIT
           node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY}))' "$secrets_file"
           args=(
             -c wrangler.jsonc
@@ -143,7 +144,18 @@ jobs:
             candidate=$(jq -ser 'map(select(.type == "version-upload")) | last | .version_id' "$upload_output")
             npx wrangler versions view "$candidate" --json | jq -e --argjson expected "$mapping" \
               'any(.resources.bindings[]; .name == "CF_DEPLOYMENT_MAPPING" and (.text | fromjson) == $expected)' > /dev/null
-            npx wrangler versions deploy -c wrangler.jsonc "$candidate@100%" --yes
+            # The deployment API can briefly lag behind a successful version upload.
+            for delay in 2 4 8 16 0; do
+              if npx wrangler versions deploy -c wrangler.jsonc "$candidate@100%" --yes > "$promotion_log" 2>&1; then
+                cat "$promotion_log"
+                break
+              fi
+              cat "$promotion_log"
+              if [[ "$delay" == 0 ]] || ! grep -q 'code: 100146' "$promotion_log"; then
+                exit 1
+              fi
+              sleep "$delay"
+            done
           fi
 
       - name: Save Next.js asset history
