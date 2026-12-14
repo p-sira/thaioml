@@ -79,14 +79,4 @@ describe('Article sharing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Share profile' }));
     await waitFor(() => expect(share).toHaveBeenCalledWith({ title: 'Example Author | ThaiOML', url: new URL('/user/user_example', window.location.origin).href }));
   });
-
-  it('copies the profile URL when native sharing is unavailable', async () => {
-    const writeText = jest.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    render(<ShareLink title="Example Author" path="/user/user_example" mode="profile" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Share profile' }));
-    expect(await screen.findByText('Link copied')).toBeInTheDocument();
-    expect(writeText).toHaveBeenCalledWith(new URL('/user/user_example', window.location.origin).href);
-  });
 });

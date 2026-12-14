@@ -40,16 +40,21 @@ it('reveals nested sections from a contents link and restores collapsed sections
       <section className="article-section article-disclosure"><h2>Outer</h2><details><summary>Toggle outer</summary>
         <section className="article-section article-disclosure"><h3 id="nested">Nested</h3><details><summary>Toggle nested</summary>Content</details></section>
       </details></section>
+      <ul><li className="article-disclosure"><details><summary>Closed list</summary>Teaching content</details></li></ul>
+      <details><summary>Contents</summary>Navigation</details>
     </ArticleAbstractPreviews>
   </>);
-  const [outer, inner] = container.querySelectorAll('details');
+  const [outer, inner, list, navigation] = container.querySelectorAll('details');
   fireEvent.click(screen.getByRole('link', { name: 'Go to nested' }));
   expect(outer.open).toBe(true);
   expect(inner.open).toBe(true);
   inner.open = false;
   fireEvent(window, new Event('beforeprint'));
   expect(inner.open).toBe(true);
+  expect(list.open).toBe(true);
+  expect(navigation.open).toBe(false);
   fireEvent(window, new Event('afterprint'));
   expect(outer.open).toBe(true);
   expect(inner.open).toBe(false);
+  expect(list.open).toBe(false);
 });

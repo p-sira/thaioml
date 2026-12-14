@@ -39,7 +39,6 @@ test('uses main merge dates and counts only substantive published revisions', ()
     git(['add', 'articles/topic.md']);
     git(['commit', '-m', 'Migrate evidence and update editor credit'], '2026-01-04T12:00:00Z');
     expect(buildArticlePublicationIndex(directory)['topic.md']).toEqual({ version: 1, first_published: '2026-01-03', last_modified: '2026-01-03' });
-    expect(buildArticlePublicationIndex(directory)['topic.md']?.version).toBe(1);
     git(['checkout', '-b', 'publish/revision']);
     fs.writeFileSync(article, stringifyArticleDocument('Updated clinical content', { ...old.data, editors: ['user_editor'] }));
     git(['add', 'articles/topic.md']);

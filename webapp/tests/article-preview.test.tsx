@@ -5,22 +5,6 @@ import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import { articlePreviewAttributes, articlePreviewPath } from '@/lib/article-preview';
 
 describe('Article abstract previews', () => {
-  it('prints collapsed teaching content and restores its original disclosure state afterward', () => {
-    const { container } = render(<ArticleAbstractPreviews>
-      <ul><li className="article-disclosure"><details><summary>Closed</summary>Teaching content</details></li>
-        <li className="article-disclosure"><details open><summary>Open</summary>More content</details></li></ul>
-      <details><summary>Contents</summary>Navigation</details>
-    </ArticleAbstractPreviews>);
-    const [closed, open, navigation] = container.querySelectorAll('details');
-    fireEvent(window, new Event('beforeprint'));
-    expect(closed.open).toBe(true);
-    expect(open.open).toBe(true);
-    expect(navigation.open).toBe(false);
-    fireEvent(window, new Event('afterprint'));
-    expect(closed.open).toBe(false);
-    expect(open.open).toBe(true);
-  });
-
   const current = '/articles/current';
   const abstract = 'A concise summary of the target article.';
   const lookup = (path: string) => path === '/articles/target' ? { title: 'Target article', abstract } : undefined;

@@ -577,7 +577,6 @@ describe('Editorial server actions', () => {
     await expect(moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha')).rejects.toThrow('approved revision');
     expect(createRef).not.toHaveBeenCalled();
     expect(updateRef).not.toHaveBeenCalled();
-    expect(updateRef.mock.calls.some(([params]) => params.repo === 'private-drafts')).toBe(false);
   });
 
   it('returns actionable validation and upstream failures through the publication action', async () => {

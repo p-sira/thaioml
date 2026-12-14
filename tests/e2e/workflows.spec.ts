@@ -17,7 +17,6 @@ test.describe("Key Workflows", () => {
     await page.waitForURL((url) => url.pathname.includes("/sign-in"), {
       timeout: 10000,
     });
-    expect(page.url()).toContain("/sign-in");
   });
 
   test("Homepage search displays matching library pages", async ({ page }) => {
