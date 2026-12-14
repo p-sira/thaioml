@@ -30,8 +30,6 @@ Reuse an existing event when it represents the same user action. Current cross-s
 
 | Event | Producer |
 | --- | --- |
-| `ask_library_query_submitted` | Webapp and FastAPI query flow |
-| `ask_library_chat_submitted` | FastAPI chat flow |
 | `title_check_performed` | SNOMED suggestion endpoint |
 | `auto_link_used` | Automatic terminology linker |
 

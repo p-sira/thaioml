@@ -1,3 +1,11 @@
+# Ask the Library is paused. Before restoring the HTTP endpoints and UI:
+# - Reconcile the vector index against the complete, verified publication snapshot
+#   so withdrawn or deleted articles stop appearing in retrieval.
+# - Give RAG bounded startup recovery and report readiness separately from API health.
+# - Enforce request size, message count, and content limits in both HTTP layers,
+#   bound conversation history, and set upstream deadlines.
+# - Keep raw prompts and history out of telemetry and errors, and require analytics consent.
+
 from backend.core.config import settings
 from langchain_classic.chains import (
     create_history_aware_retriever,

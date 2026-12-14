@@ -30,15 +30,9 @@ def client():
     return TestClient(app)
 
 
-@patch("backend.api.routes.rag_service")
-def test_query_endpoint(mock_rag_service, client):
-    mock_rag_service.query.return_value = "Mocked RAG response"
-
-    response = client.post("/query", json={"query": "What is hypertension?"})
-
-    assert response.status_code == 200
-    assert response.json() == {"answer": "Mocked RAG response"}
-    mock_rag_service.query.assert_called_once_with("What is hypertension?")
+@pytest.mark.parametrize("path", ["/query", "/chat"])
+def test_ask_the_library_endpoints_are_disabled(client, path):
+    assert client.post(path, json={}).status_code == 404
 
 
 @patch("backend.api.routes.suggest_snomed_term")

@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from backend.core.auth import require_role
 from backend.core.db import get_db
-from backend.services.rag import rag_service
 from backend.services.snomed import (
     SnomedCandidate,
     auto_link_terms,
@@ -23,101 +22,14 @@ posthog = Posthog(
 )
 
 
-class QueryRequest(BaseModel):
-    query: str
-
-
-class QueryResponse(BaseModel):
-    answer: str
-
-
-class ChatMessage(BaseModel):
-    role: str
-    content: str
-
-
-class ChatRequest(BaseModel):
-    messages: list[ChatMessage]
-    session_id: str | None = None
-
-
 @router.get("/")
 def read_root():
-    return {"message": "Welcome to ThaiOML RAG API"}
+    return {"message": "Welcome to ThaiOML API"}
 
 
 @router.get("/health")
 def health_check():
     return {"status": "ok"}
-
-
-@router.post("/query", response_model=QueryResponse)
-def query_system(
-    request: QueryRequest,
-    user_data: Annotated[
-        dict,
-        Depends(
-            require_role(
-                [
-                    "org:researcher",
-                    "org:author",
-                    "org:admin",
-                    "researcher",
-                    "author",
-                    "admin",
-                ]
-            )
-        ),
-    ],
-):
-    try:
-        answer = rag_service.query(request.query)
-        posthog.capture(
-            distinct_id=user_data.get("sub", "anonymous"),
-            event="ask_library_query_submitted",
-            properties={"query": request.query},
-        )
-        return QueryResponse(answer=answer)
-    except RuntimeError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.post("/chat", response_model=QueryResponse)
-def chat_system(
-    request: ChatRequest,
-    user_data: Annotated[
-        dict,
-        Depends(
-            require_role(
-                [
-                    "org:researcher",
-                    "org:author",
-                    "org:admin",
-                    "researcher",
-                    "author",
-                    "admin",
-                ]
-            )
-        ),
-    ],
-):
-    try:
-        messages_dict = [
-            {"role": msg.role, "content": msg.content} for msg in request.messages
-        ]
-        answer = rag_service.chat(messages_dict)
-        posthog.capture(
-            distinct_id=user_data.get("sub", "anonymous"),
-            event="ask_library_chat_submitted",
-            properties={"num_messages": len(messages_dict)},
-        )
-        return QueryResponse(answer=answer)
-    except RuntimeError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 class SnomedSuggestRequest(BaseModel):

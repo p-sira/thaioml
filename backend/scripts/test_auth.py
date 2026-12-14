@@ -11,8 +11,8 @@ client = TestClient(app)
 
 
 def test_unauthorized_access():
-    print("Testing unauthorized access to /query...")
-    response = client.post("/query", json={"query": "test"})
+    print("Testing unauthorized access to /snomed-suggest...")
+    response = client.post("/snomed-suggest", json={"query": "test"})
     assert response.status_code in [401, 403], (
         f"Expected 401 or 403, got {response.status_code}"
     )

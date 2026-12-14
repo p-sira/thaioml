@@ -2,9 +2,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.routes import router
-from backend.services.rag import rag_service
 
-app = FastAPI(title="ThaiOML RAG API")
+app = FastAPI(title="ThaiOML API")
 
 app.add_middleware(
     CORSMiddleware,
@@ -15,11 +14,6 @@ app.add_middleware(
 )
 
 app.include_router(router)
-
-
-@app.on_event("startup")
-def startup_event():
-    rag_service.initialize()
 
 
 def main():

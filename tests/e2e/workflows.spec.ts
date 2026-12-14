@@ -1,35 +1,12 @@
 import { test, expect } from "@playwright/test";
 
 test.describe("Key Workflows", () => {
-  test("Ask the Library chat workflow", async ({ page }) => {
-    // Mock the /api/chat endpoint BEFORE navigating so the intercept is ready.
-    // Use ** glob so it matches regardless of origin.
-    await page.route("**/api/chat", async (route) => {
-      const json = { answer: "This is a mocked response from the AI." };
-      await route.fulfill({ json });
-    });
-
+  test("Ask the Library offers standard search while paused", async ({ page }) => {
     await page.goto("http://localhost:3000/chat");
-
-    // Verify the UI loaded — the heading is an <h2> rendered client-side
-    await expect(
-      page.getByRole("heading", { name: "Ask the Library" }),
-    ).toBeVisible({ timeout: 10000 });
-
-    // Type a message
-    const textarea = page.getByPlaceholder("Ask a medical question...");
-    await textarea.fill("Hello, Library!");
-
-    // Send the message — scope to main to avoid cookie banner and dev-tools buttons
-    await page.getByRole("main").getByRole("button").click();
-
-    // Verify the user message is displayed
-    await expect(page.getByText("Hello, Library!")).toBeVisible();
-
-    // Verify the mocked AI response is displayed
-    await expect(
-      page.getByText("This is a mocked response from the AI."),
-    ).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Ask the Library" })).toBeVisible();
+    const search = page.getByRole("main").getByRole("link", { name: "Search the library" });
+    await expect(search).toHaveAttribute("href", "/search");
+    await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
   });
 
   test("ThaiOML Studio route redirects unauthenticated users", async ({

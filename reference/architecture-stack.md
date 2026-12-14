@@ -22,7 +22,7 @@ ThaiOML uses a decoupled three-tier architecture. Git remains the source of trut
 
 - `backend/` uses FastAPI on Python 3.13 and is managed with `uv`.
 - Google Cloud Run hosts the containerized service and may scale it to zero.
-- The backend provides RAG retrieval, LLM synthesis, SNOMED CT lookup, and automatic terminology linking.
+- The backend provides SNOMED CT lookup and automatic terminology linking. Ask the Library and its RAG endpoints are paused.
 - Protected routes verify Clerk JWTs before applying role dependencies.
 - The public content build and publishing workflow must remain functional when this service is unavailable.
 
@@ -56,7 +56,7 @@ Keep environment-specific values in environment variables or deployment secrets.
 | `THAIOML_CONTENT_READ_TOKEN` | Application repository Actions secret | Fine-grained read-only token for the private content repository (Contents read) |
 | `THAIOML_DEPLOY_TOKEN` | Private content repository Actions secret | Separate fine-grained token for the application repository only (Actions read/write), used to dispatch the frontend deployment |
 | `THAIOML_CONTENT_REPOSITORY_DIR` | Build environment | Local pinned Git repository containing the full content history |
-| `BACKEND_URL` | Webapp server | FastAPI base URL for chat, SNOMED suggestions, and auto-linking. The frontend deployment passes the GitHub Actions repository variable of the same name to the Worker. |
+| `BACKEND_URL` | Webapp server | FastAPI base URL for SNOMED suggestions and auto-linking. The frontend deployment passes the GitHub Actions repository variable of the same name to the Worker. |
 | `NEXT_PUBLIC_API_URL` | Webapp server | Legacy fallback for local or older configurations without `BACKEND_URL`. |
 | `DATABASE_URL` | Backend | PostgreSQL connection string |
 | `OPENROUTER_API_KEY_RAG` | Backend | RAG generation provider |
