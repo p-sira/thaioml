@@ -172,12 +172,6 @@ const getSuggestionOptions = (actions: {
         action: actions.onReference,
       },
       {
-        title: 'Heading 1',
-        action: (editor: Editor, range: Range) => {
-          editor.chain().focus().deleteRange(range).setNode('heading', { level: 1 }).run();
-        },
-      },
-      {
         title: 'Heading 2',
         action: (editor: Editor, range: Range) => {
           editor.chain().focus().deleteRange(range).setNode('heading', { level: 2 }).run();

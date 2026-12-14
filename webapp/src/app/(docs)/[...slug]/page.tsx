@@ -33,15 +33,6 @@ export default async function Page(props: {
   const toc = isArticle ? page.data.toc.filter(item => item.depth > 1) : [];
   const authors = isArticle ? getArticleCredits(page.data).authors.map(id => page.data.contributor_names?.[id]).filter(Boolean) : [];
   const citation = `${authors.length ? `${authors.join(', ')}. ` : ''}${page.data.title}. ThaiOML [Internet]${publication ? `. Version ${publication.version}. Updated ${publication.last_modified}` : ''}`;
-  function ArticleHeading(props: ComponentPropsWithoutRef<'h1'>) {
-    return <>
-      <h1 {...props} />
-      <ArticleCredits metadata={page!.data} publication={publication} compact actions={<ArticleTools title={page!.data.title} path={page!.url} citation={citation} version={publication?.version} />}>
-        <ShareLink title={page!.data.title} path={page!.url} />
-      </ArticleCredits>
-      <ArticleContents items={toc} mobile />
-    </>;
-  }
   function SectionHeading({ level, children, ...props }: ComponentPropsWithoutRef<'h2'> & { level: 2 | 3 | 4 | 5 | 6 }) {
     const Heading = `h${level}` as const;
     return <Heading {...props} className={[props.className, 'article-section-heading'].filter(Boolean).join(' ')}>
@@ -89,7 +80,14 @@ export default async function Page(props: {
         prose-blockquote:border-foreground/30 prose-blockquote:text-foreground/70
         prose-strong:text-foreground prose-li:text-foreground
         ${isArticle ? 'prose-h1:mb-5 prose-h2:mt-7 prose-h2:mb-3 prose-h3:mt-5 prose-h3:mb-2 prose-li:my-1' : ''}`}>
-        <MDX components={{ a: ArticleLink, img: ArticleImage, table: ArticleTable, ...(isArticle ? { h1: ArticleHeading, h2: props => <SectionHeading {...props} level={2} />, h3: props => <SectionHeading {...props} level={3} />, h4: props => <SectionHeading {...props} level={4} />, h5: props => <SectionHeading {...props} level={5} />, h6: props => <SectionHeading {...props} level={6} />, li: ArticleListItem } : {}) }} />
+        {isArticle && <>
+          <h1>{page.data.title}</h1>
+          <ArticleCredits metadata={page.data} publication={publication} compact actions={<ArticleTools title={page.data.title} path={page.url} citation={citation} version={publication?.version} />}>
+            <ShareLink title={page.data.title} path={page.url} />
+          </ArticleCredits>
+          <ArticleContents items={toc} mobile />
+        </>}
+        <MDX components={{ a: ArticleLink, img: ArticleImage, table: ArticleTable, ...(isArticle ? { h2: props => <SectionHeading {...props} level={2} />, h3: props => <SectionHeading {...props} level={3} />, h4: props => <SectionHeading {...props} level={4} />, h5: props => <SectionHeading {...props} level={5} />, h6: props => <SectionHeading {...props} level={6} />, li: ArticleListItem } : {}) }} />
       </ArticleAbstractPreviews>
       {isTerms && <p className="mt-6 text-sm text-foreground-muted">{params.slug[0] === 'terms-of-use-th' ? 'รหัสฉบับ' : 'Revision'}: <code>{currentTermsVersion.slice(0, 12)}</code></p>}
       {isPrivacyPolicy && <div id="cookie-preferences" className="mt-6"><CookiePreferences thai={params.slug[0] === 'privacy-policy-th'} /></div>}

@@ -149,7 +149,7 @@ describe('Editorial server actions', () => {
     signIn('sira', ['author']);
     const published = stringifyArticleDocument('Published text.\n', { title: 'Bacteria', review_status: 'published' });
     getContent.mockImplementation(async ({ path }) => path === draftPath ? stored(draft) : stored(published));
-    await expect(getArticleComparison(draftPath, 'published')).resolves.toEqual({ body: parseArticleDocument(published).content });
+    await expect(getArticleComparison(draftPath, 'published')).resolves.toEqual({ body: parseArticleDocument(published).content, title: 'Bacteria' });
     expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: articlePath, ref: 'commit', repo: 'private-drafts' }));
     expect(listCommits).not.toHaveBeenCalled();
   });
@@ -169,7 +169,7 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     listCommits.mockResolvedValue({ data: [{ sha: 'old-review' }, { sha: 'latest-review' }] });
-    await expect(getArticleComparison(draftPath, 'reviewed')).resolves.toEqual({ body: parsed.content, reviewedAt: record.reviewed_at });
+    await expect(getArticleComparison(draftPath, 'reviewed')).resolves.toEqual({ body: parsed.content, title: 'Bacteria', reviewedAt: record.reviewed_at });
     expect(listCommits).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, sha: 'commit', until: '2026-12-10T12:00:00.000Z', per_page: 2 }));
   });
 
@@ -188,7 +188,7 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     await expect(getArticleComparison(draftPath, 'reviewed')).resolves.toEqual({
-      body: parseArticleDocument(draft).content, reviewedAt: parsed.data.review_history[0].reviewed_at,
+      body: 'Teaching content.\n', title: 'Bacteria', reviewedAt: parsed.data.review_history[0].reviewed_at,
     });
     expect(listCommits).not.toHaveBeenCalled();
     expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, ref: sourceCommit }));

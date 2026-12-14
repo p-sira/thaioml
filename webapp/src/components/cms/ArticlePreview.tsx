@@ -11,6 +11,7 @@ import type { Root } from 'hast';
 import { remarkCitations } from '@/lib/remark-citations';
 import { remarkArticleTables } from '@/lib/remark-article-tables';
 import { remarkArticleMarks } from '@/lib/remark-article-marks';
+import { remarkArticleTitle } from '@/lib/remark-article-title';
 import { rehypeArticleSections } from '@/lib/rehype-article-sections';
 import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
@@ -28,7 +29,7 @@ const articles = new Map(publishedArticles.map(({ path, data: { title, abstract 
 
 // Parse Markdown as data. Never evaluate draft MDX, HTML or JavaScript.
 const processor = unified().use(remarkParse).use(remarkGfm)
-  .use(remarkArticleTables).use(remarkArticleMarks)
+  .use(remarkArticleTitle, { preview: true }).use(remarkArticleTables).use(remarkArticleMarks)
   .use(remarkCitations).use(remarkThaiOMLLinker, terminology as TerminologyIndex)
   .use(remarkRehype, {
     handlers: {
@@ -90,6 +91,7 @@ export default function ArticlePreview({ body, metadata, filePath }: {
 
   return <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
     {result.tree ? <ArticleAbstractPreviews className="prose prose-slate dark:prose-invert max-w-none prose-headings:text-foreground prose-headings:font-semibold prose-p:text-foreground prose-p:leading-relaxed prose-code:text-foreground prose-code:bg-foreground/10 prose-code:rounded prose-code:px-1 prose-pre:bg-foreground/5 prose-pre:border prose-pre:border-foreground/10 prose-blockquote:border-foreground/30 prose-blockquote:text-foreground/70 prose-strong:text-foreground prose-li:text-foreground prose-h1:mb-5 prose-h2:mt-7 prose-h2:mb-3 prose-h3:mt-5 prose-h3:mb-2 prose-li:my-1">
+      {typeof metadata.title === 'string' && <h1>{metadata.title}</h1>}
       {toJsxRuntime(result.tree, { Fragment, jsx, jsxs, components: { a: Link, img: Image, li: ArticleListItem, table: Table } })}
     </ArticleAbstractPreviews> : <p role="alert" className="text-sm text-red-600 whitespace-pre-line">Preview unavailable: {result.error}</p>}
   </div>;

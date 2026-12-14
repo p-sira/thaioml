@@ -4,6 +4,7 @@ import { type ArticleDocument, parseArticleDocument, stringifyArticleDocument } 
 import { validateArticleSynonyms } from './article-synonyms';
 import { terminologyLinks } from './terminology';
 import MarkdownIt from 'markdown-it';
+import { stripArticleTitle } from './article-title';
 import { editorialFolderValues } from './editorial-folders';
 import { editorialDivisions, editorialSectionDivisions } from './editorial-taxonomy';
 import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, isEditorialRole, isUnrestrictedEditor, editorialUserId, name, names, type EditorialActor } from './editorial-access';
@@ -47,11 +48,23 @@ function reviewBody(body: string) {
   };
 }
 
-export function articleRevisionFingerprint(body: string, data: Record<string, unknown>, authors = names(data.authors)) {
+function fingerprint(body: string, data: Record<string, unknown>, authors: string[]) {
   const content = Object.fromEntries(Object.entries(data).filter(([key]) => !nonContentKeys.has(key)));
   return createHash('sha256').update(JSON.stringify(canonical({
     body: reviewBody(body), content, authors: [...authors].sort(),
   }))).digest('hex');
+}
+
+export function articleRevisionFingerprint(body: string, data: Record<string, unknown>, authors = names(data.authors)) {
+  return fingerprint(stripArticleTitle(body, data.title), data, authors);
+}
+
+/** Verify recorded hashes from before the redundant title was removed. */
+export function legacyArticleRevisionFingerprint(body: string, data: Record<string, unknown>, authors = names(data.authors)) {
+  const stripped = stripArticleTitle(body, data.title);
+  if (stripped !== body) return fingerprint(body, data, authors);
+  if (typeof data.title !== 'string' || !data.title || /[\r\n]/.test(data.title)) return undefined;
+  return fingerprint(`# ${data.title}\n\n${body.replace(/^(?:\r?\n)+/, '')}`, data, authors);
 }
 
 function same(a: unknown, b: unknown) {
@@ -198,6 +211,16 @@ export async function prepareEditorialDocument({
 
   // Never trust client-supplied review history, dates or reviewer credits.
   const records = articleReviewHistory(before.review_history);
+  let legacyRevision: string | undefined;
+  let legacyComputed = false;
+  const matchesCurrentReview = (record: ReviewRecord) => {
+    if (record.revision === currentRevision()) return true;
+    if (!legacyComputed) {
+      legacyRevision = legacyArticleRevisionFingerprint(body, data, authors);
+      legacyComputed = true;
+    }
+    return record.revision === legacyRevision;
+  };
   if (request) {
     if (!old || revisionChanged() || !['in_review', 'approved'].includes(oldStatus) || status !== oldStatus || publishing) {
       throw new ArticleInputError('Save the article in review before recording a review of that revision.');
@@ -216,7 +239,7 @@ export async function prepareEditorialDocument({
     const roles = reviewer === actor.userId ? actor.roles : await reviewerRoles(reviewer);
     if (!roles.includes(role)) throw new ArticleInputError('The reviewer does not have the required review role.');
     const current = currentRevision();
-    if (!records.some(record => record.kind === request.kind && record.reviewer === reviewer && record.revision === current)) {
+    if (!records.some(record => record.kind === request.kind && record.reviewer === reviewer && matchesCurrentReview(record))) {
       const record: ReviewRecord = { reviewer, kind: request.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.userId };
       if (reviewSourceCommit && /^[a-f0-9]{40}$/.test(reviewSourceCommit)) record.source_commit = reviewSourceCommit;
       records.push(record);
@@ -226,7 +249,7 @@ export async function prepareEditorialDocument({
 
   // A changed approved article returns to drafting; an old approval is never
   // silently transferred to a modified revision.
-  const currentReviews = records.filter(record => record.revision === currentRevision()
+  const currentReviews = records.filter(record => matchesCurrentReview(record)
     && !authors.includes(record.reviewer) && data.active_author !== record.reviewer);
   const formal = currentReviews.filter(record => record.kind === 'professional');
   if (publishing) {

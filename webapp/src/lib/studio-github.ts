@@ -15,10 +15,11 @@ import { editorialBranch, getEditorialRepository, githubToken, type Repository }
 import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
 import {
   assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished,
-  prepareEditorialDocument, articleRevisionFingerprint, type ReviewRequest,
+  prepareEditorialDocument, articleRevisionFingerprint, legacyArticleRevisionFingerprint, type ReviewRequest,
 } from '@/lib/editorial-review';
 import { latestArticleReview } from '@/lib/editorial';
 import type { ArticleComparison, ArticleComparisonBase } from '@/lib/article-comparison';
+import { stripArticleTitle } from '@/lib/article-title';
 
 const getOctokit = () => new Octokit({
   auth: githubToken(),
@@ -264,14 +265,17 @@ export async function getArticleComparison(filePath: string, base: ArticleCompar
   }
   if (base === 'published') {
     const published = draft ? await readFile(octokit, repository, publishedPath, head) : source;
-    return published ? { body: parseArticleDocument(published.content).content } : null;
+    if (!published) return null;
+    const { content, data } = parseArticleDocument(published.content);
+    return { body: stripArticleTitle(content, data.title), title: typeof data.title === 'string' ? data.title : undefined };
   }
 
   const review = latestArticleReview(data.review_history);
   if (!review) return null;
   const match = (content: string) => {
     const { content: body, data } = parseHistoricalArticleDocument(content);
-    return articleRevisionFingerprint(body, data) === review.revision ? { body, reviewedAt: review.reviewed_at } : null;
+    return articleRevisionFingerprint(body, data) === review.revision || legacyArticleRevisionFingerprint(body, data) === review.revision
+      ? { body: stripArticleTitle(body, data.title), title: typeof data.title === 'string' ? data.title : undefined, reviewedAt: review.reviewed_at } : null;
   };
 
   // New review records identify the exact commit of the confirmed saved draft.

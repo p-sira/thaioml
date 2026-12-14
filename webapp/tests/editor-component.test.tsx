@@ -66,6 +66,26 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     role: 'editor',
   };
 
+  it('edits the shared title from either location and saves it only in frontmatter', async () => {
+    const { container } = render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const heading = screen.getByLabelText('Article heading');
+    const metadata = screen.getByLabelText('Title');
+    expect(container.querySelector('.ProseMirror h1')).toBeNull();
+    fireEvent.change(heading, { target: { value: 'Hypertension' } });
+    expect(metadata).toHaveValue('Hypertension');
+    fireEvent.change(metadata, { target: { value: 'Essential hypertension' } });
+    expect(heading).toHaveValue('Essential hypertension');
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    expect(view.state.doc.toString()).not.toContain('# Management of Essential Hypertension');
+    expect(screen.getByLabelText('Article heading')).toHaveValue('Essential hypertension');
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1));
+    const saved = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
+    expect(saved.data.title).toBe('Essential hypertension');
+    expect(saved.content).toBe(parseArticleDocument(sampleMarkdown).content.replace('# Management of Essential Hypertension\n\n', ''));
+  });
+
   it('renders automatic mappings without rewriting Markdown and removes all occurrences together', async () => {
     const body = '# MS\n\nMS, **MS**, MS disease, MSs, ms, Self, `MS`, [MS](/existing).\n';
     const source = stringifyArticleDocument(body, {
@@ -280,7 +300,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     const props = { initialContent: sampleMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, currentUser: mockCurrentUser };
     const first = render(<Editor {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    fireEvent.change(screen.getByDisplayValue('Management of Essential Hypertension'), { target: { value: 'Recovered title' } });
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Recovered title' } });
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nRecover this edit.\n' } }));
@@ -295,7 +315,8 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Recover unsaved edits' })).getByRole('button', { name: 'Restore browser draft' }));
     expect(screen.getByText('Recover this edit.')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    expect(screen.getByDisplayValue('Recovered title')).toBeVisible();
+    expect(screen.getByLabelText('Title')).toHaveValue('Recovered title');
+    expect(screen.getByLabelText('Article heading')).toHaveValue('Recovered title');
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
     expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(props.filePath, expect.stringContaining('Recovered title'), expect.any(String), 'original', undefined);
@@ -690,7 +711,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isStudentReviewer currentUser="user_student" />);
     expect(screen.getByTitle('Bold (Ctrl+B)')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    expect(screen.getByDisplayValue('Draft')).toBeDisabled();
+    expect(screen.getByLabelText('Title')).toBeDisabled();
     expect(screen.getByLabelText('Review type')).toHaveValue('student');
     expect(screen.getByRole('option', { name: 'Approved' })).toBeDisabled();
     expect(screen.queryByRole('option', { name: 'Professor' })).not.toBeInTheDocument();
@@ -726,7 +747,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\n---\n\nClinical content.\n';
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Changed title' } });
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed title' } });
     expect(screen.getByRole('button', { name: 'Record review' })).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: /received verbal or written confirmation/i })).toBeDisabled();
     expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();

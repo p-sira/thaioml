@@ -67,7 +67,7 @@ export default async function EditorRoute({
       || 'New Article';
     const snomedId = (Array.isArray(requestedSnomedId) ? requestedSnomedId[0] : requestedSnomedId) || '';
 
-    content = stringifyArticleDocument(`# ${title}\n\nBegin writing your article here...\n`, {
+    content = stringifyArticleDocument('Begin writing your article here...\n', {
       title,
       snomed_id: snomedId,
       abstract: '',

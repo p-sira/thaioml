@@ -4,7 +4,7 @@ import matter from 'gray-matter';
 import MarkdownIt from 'markdown-it';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import {
-  assertArticlePath, assertExpectedRevision, draftFromPublished, prepareEditorialDocument,
+  assertArticlePath, assertExpectedRevision, draftFromPublished, prepareEditorialDocument, legacyArticleRevisionFingerprint,
   type ReviewRequest,
 } from '@/lib/editorial-review';
 
@@ -44,6 +44,18 @@ describe('Editorial credits and review custody', () => {
     } finally {
       render.mockRestore();
     }
+  });
+
+  it('preserves a legacy recorded review when the redundant title is removed', async () => {
+    const approved = parseArticleDocument(await save(initial, initial, kk, studentRequest));
+    const legacy = legacyArticleRevisionFingerprint(approved.content, approved.data);
+    approved.data.review_history[0].revision = legacy;
+    const stored = stringifyArticleDocument(approved.content, approved.data);
+    const migrated = edit(stored, {}, 'Original text.\n');
+    const saved = parseArticleDocument(await save(stored, migrated));
+    expect(saved.data).toMatchObject({ review_status: 'approved', student_reviewers: ['user_kk'], review_history: [{ revision: legacy }] });
+    const changed = parseArticleDocument(await save(migrated, edit(migrated, { title: 'Another title' })));
+    expect(changed.data).toMatchObject({ review_status: 'drafting', student_reviewers: [] });
   });
 
   it('validates terminology metadata and invalidates approvals after alias or mapping changes', async () => {

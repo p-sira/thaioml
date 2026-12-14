@@ -22,6 +22,7 @@ import EditorialFolderMenu from './EditorialFolderMenu';
 import { useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
+import { stripArticleTitle } from '@/lib/article-title';
 import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia, loadArticleComparison } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import SnomedCandidateList from './SnomedCandidateList';
@@ -70,7 +71,6 @@ import {
   Italic,
   Strikethrough,
   Code,
-  Heading1,
   Heading2,
   Heading3,
   List,
@@ -163,7 +163,7 @@ export default function Editor({
   const [previewMode, setPreviewMode] = useState(false);
   const [diffMode, setDiffMode] = useState(false);
   const [diffBase, setDiffBase] = useState<ArticleComparisonBase>('published');
-  const [diffResult, setDiffResult] = useState<{ count: number; reviewedAt?: string } | { message: string } | null>(null);
+  const [diffResult, setDiffResult] = useState<{ count: number; reviewedAt?: string; title?: string } | { message: string } | null>(null);
   const diffRequest = useRef(0);
   const diffCache = useRef<Partial<Record<ArticleComparisonBase, { key: string; promise: Promise<ArticleComparison | null> }>>>({});
   const richMode = !rawMode && !previewMode && !diffMode;
@@ -194,7 +194,7 @@ export default function Editor({
 
   // Parse containers outside TipTap; malformed storage must never enter the editor.
   const [initialDocument] = useState(() => parseArticleDocument(initialContent));
-  const initialBody = initialDocument.content;
+  const initialBody = stripArticleTitle(initialDocument.content, initialDocument.data.title);
 
   // Frontmatter state
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -477,7 +477,7 @@ export default function Editor({
   const richBodyChanged = bodySnapshot !== null && editorMarkdown !== bodySnapshot.editorMarkdown;
   const richBody = richBodyChanged ? editorMarkdown : bodySnapshot?.body ?? initialBody;
   const body = rawMarkdown === null ? richBody : rawMarkdown.separator + rawMarkdown.text;
-  const hasUnsavedChanges = body !== savedDocument.content
+  const hasUnsavedChanges = body !== stripArticleTitle(savedDocument.content, savedDocument.data.title)
     || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
     || JSON.stringify(comments) !== JSON.stringify(savedDocument.data.comments ?? []);
   const showSaved = saveSuccess && !hasUnsavedChanges;
@@ -497,12 +497,13 @@ export default function Editor({
     if (isSaving || diffMode || hasUnsavedChanges || draft.baseSha !== savedSha || !editor) return;
     try {
       const { data } = parseArticleDocument(draft.metadata);
+      const restoredBody = stripArticleTitle(draft.body, data.title);
       if (rawMode) {
-        setRawMarkdown(rawMarkdownBody(draft.body));
+        setRawMarkdown(rawMarkdownBody(restoredBody));
       } else {
-        editor.commands.setContent(draft.body);
+        editor.commands.setContent(restoredBody);
         // @ts-expect-error tiptap-markdown extends storage dynamically
-        setBodySnapshot({ body: draft.body, editorMarkdown: editor.storage.markdown.getMarkdown() });
+        setBodySnapshot({ body: restoredBody, editorMarkdown: editor.storage.markdown.getMarkdown() });
       }
       setFrontmatter(data);
       setComments(Array.isArray(data.comments) ? data.comments : []);
@@ -594,7 +595,7 @@ export default function Editor({
         // The initial unstaged source is either a published article or a new
         // article. The editor already has everything needed for that baseline.
         const known = base === 'published' && !initialIsStaged
-          ? (initialSha ? { body: initialDocument.content } : null)
+          ? (initialSha ? { body: initialBody, title: initialDocument.data.title } : null)
           : base === 'reviewed' && !review ? null : undefined;
         const promise = known !== undefined ? Promise.resolve(known) : loadArticleComparison(filePath, base).then(result => {
           if (!result.success) throw new Error(result.error);
@@ -615,6 +616,7 @@ export default function Editor({
       } else {
         setDiffResult({
           count: showArticleDiff(editor, comparison.body),
+          title: comparison.title,
           reviewedAt: comparison.reviewedAt,
         });
       }
@@ -877,19 +879,19 @@ export default function Editor({
       const canonical = acceptSavedArticle(result.content, result.sha ?? null);
       browserDrafts.saved();
       if (publishing) {
-        diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: canonical.content }) };
+        diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: stripArticleTitle(canonical.content, canonical.data.title), title: canonical.data.title }) };
         setMessageDialog({ title: 'Article published', message: 'Article published to the content repository. The public library will update after the next successful deployment.', published: true });
       } else {
         const review = latestArticleReview(canonical.data.review_history);
         if (reviewRequest && review && JSON.stringify(review) !== JSON.stringify(latestArticleReview(savedDocument.data.review_history))) {
           diffCache.current.reviewed = {
             key: JSON.stringify(review),
-            promise: Promise.resolve({ body: canonical.content, reviewedAt: review.reviewed_at }),
+            promise: Promise.resolve({ body: stripArticleTitle(canonical.content, canonical.data.title), title: canonical.data.title, reviewedAt: review.reviewed_at }),
           };
         }
         setIsStaged(true);
-        if (rawMode) setRawMarkdown(rawMarkdownBody(canonical.content));
-        else setBodySnapshot({ body: canonical.content, editorMarkdown });
+        if (rawMode) setRawMarkdown(rawMarkdownBody(stripArticleTitle(canonical.content, canonical.data.title)));
+        else setBodySnapshot({ body: stripArticleTitle(canonical.content, canonical.data.title), editorMarkdown });
         setComments(Array.isArray(canonical.data.comments) ? canonical.data.comments : []);
         setReviewConfirmed(false);
         setSaveSuccess(true);
@@ -964,6 +966,12 @@ export default function Editor({
   const handleFrontmatterChange = (key: string, value: unknown) => {
     setFrontmatter(prev => ({ ...prev, [key]: value }));
   };
+
+  const changeTitle = (value: string) => {
+    setSnomedCandidates([]);
+    handleFrontmatterChange('title', value);
+  };
+  const canEditTitle = canEditContent && !isSaving && !isSuggesting && !diffMode;
 
   const addEditorialFolder = (division: string, section?: string) => {
     setFrontmatter(previous => ({
@@ -1206,20 +1214,6 @@ export default function Editor({
             <div className="w-px h-5 bg-border mx-1" />
 
             {/* Headings */}
-            <button
-              type="button"
-              onClick={() =>
-                editor.chain().focus().toggleHeading({ level: 1 }).run()
-              }
-              className={`px-2 py-1 rounded text-xs font-bold transition ${
-                editor.isActive('heading', { level: 1 })
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Heading 1"
-            >
-              <Heading1 className="w-4 h-4" />
-            </button>
             <button
               type="button"
               onClick={() =>
@@ -1478,7 +1472,7 @@ export default function Editor({
               : 'message' in diffResult ? <span>{diffResult.message}</span>
               : <>
                 {diffResult.reviewedAt && <span>Reviewed {diffResult.reviewedAt.slice(0, 10)}</span>}
-                {diffResult.count > 0 ? <>
+                {diffResult.count > 0 || (diffResult.title !== undefined && diffResult.title !== frontmatter.title) ? <>
                   <span className="theme-highlight-emerald px-1 rounded">Added or changed</span>
                   <del className="theme-highlight-rose theme-text-red px-1 rounded">Removed</del>
                 </> : <span>No changes in the rich-text body.</span>}
@@ -1600,6 +1594,20 @@ export default function Editor({
           </BubbleMenu>
         )}
 
+        {/* The article title belongs to frontmatter, outside both body editors. */}
+        {!previewMode && <h1 className="px-4 sm:px-8 pt-4 sm:pt-8 pb-2 text-4xl font-semibold leading-tight text-foreground shrink-0 wrap-anywhere">
+          {canEditTitle ? <textarea
+            aria-label="Article heading"
+            rows={1}
+            value={frontmatter.title || ''}
+            onChange={event => changeTitle(event.target.value.replace(/[\r\n]+/g, ' '))}
+            onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
+            placeholder="Untitled article"
+            className="block w-full resize-none overflow-hidden field-sizing-content bg-transparent rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          /> : diffMode && diffResult && 'count' in diffResult && diffResult.title !== undefined && diffResult.title !== frontmatter.title
+            ? <><del className="theme-highlight-rose theme-text-red">{diffResult.title}</del>{' '}<span className="theme-highlight-emerald">{frontmatter.title}</span></>
+            : frontmatter.title || 'Untitled article'}
+        </h1>}
         {/* Editor Content Area */}
         {frontmatter.review_status === 'pitch' ? (
           <div className="p-4 sm:p-8 bg-background flex-1 flex flex-col items-center justify-center text-foreground-muted">
@@ -1821,17 +1829,15 @@ export default function Editor({
               <section className="space-y-3 py-4 first:pt-0 last:pb-0">
                 <h3 className="text-sm font-semibold text-foreground">Article information</h3>
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">
+                  <label htmlFor="studio-article-title" className="block text-sm font-medium text-foreground mb-1">
                     Title
                   </label>
                   <input
+                    id="studio-article-title"
                     type="text"
                     value={frontmatter.title || ''}
-                    disabled={!canEditContent || isSuggesting}
-                    onChange={e => {
-                      setSnomedCandidates([]);
-                      handleFrontmatterChange('title', e.target.value);
-                    }}
+                    disabled={!canEditTitle}
+                    onChange={e => changeTitle(e.target.value)}
                     className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
                     placeholder="Article title"
                   />

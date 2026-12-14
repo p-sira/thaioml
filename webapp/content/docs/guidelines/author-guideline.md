@@ -28,6 +28,8 @@ Write information-dense but skimable teaching notes for medical students in dire
 
 ### Structure and language
 
+- Set the article title in Studio or YAML `title`. Begin teaching sections at heading level 2 (`##`); the title is displayed automatically.
+
 - Use the standard disease headings: Introduction, Pathophysiology, Presentation, Evaluation, Treatment, and Complications. Keep distinct clinical sections separate, especially Evaluation and Treatment. For other topics, choose headings that follow their teaching structure and omit empty sections.
 - Default to natural, concise fragments for definitions, findings, investigations, indications, and actions when the heading or parent bullet already supplies the subject and scope. Omit repeated disease names, obvious subjects, unnecessary linking verbs, generic introductions, and reminders.
 - Retain complete sentences when they best explain a mechanism, relationship, exception, or uncertainty. Preserve meaningful qualifiers and avoid ambiguous or telegraphic fragments.

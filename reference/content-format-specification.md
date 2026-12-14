@@ -85,6 +85,8 @@ AI-generated drafts remain in `drafting` with human authorship unassigned until 
 
 ## Body and inline formatting
 
+Store the article title exclusively in YAML `title`. Studio exposes the same editable title above the body and in Metadata; Markdown mode edits only the teaching body. Public articles and Preview render the title as an H1. Use H2 or lower for teaching sections. An exact redundant leading H1 from older storage is ignored by rendering and review fingerprints; removing it alone preserves review and publication history.
+
 Use nested bullets, **bold** key findings and thresholds, and the disease sections `Introduction`, `Pathophysiology`, `Presentation`, `Evaluation`, `Treatment`, `Complications`. Keep core clinical text in English; Thai supports mnemonics and localized terms. Place visuals and exam alerts within the relevant bullet hierarchy.
 
 Published articles and Studio Preview automatically render section headings (levels 2–6) and items containing nested lists with a disclosure chevron at the right edge of the line. All groups start expanded; readers can collapse a heading's section (including its subsections) or the nested list and following blocks within an item. Headings, parent text, links, citations, bullets and numbering remain visible. Ordinary Markdown headings and indentation are sufficient, as demonstrated in the example article.

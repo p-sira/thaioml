@@ -82,8 +82,6 @@ comments:
     replies: []
 ---
 
-# Diabetes Mellitus
-
 ## Introduction
 
 - Diabetes mellitus (**DM**) causes **persistent hyperglycemia** through inadequate insulin secretion, impaired insulin action, or both. [@niddk-overview]

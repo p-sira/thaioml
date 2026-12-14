@@ -59,7 +59,8 @@ describe('Citation editor integration', () => {
     render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
-    const revised = '# Draft preview\n\n' + original.content + '\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<img src=x onerror=alert(1)>\n';
+    fireEvent.change(screen.getByLabelText('Article heading'), { target: { value: 'Draft preview' } });
+    const revised = original.content + '\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<img src=x onerror=alert(1)>\n';
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: revised } }));
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     const article = await screen.findByRole('article', {}, { timeout: 10000 });
