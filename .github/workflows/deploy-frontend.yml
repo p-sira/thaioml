@@ -96,7 +96,20 @@ jobs:
           NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "phc_kowbTx2d6QWUCeLUQhsYLkGwsE4XZenFv8micQD9xGXp"
         run: npm run build:worker
 
+      - name: Restore Next.js asset history
+        if: steps.deployed.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/thaioml-next-assets
+          key: thaioml-next-assets-v1-${{ env.NEXT_DEPLOYMENT_ID }}
+          restore-keys: thaioml-next-assets-v1-
+
+      - name: Retain recent Next.js assets
+        if: steps.deployed.outputs.cache-hit != 'true'
+        run: node scripts/retain-next-assets.mjs "$RUNNER_TEMP/thaioml-next-assets"
+
       - name: Deploy to Cloudflare Workers
+        id: deploy
         if: steps.deployed.outputs.cache-hit != 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -110,13 +123,35 @@ jobs:
         run: |
           : "${CF_PREVIEW_DOMAIN:?Set the CF_PREVIEW_DOMAIN repository variable}"
           secrets_file=$(mktemp)
-          trap 'rm -f "$secrets_file"' EXIT
+          upload_output=$(mktemp)
+          trap 'rm -f "$secrets_file" "$upload_output"' EXIT
           node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY}))' "$secrets_file"
-          npx opennextjs-cloudflare deploy -c wrangler.jsonc \
-            --var "CF_PREVIEW_DOMAIN:$CF_PREVIEW_DOMAIN" \
-            --var "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" \
-            --var "THAIOML_EDITORIAL_REPOSITORY:$THAIOML_EDITORIAL_REPOSITORY" \
+          args=(
+            -c wrangler.jsonc
+            --var "CF_PREVIEW_DOMAIN:$CF_PREVIEW_DOMAIN"
+            --var "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"
+            --var "THAIOML_EDITORIAL_REPOSITORY:$THAIOML_EDITORIAL_REPOSITORY"
             --secrets-file "$secrets_file"
+          )
+          mapping=$(node scripts/live-deployment-mapping.mjs)
+          if [[ -z "$mapping" ]]; then
+            npx opennextjs-cloudflare deploy "${args[@]}"
+          else
+            # OpenNext would resolve "current" to the smoke-test upload.
+            OPEN_NEXT_DEPLOY=true WRANGLER_OUTPUT_FILE_PATH="$upload_output" npx wrangler versions upload \
+              "${args[@]}" --var "CF_DEPLOYMENT_MAPPING:$mapping"
+            candidate=$(jq -ser 'map(select(.type == "version-upload")) | last | .version_id' "$upload_output")
+            npx wrangler versions view "$candidate" --json | jq -e --argjson expected "$mapping" \
+              'any(.resources.bindings[]; .name == "CF_DEPLOYMENT_MAPPING" and (.text | fromjson) == $expected)' > /dev/null
+            npx wrangler versions deploy -c wrangler.jsonc "$candidate@100%" --yes
+          fi
+
+      - name: Save Next.js asset history
+        if: steps.deploy.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/thaioml-next-assets
+          key: thaioml-next-assets-v1-${{ env.NEXT_DEPLOYMENT_ID }}
 
       - name: Record successful deployment
         if: steps.deployed.outputs.cache-hit != 'true'

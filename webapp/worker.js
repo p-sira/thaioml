@@ -41,7 +41,11 @@ const worker = {
           }
           return response;
         }
-        return openNext.fetch(request, env, ctx);
+        // OpenNext forwards this request to the older version's workers.dev host.
+        const headers = new Headers(request.headers);
+        headers.delete('host');
+        headers.delete('cloudflare-workers-version-overrides');
+        return openNext.fetch(new Request(request, { headers }), env, ctx);
       }
       const isSearch = pathname === '/search' || pathname === '/search/';
       // Next selects the Flight response for the requested router state or segment.
