@@ -9,6 +9,7 @@ import { editorialFolderValues } from './editorial-folders';
 import { editorialDivisions, editorialSectionDivisions } from './editorial-taxonomy';
 import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, isEditorialRole, isUnrestrictedEditor, editorialUserId, name, names, type EditorialActor } from './editorial-access';
 import { articleReviewHistory, type ReviewRecord } from './editorial';
+import { aiAssistanceDeclaration, isAiAssistance, normalizeAiAssistance } from './ai-assistance';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
@@ -23,6 +24,7 @@ const creditKeys = ['authors', 'editors'];
 const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review'];
 const folderKeys = ['editorial_division', 'editorial_section'];
 const nonContentKeys = new Set([...assignmentKeys, ...creditKeys, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory', 'contributor_names']);
+const aiDeclarationKeys = new Set(['ai_assistance', 'ai_assisted']);
 
 function canonical(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
@@ -48,8 +50,8 @@ function reviewBody(body: string) {
   };
 }
 
-function fingerprint(body: string, data: Record<string, unknown>, authors: string[]) {
-  const content = Object.fromEntries(Object.entries(data).filter(([key]) => !nonContentKeys.has(key)));
+function fingerprint(body: string, data: Record<string, unknown>, authors: string[], includeLegacyDeclaration = false) {
+  const content = Object.fromEntries(Object.entries(data).filter(([key]) => !nonContentKeys.has(key) && (includeLegacyDeclaration || !aiDeclarationKeys.has(key))));
   return createHash('sha256').update(JSON.stringify(canonical({
     body: reviewBody(body), content, authors: [...authors].sort(),
   }))).digest('hex');
@@ -65,6 +67,18 @@ export function legacyArticleRevisionFingerprint(body: string, data: Record<stri
   if (stripped !== body) return fingerprint(body, data, authors);
   if (typeof data.title !== 'string' || !data.title || /[\r\n]/.test(data.title)) return undefined;
   return fingerprint(`# ${data.title}\n\n${body.replace(/^(?:\r?\n)+/, '')}`, data, authors);
+}
+
+/** Historical blobs may contain declarations that were once included in the hash. */
+export function preDeclarationRevisionFingerprints(body: string, data: Record<string, unknown>, authors = names(data.authors)) {
+  if (![...aiDeclarationKeys].some(key => Object.hasOwn(data, key))) return [];
+  const stripped = stripArticleTitle(body, data.title);
+  const hashes = [fingerprint(stripped, data, authors, true)];
+  if (stripped !== body) hashes.push(fingerprint(body, data, authors, true));
+  else if (typeof data.title === 'string' && data.title && !/[\r\n]/.test(data.title)) {
+    hashes.push(fingerprint(`# ${data.title}\n\n${body.replace(/^(?:\r?\n)+/, '')}`, data, authors, true));
+  }
+  return hashes;
 }
 
 function same(a: unknown, b: unknown) {
@@ -112,6 +126,9 @@ export async function prepareEditorialDocument({
   const before = old?.data ?? {};
   const { content: body } = proposed;
   const data = { ...proposed.data };
+  if (data.ai_assistance !== undefined && !isAiAssistance(data.ai_assistance)
+    && !same(data.ai_assistance, before.ai_assistance)) throw new ArticleInputError('Choose a valid AI declaration.');
+  if (data.ai_assisted !== undefined && !same(data.ai_assisted, before.ai_assisted)) throw new ArticleInputError('Choose a valid AI declaration.');
   if (!validateArticleSynonyms(data.synonyms)) throw new ArticleInputError('Synonyms must be a list of nonempty strings.');
   terminologyLinks(data.snomed_links);
   const editor = canEditEditorialMetadata(old ? before : data, actor);
@@ -202,6 +219,12 @@ export async function prepareEditorialDocument({
   const assignedReviewer = (actor.roles.includes('reviewer') && professionalAssignments.includes(actor.userId))
     || (actor.roles.includes('student_reviewer') && studentAssignments.includes(actor.userId));
   if (!editor && !active && !assignedReviewer) throw new ArticleInputError('You are not assigned to this article.');
+  if (!editor && !active && aiAssistanceDeclaration(data) !== aiAssistanceDeclaration(before)) {
+    throw new ArticleInputError('Only the active author or an editor may change the AI declaration.');
+  }
+  const normalizedDeclaration = normalizeAiAssistance(data);
+  delete data.ai_assisted;
+  Object.assign(data, normalizedDeclaration);
   if (!editor && !active && revisionChanged()) throw new ArticleInputError('Reviewers may annotate an article but may not edit its content.');
   if (!editor && status !== oldStatus && !(active && (
     (oldStatus === 'accepted' && status === 'drafting')
@@ -268,6 +291,8 @@ export async function prepareEditorialDocument({
   if ((!overrideStage || request) && ['in_review', 'approved', 'published'].includes(status) && (!authors.length || !authors.includes(String(data.active_author)))) {
     throw new ArticleInputError('Credit the responsible active author before submitting for review.');
   }
+  if ((publishing || (status !== oldStatus && ['in_review', 'approved', 'published'].includes(status)))
+    && aiAssistanceDeclaration(data) === 'unknown') throw new ArticleInputError('Complete the AI declaration before submitting for review or publication.');
   data.review_status = status;
   data.review_history = records;
   data.student_reviewers = [...new Set(currentReviews.filter(record => record.kind === 'student').map(record => record.reviewer))];

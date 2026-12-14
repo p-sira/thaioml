@@ -43,6 +43,7 @@ import ReferencesPanel from './ReferencesPanel';
 import TermSearchDialog from './TermSearchDialog';
 import SynonymEditor from './SynonymEditor';
 import { articleSynonyms, validateArticleSynonyms } from '@/lib/article-synonyms';
+import { aiAssistanceDeclaration, aiAssistanceLabels, aiAssistanceValues } from '@/lib/ai-assistance';
 import { defaultMatchCase, mappingTarget, mergeTerminologySuggestions, overlappingMapping, terminologyLinks, terminologyMatcher, terminologyTarget } from '@/lib/terminology';
 import { SnomedMappings, updateSnomedMappings } from './extensions/SnomedMappings';
 import { ArticleDiff, showArticleDiff, clearArticleDiff, lockArticleDiff } from './extensions/ArticleDiff';
@@ -1907,6 +1908,16 @@ export default function Editor({
                   />
                 </div>
 
+                <div>
+                  <label htmlFor="studio-ai-declaration" className="block text-sm font-medium text-foreground mb-1">AI declaration</label>
+                  <select id="studio-ai-declaration" value={aiAssistanceDeclaration(frontmatter)}
+                    disabled={!canEditContent || diffMode}
+                    onChange={event => handleFrontmatterChange('ai_assistance', event.target.value)}
+                    className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground text-sm">
+                    {aiAssistanceValues.map(value => <option key={value} value={value}>{aiAssistanceLabels[value]}</option>)}
+                  </select>
+                  <p className="mt-1 text-xs text-foreground-muted">Declare AI contributions throughout article development before submitting for review. Human authorship and independent review are credited separately.</p>
+                </div>
                 <SynonymEditor values={articleSynonyms(frontmatter.synonyms)}
                   disabled={!canEditContent || isSaving}
                   onChange={values => setFrontmatter(previous => {
@@ -2026,9 +2037,9 @@ export default function Editor({
                     <option value="pitch" disabled={!isEditor}>Pitch</option>
                     <option value="accepted" disabled={!isEditor}>Accepted</option>
                     <option value="drafting" disabled={!isEditor && !['accepted', 'drafting', 'in_review'].includes(savedDocument.data.review_status)}>Drafting</option>
-                    <option value="in_review" disabled={!overrideStage && (!activeAuthorCredited || (!isEditor && !['drafting', 'in_review'].includes(savedDocument.data.review_status)))}>In Review</option>
-                    <option value="approved" disabled={!overrideStage && savedDocument.data.review_status !== 'approved' && (!isEditor || !isStaged || !savedSha || savedDocument.data.review_status !== 'in_review' || hasUnsavedChanges && frontmatter.review_status !== 'approved')}>Approved</option>
-                    <option value="published" disabled={!overrideStage && (!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || hasUnsavedChanges && frontmatter.review_status !== 'published')}>Published</option>
+                    <option value="in_review" disabled={aiAssistanceDeclaration(frontmatter) === 'unknown' || (!overrideStage && (!activeAuthorCredited || (!isEditor && !['drafting', 'in_review'].includes(savedDocument.data.review_status))))}>In Review</option>
+                    <option value="approved" disabled={aiAssistanceDeclaration(frontmatter) === 'unknown' || (!overrideStage && savedDocument.data.review_status !== 'approved' && (!isEditor || !isStaged || !savedSha || savedDocument.data.review_status !== 'in_review' || hasUnsavedChanges && frontmatter.review_status !== 'approved'))}>Approved</option>
+                    <option value="published" disabled={aiAssistanceDeclaration(frontmatter) === 'unknown' || (!overrideStage && (!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || hasUnsavedChanges && frontmatter.review_status !== 'published'))}>Published</option>
                   </select>
                 </div>
                 <dl className="space-y-2">

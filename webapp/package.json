@@ -14,6 +14,7 @@
     "rebuild:editorial-index": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/rebuild-editorial-index.ts",
     "import:published-content": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/import-published-content.ts",
     "migrate:article-containers": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/migrate-article-containers.ts",
+    "migrate:ai-declarations": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/migrate-ai-declarations.ts",
     "build:worker": "opennextjs-cloudflare build",
     "postbuild:worker": "node -e \"require('node:fs').copyFileSync('.next/server/app/search-index.json.body', '.open-next/assets/search-index.json')\"",
     "deploy": "npm run build:worker && opennextjs-cloudflare deploy",

@@ -724,7 +724,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
   });
 
   it('lets an editor approve a saved article and then select Published without a reviewer', async () => {
-    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\n---\n\nClinical content.\n';
+    const source = '---\ntitle: Draft\nreview_status: in_review\nai_assistance: none\nactive_author: user_sira\nauthors: [user_sira]\n---\n\nClinical content.\n';
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     expect(screen.getByRole('option', { name: 'Approved' })).toBeEnabled();
@@ -735,7 +735,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
   });
 
   it('enables all stages for a senior editor with an assigned author', () => {
-    const source = stringifyArticleDocument('Clinical content.\n', { title: 'Draft', review_status: 'pitch', active_author: 'user_sira' });
+    const source = stringifyArticleDocument('Clinical content.\n', { title: 'Draft', review_status: 'pitch', active_author: 'user_sira', ai_assistance: 'none' });
     render(<Editor initialContent={source} filePath="editorial/test.md" isEditor canOverrideStage currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     for (const name of ['Pitch', 'Accepted', 'Drafting', 'In Review', 'Approved', 'Published']) {

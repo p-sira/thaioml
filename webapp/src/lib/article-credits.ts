@@ -1,6 +1,8 @@
 import { contributorIds } from './editorial';
 
 interface ArticleCreditMetadata {
+  ai_assistance?: unknown;
+  ai_assisted?: unknown;
   authors?: unknown;
   student_reviewers?: unknown;
   reviewers?: unknown;

@@ -17,6 +17,7 @@ const initial = matter.stringify('# Bacteria\n\nOriginal text.\n', {
   title: 'Bacteria', active_author: 'user_sira', authors: ['user_sira'], editors: ['user_kk'],
   assigned_editor: 'user_kk', assigned_student_reviewers: ['user_kk'], assigned_reviewers: ['user_prof'],
   review_status: 'in_review',
+  ai_assistance: 'none',
 });
 
 function edit(content: string, fields: Record<string, unknown>, body?: string) {
@@ -34,6 +35,16 @@ const studentRequest: ReviewRequest = { kind: 'student', reviewer: 'user_kk', co
 const professorRequest: ReviewRequest = { kind: 'professional', reviewer: 'user_prof', confirmed: true };
 
 describe('Editorial credits and review custody', () => {
+  it('requires an explicit AI declaration for submission and preserves review credit when it is corrected', async () => {
+    const draft = edit(initial, { review_status: 'drafting', ai_assistance: 'unknown' });
+    await expect(save(draft, edit(draft, { review_status: 'in_review' }))).rejects.toThrow('AI declaration');
+    await expect(save(draft, edit(draft, { ai_assistance: 'invented' }))).rejects.toThrow('valid AI declaration');
+    const submitted = await save(draft, edit(draft, { review_status: 'in_review', ai_assistance: 'ai_drafted' }));
+    const approved = await save(submitted, submitted, professor, professorRequest);
+    await expect(save(approved, edit(approved, { ai_assistance: 'assisted' }), professor)).rejects.toThrow('may change the AI declaration');
+    const corrected = parseArticleDocument(await save(approved, edit(approved, { ai_assistance: 'assisted' })));
+    expect(corrected.data).toMatchObject({ ai_assistance: 'assisted', review_status: 'approved', reviewers: ['user_prof'] });
+  });
   it('renders revisions only when a review or permission check needs them', async () => {
     const render = jest.spyOn(MarkdownIt.prototype, 'render');
     try {

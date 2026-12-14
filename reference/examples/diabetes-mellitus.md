@@ -16,6 +16,7 @@ editorial_division:
 editorial_section:
   - Medicine / Endocrinology and Metabolism
 review_status: drafting
+ai_assistance: unknown
 abstract: >-
   Internal format example: diagnosis, insulin physiology and complication
   prevention. Editorial identities are fictional; clinical review is pending.

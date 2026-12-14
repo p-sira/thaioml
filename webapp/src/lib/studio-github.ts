@@ -15,7 +15,7 @@ import { editorialBranch, getEditorialRepository, githubToken, type Repository }
 import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
 import {
   assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished,
-  prepareEditorialDocument, articleRevisionFingerprint, legacyArticleRevisionFingerprint, type ReviewRequest,
+  prepareEditorialDocument, articleRevisionFingerprint, legacyArticleRevisionFingerprint, preDeclarationRevisionFingerprints, type ReviewRequest,
 } from '@/lib/editorial-review';
 import { latestArticleReview } from '@/lib/editorial';
 import type { ArticleComparison, ArticleComparisonBase } from '@/lib/article-comparison';
@@ -274,7 +274,7 @@ export async function getArticleComparison(filePath: string, base: ArticleCompar
   if (!review) return null;
   const match = (content: string) => {
     const { content: body, data } = parseHistoricalArticleDocument(content);
-    return articleRevisionFingerprint(body, data) === review.revision || legacyArticleRevisionFingerprint(body, data) === review.revision
+    return articleRevisionFingerprint(body, data) === review.revision || legacyArticleRevisionFingerprint(body, data) === review.revision || preDeclarationRevisionFingerprints(body, data).includes(review.revision)
       ? { body: stripArticleTitle(body, data.title), title: typeof data.title === 'string' ? data.title : undefined, reviewedAt: review.reviewed_at } : null;
   };
 

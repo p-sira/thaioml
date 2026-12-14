@@ -22,6 +22,7 @@ export interface ArticleData {
   editorial_section?: string | string[]
   review_status?: string
   abstract?: string
+  ai_assistance?: import('./ai-assistance').AiAssistance
   assigned_editor?: string
   assigned_reviewers?: string | string[]
   assigned_student_reviewers?: string | string[]

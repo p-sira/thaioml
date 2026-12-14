@@ -18,6 +18,7 @@ import { rehypeArticleSections } from './src/lib/rehype-article-sections';
 import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { pageSchema } from 'fumadocs-core/source/schema';
 import { z } from 'zod';
+import { aiAssistanceDeclaration, aiAssistanceValues } from './src/lib/ai-assistance';
 
 const terminology = buildTerminologyIndex(path.resolve('content/docs'));
 fs.mkdirSync('.source', { recursive: true });
@@ -74,6 +75,8 @@ export const { docs, meta } = defineDocs({
       editors: creditedUsers,
       contributor_names: z.record(z.string().regex(editorialUserId), z.string()).optional(),
       last_medical_review: z.string().optional(),
+      ai_assistance: z.preprocess(value => value === undefined ? undefined : aiAssistanceDeclaration({ ai_assistance: value }), z.enum(aiAssistanceValues).optional()),
+      ai_assisted: z.boolean().optional(),
     }),
   },
 });

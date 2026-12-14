@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Fragment, useId, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { getArticleCredits } from '@/lib/article-credits';
+import { aiAssistanceDeclaration, aiAssistanceDisclosure } from '@/lib/ai-assistance';
 import type { ArticlePublication } from '@/lib/article-publication';
 
 export default function ArticleCredits({ metadata, publication, compact = false, children, actions }: { metadata: Parameters<typeof getArticleCredits>[0]; publication?: ArticlePublication; compact?: boolean; children?: ReactNode; actions?: ReactNode }) {
@@ -14,7 +15,8 @@ export default function ArticleCredits({ metadata, publication, compact = false,
     ['Editors', credits.editors],
   ] as const;
 
-  const hasDetails = Boolean(publication || groups.some(([, names]) => names.length));
+  const disclosure = aiAssistanceDisclosure(aiAssistanceDeclaration({ ai_assistance: metadata.ai_assistance, ai_assisted: metadata.ai_assisted }), credits.authors.length > 0);
+  const hasDetails = Boolean(metadata.ai_assistance !== undefined || metadata.ai_assisted !== undefined || publication || groups.some(([, names]) => names.length));
   if (!hasDetails && (!compact || (!children && !actions))) return null;
 
   const details = (
@@ -47,6 +49,10 @@ export default function ArticleCredits({ metadata, publication, compact = false,
             <dd className="inline"><time dateTime={credits.last_medical_review}>{credits.last_medical_review}</time></dd>
           </div>
         )}
+        <div>
+          <dt className="inline font-medium text-foreground">AI assistance: </dt>
+          <dd className="inline">{disclosure}</dd>
+        </div>
       </dl>
   );
 

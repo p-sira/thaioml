@@ -3,6 +3,12 @@ import { render, screen, within } from '@testing-library/react';
 import ArticleCredits from '@/components/ArticleCredits';
 
 describe('Public article credits', () => {
+  it('describes AI drafting alongside credited authors without claiming independent review', () => {
+    render(<ArticleCredits metadata={{ ai_assistance: 'ai_drafted', authors: ['user_Sira'], contributor_names: { user_Sira: 'Sira' } }} />);
+    expect(screen.getByRole('link', { name: 'Sira' })).toBeInTheDocument();
+    expect(screen.getByText(/AI contributed to initial drafting or evidence synthesis/)).toHaveTextContent('The credited authors are responsible for the final content');
+    expect(screen.queryByText('Reviewers:')).not.toBeInTheDocument();
+  });
   it('shows compact article actions even without publication metadata or credits', () => {
     render(<ArticleCredits metadata={{}} compact><button>Share</button></ArticleCredits>);
     expect(screen.getByRole('button', { name: 'Share' })).toBeInTheDocument();
