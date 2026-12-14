@@ -61,7 +61,8 @@ Keep environment-specific values in environment variables or deployment secrets.
 | `DATABASE_URL` | Backend | PostgreSQL connection string |
 | `OPENROUTER_API_KEY_RAG` | Backend | RAG generation provider |
 | `HUGGINGFACE_API_KEY_EMBEDDING` | Backend | Embedding provider |
-| `CLERK_JWKS_URL` | Backend | JWT verification endpoint |
+| `CLERK_JWT_ISSUER` | Backend | Clerk Frontend API HTTPS origin and JWT issuer |
+| `CLERK_JWT_AUDIENCE` | Backend | Expected audience of the Clerk JWT template |
 
 Before adding a variable, check existing settings and deployment configuration. Publicly prefixed values must never contain secrets.
 

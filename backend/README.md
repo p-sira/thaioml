@@ -62,7 +62,7 @@ gcloud run deploy thaioml-backend \
   --region asia-southeast1 \
   --allow-unauthenticated \
   --port 8080 \
-  --set-env-vars "CLERK_JWKS_URL=https://<your-clerk-domain>/.well-known/jwks.json" \
+  --set-env-vars "CLERK_JWT_ISSUER=https://<your-clerk-domain>,CLERK_JWT_AUDIENCE=<template-audience>" \
   --set-secrets "DATABASE_URL=THAI_DB_URL:latest,OPENROUTER_API_KEY_RAG=OPENROUTER_API_KEY:latest,HUGGINGFACE_API_KEY_EMBEDDING=HF_API_KEY:latest"
 ```
 

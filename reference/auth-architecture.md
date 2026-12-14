@@ -30,17 +30,19 @@ const authState = await auth();
 const token = await authState.getToken({ template: 'jwt-ask-library' });
 ```
 
-The template supplies the role claims consumed by the backend, including `org_role` and `public_metadata.roles`. If the template or claim shape changes, update the frontend caller, backend verifier, Clerk configuration, and tests together.
+The template supplies the role claims consumed by the backend, including `org_role` and `public_metadata.roles`. Set the template's static `aud` claim to the value of `CLERK_JWT_AUDIENCE` for that environment. Configure `CLERK_JWT_ISSUER` with the exact HTTPS Clerk Frontend API origin in the template's `iss` claim. The backend derives the JWKS endpoint from that origin.
+
+For Cloud Run, set both values in the application's GitHub Actions repository variables. Add the audience in Clerk and confirm that a freshly issued template token contains the expected claims before deploying this verifier. Local development uses the same settings in the backend environment.
 
 ## Backend verification and roles
 
 `backend/src/backend/core/auth.py`:
 
 1. Reads the bearer token.
-2. Resolves its signing key through `CLERK_JWKS_URL`.
-3. Verifies the RS256 signature and expiration.
+2. Resolves the signing key from the configured issuer’s JWKS endpoint.
+3. Verifies the RS256 signature, issuer, audience, expiration, and subject.
 4. Collects roles from `org_role`, `public_metadata.roles`, or the supported compatibility claims.
-5. Returns `401` for authentication failures and `403` when no allowed role matches.
+5. Returns `401` for invalid tokens, `403` when no allowed role matches, and `503` when verification is unavailable.
 
 Use `require_role(...)` on protected routes. Do not decode tokens without signature verification, trust user-editable request data for roles, expose tokens in logs, or add a second identity authority.
 

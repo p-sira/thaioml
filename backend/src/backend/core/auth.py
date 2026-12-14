@@ -1,61 +1,81 @@
-import os
+from functools import lru_cache
 from typing import Annotated
+from urllib.parse import urlsplit
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
-
-security = HTTPBearer()
+from jwt.exceptions import (
+    InvalidTokenError,
+    PyJWKClientConnectionError,
+    PyJWKClientError,
+    PyJWKError,
+    PyJWKSetError,
+)
 
 from backend.core.config import settings
 
-# The frontend API's JWKS endpoint
-# E.g., https://clerk.yourdomain.com/.well-known/jwks.json
-# or for development: https://clerk.merry-camel-123.clerk.accounts.dev/.well-known/jwks.json
-CLERK_JWKS_URL = settings.clerk_jwks_url or os.environ.get("CLERK_JWKS_URL")
-jwks_client = PyJWKClient(CLERK_JWKS_URL, cache_keys=True) if CLERK_JWKS_URL else None
+security = HTTPBearer()
+
+
+@lru_cache(maxsize=1)
+def clerk_keys(issuer: str) -> PyJWKClient:
+    url = urlsplit(issuer)
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or url.username is not None
+        or url.path
+        or url.query
+        or url.fragment
+    ):
+        raise ValueError("Clerk issuer must be an HTTPS origin")
+    return PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=5)
 
 
 def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
 ):
-    """
-    Validates the Bearer token using Clerk's JWKS and returns the claims payload.
-    """
-    if not jwks_client:
+    """Verify the Clerk JWT intended for this API and return its claims."""
+    issuer = settings.clerk_jwt_issuer.strip().rstrip("/")
+    audience = settings.clerk_jwt_audience.strip()
+    try:
+        if not audience:
+            raise ValueError("Clerk audience is required")
+        keys = clerk_keys(issuer)
+    except ValueError:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="CLERK_JWKS_URL is not set in environment variables",
-        )
-
-    token = credentials.credentials
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is unavailable",
+        ) from None
 
     try:
-        signing_key = jwks_client.get_signing_key_from_jwt(token)
-        data = jwt.decode(
+        token = credentials.credentials
+        signing_key = keys.get_signing_key_from_jwt(token)
+        claims = jwt.decode(
             token,
             signing_key.key,
             algorithms=["RS256"],
-            options={"verify_aud": False},  # Set to True if we enforce audience
-            leeway=60,  # Add leeway for clock skew between frontend and backend
+            issuer=issuer,
+            audience=audience,
+            options={"require": ["exp", "sub"]},
+            leeway=5,
         )
-        return data
-    except jwt.exceptions.PyJWKClientError as error:
+        if not claims["sub"].strip():
+            raise InvalidTokenError("Empty subject")
+        return claims
+    except PyJWKClientConnectionError:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail=f"JWKS Error: {error!s}"
-        )
-    except jwt.exceptions.ExpiredSignatureError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired"
-        )
-    except jwt.exceptions.DecodeError as error:
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is unavailable",
+        ) from None
+    except (InvalidTokenError, PyJWKClientError, PyJWKError, PyJWKSetError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Decode Error: {error!s}",
-        )
-    except Exception as error:  # noqa: BLE001
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(error))
+            detail="Invalid authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
 
 
 def require_role(allowed_roles: list[str]):
@@ -72,7 +92,11 @@ def require_role(allowed_roles: list[str]):
         public_metadata = user_data.get("public_metadata", {}) or user_data.get(
             "publicMetadata", {}
         )
-        custom_roles = public_metadata.get("roles", [])
+        custom_roles = (
+            public_metadata.get("roles", [])
+            if isinstance(public_metadata, dict)
+            else []
+        )
 
         # Sometimes custom claims are placed at the root level of the JWT
         if not custom_roles:
@@ -85,10 +109,9 @@ def require_role(allowed_roles: list[str]):
             all_user_roles.append(custom_roles)
 
         if not any(role in allowed_roles for role in all_user_roles):
-            print(f"DEBUG: JWT Payload rejected: {user_data}")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied. Your roles ({all_user_roles}) do not match any of the required roles: {allowed_roles}. Please check your JWT payload.",
+                detail="Access denied",
             )
         return user_data
 

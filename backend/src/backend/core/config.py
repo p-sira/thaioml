@@ -12,9 +12,8 @@ class Settings(BaseSettings):
     openrouter_model_lookup: str = "qwen/qwen-2.5-72b-instruct:free"
     snomed_db_download_url: str = ""
     snomed_db_auth_token: str = ""
-    clerk_jwks_url: str = (
-        "https://amused-hermit-586.clerk.accounts.dev/.well-known/jwks.json"
-    )
+    clerk_jwt_issuer: str = ""
+    clerk_jwt_audience: str = ""
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore"

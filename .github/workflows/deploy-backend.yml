@@ -28,6 +28,14 @@ jobs:
           uv sync
           uv run pytest
 
+      - name: Check Clerk configuration
+        env:
+          CLERK_JWT_ISSUER: ${{ vars.CLERK_JWT_ISSUER }}
+          CLERK_JWT_AUDIENCE: ${{ vars.CLERK_JWT_AUDIENCE }}
+        run: |
+          : "${CLERK_JWT_ISSUER:?Set the CLERK_JWT_ISSUER repository variable}"
+          : "${CLERK_JWT_AUDIENCE:?Set the CLERK_JWT_AUDIENCE repository variable}"
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
@@ -40,6 +48,9 @@ jobs:
           service: thaioml-backend
           region: asia-southeast1
           source: ./backend
+          env_vars: |
+            CLERK_JWT_ISSUER=${{ vars.CLERK_JWT_ISSUER }}
+            CLERK_JWT_AUDIENCE=${{ vars.CLERK_JWT_AUDIENCE }}
           secrets: |
             DATABASE_URL=SUPABASE_DATABASE_URL:latest
             OPENROUTER_API_KEY_RAG=OPENROUTER_API_KEY_RAG:latest
