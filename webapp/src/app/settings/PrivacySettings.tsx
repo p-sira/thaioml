@@ -1,18 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import posthog from 'posthog-js'
 import { Button } from '@/components/ui/Button'
 import { statusMessageStyles } from '@/components/ui/FormField'
-import { getBrowserCookie, setBrowserCookie } from '@/lib/browserCookies'
-
-const CONSENT_MAX_AGE = 60 * 60 * 24 * 180
+import { getAnalyticsConsent, setAnalyticsConsent } from '@/lib/browserAnalytics'
 
 export default function PrivacySettings() {
-  const [consent, setConsent] = useState<string | null>(() => {
-    if (typeof document === 'undefined') return null;
-    return getBrowserCookie('cookie_consent');
-  })
+  const [consent, setConsent] = useState(getAnalyticsConsent)
   const [isSaving, setIsSaving] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -20,13 +14,7 @@ export default function PrivacySettings() {
     setIsSaving(true)
     setMessage('')
     
-    if (consent === 'granted') {
-      setBrowserCookie('cookie_consent', 'granted', CONSENT_MAX_AGE)
-      posthog.opt_in_capturing()
-    } else {
-      setBrowserCookie('cookie_consent', 'denied', CONSENT_MAX_AGE)
-      posthog.opt_out_capturing()
-    }
+    setAnalyticsConsent(consent === 'granted' ? 'granted' : 'denied')
     
     setTimeout(() => {
       setMessage('Privacy preferences updated successfully.')

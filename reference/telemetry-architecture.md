@@ -4,10 +4,8 @@ ThaiOML uses PostHog for client and server telemetry. Telemetry must not interru
 
 ## Client telemetry
 
-- `webapp/src/components/PostHogProvider.tsx` initializes `posthog-js` from public environment configuration.
-- Client capture defaults to disabled unless the `cookie_consent` cookie is `granted`.
-- `CookieBanner` and privacy settings call PostHog's opt-in and opt-out methods when consent changes.
-- Consent is shared through a cookie in production. Do not introduce a competing local-storage value.
+- `webapp/src/lib/browserAnalytics.ts` initializes PostHog after the shared `cookie_consent` cookie is `granted`. The event filter checks the cookie again before every capture, including after cookie expiry or a change in another tab.
+- The cookie banner and privacy settings update consent through the same helper.
 - New client events must remain behind the same consent decision.
 - The webapp uses `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` (with the legacy `NEXT_PUBLIC_POSTHOG_KEY` as a fallback) and `NEXT_PUBLIC_POSTHOG_HOST` for ingestion. Pageviews include client-side route changes.
 

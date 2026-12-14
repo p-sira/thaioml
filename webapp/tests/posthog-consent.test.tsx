@@ -33,34 +33,48 @@ test.each([null, 'denied', 'granted'])('pageview initialization respects consent
   await jest.isolateModulesAsync(async () => {
     const { default: isolatedPosthog } = await import('posthog-js');
     await import('@/components/PostHogProvider');
-    expect(isolatedPosthog.init).toHaveBeenCalledWith('test-project-token', expect.objectContaining({
-      capture_pageview: 'history_change',
-      opt_out_capturing_by_default: consent !== 'granted',
-    }));
+    if (consent === 'granted') {
+      expect(isolatedPosthog.init).toHaveBeenCalledWith('test-project-token', expect.objectContaining({
+        capture_pageview: 'history_change',
+        opt_out_capturing_by_default: true,
+      }));
+    } else {
+      expect(isolatedPosthog.init).not.toHaveBeenCalled();
+    }
   });
 });
 
-test('accepting the banner opts in and records the current pageview', () => {
+test('accepting the banner starts analytics and revoking consent stops capture', () => {
   render(<CookieBanner />);
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
-  expect(posthog.opt_in_capturing).toHaveBeenCalledTimes(1);
-  expect(posthog.capture).toHaveBeenCalledWith('$pageview');
   expect(document.cookie).toContain('cookie_consent=granted');
-});
+  const [, config] = jest.mocked(posthog.init).mock.calls[0];
+  config?.loaded?.(posthog);
+  expect(posthog.opt_in_capturing).toHaveBeenCalledWith({ captureEventName: false });
 
-test('declining the banner does not opt in or record a pageview', () => {
-  render(<CookieBanner />);
-  fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
-  expect(posthog.opt_in_capturing).not.toHaveBeenCalled();
-  expect(posthog.capture).not.toHaveBeenCalled();
-  expect(document.cookie).toContain('cookie_consent=denied');
-});
-
-test('revoking consent opts out of analytics', () => {
+  const filterEvent = config?.before_send;
+  if (typeof filterEvent !== 'function') throw new Error('Missing consent check');
+  const event = { event: '$pageview', properties: {} };
+  expect(filterEvent(event)).toBe(event);
+  document.cookie = 'cookie_consent=; path=/; max-age=0';
+  expect(filterEvent(event)).toBeNull();
   document.cookie = 'cookie_consent=granted; path=/';
   render(<PrivacySettings />);
   fireEvent.click(screen.getByRole('radio', { name: 'Opt-out' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save Preferences' }));
   expect(posthog.opt_out_capturing).toHaveBeenCalledTimes(1);
+  expect(document.cookie).toContain('cookie_consent=denied');
+  expect(filterEvent(event)).toBeNull();
+});
+
+test('declining the banner leaves analytics off on a first visit', async () => {
+  render(<CookieBanner />);
+  await jest.isolateModulesAsync(async () => {
+    const { default: isolatedPosthog } = await import('posthog-js');
+    await import('@/components/PostHogProvider');
+    expect(isolatedPosthog.init).not.toHaveBeenCalled();
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+  expect(posthog.capture).not.toHaveBeenCalled();
   expect(document.cookie).toContain('cookie_consent=denied');
 });

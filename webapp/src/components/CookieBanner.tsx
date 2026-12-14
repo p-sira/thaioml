@@ -1,33 +1,25 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import posthog from 'posthog-js'
-import { getBrowserCookie, setBrowserCookie } from '@/lib/browserCookies'
-
-const CONSENT_MAX_AGE = 60 * 60 * 24 * 180
+import { getAnalyticsConsent, setAnalyticsConsent } from '@/lib/browserAnalytics'
 
 export function CookieBanner() {
   const [show, setShow] = useState(false)
 
   useEffect(() => {
-    const consent = getBrowserCookie('cookie_consent')
-    if (!consent) {
+    if (!getAnalyticsConsent()) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setShow(true)
-    } else if (consent === 'granted') {
-      posthog.opt_in_capturing()
     }
   }, [])
 
   const accept = () => {
-    setBrowserCookie('cookie_consent', 'granted', CONSENT_MAX_AGE)
-    posthog.opt_in_capturing()
-    posthog.capture('$pageview')
+    setAnalyticsConsent('granted')
     setShow(false)
   }
 
   const decline = () => {
-    setBrowserCookie('cookie_consent', 'denied', CONSENT_MAX_AGE)
+    setAnalyticsConsent('denied')
     setShow(false)
   }
 
