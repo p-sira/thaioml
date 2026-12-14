@@ -107,3 +107,30 @@ def test_invalid_model_output_fails_explicitly(content):
         model.return_value.invoke.return_value = SimpleNamespace(content=content)
         with pytest.raises(ValueError):
             auto_link_terms("Article", MagicMock())
+
+
+def test_auto_link_excludes_media_from_prompt_and_keeps_original_body():
+    image_path = "/api/media/example/" + "b" * 64 + ".png"
+    body = (
+        "Clinical term.\n\n"
+        f'![Figure term]({image_path} "Restricted caption; CC BY-NC 4.0")\n'
+    )
+    terms = [
+        {"original_text": "Clinical term", "canonical_snomed_term": "Clinical term"},
+        {"original_text": "Figure term", "canonical_snomed_term": "Figure term"},
+    ]
+    (returned_body, links), prompt, calls = run_extraction(body, terms)
+    assert returned_body == body
+    assert "Clinical term" in prompt
+    assert "Figure term" not in prompt
+    assert "Restricted caption" not in prompt
+    assert image_path not in prompt
+    assert links == {"Clinical term": "123 | Clinical term"}
+    assert calls == 1
+
+
+def test_unsupported_media_never_reaches_auto_link_model():
+    with patch("backend.services.snomed.ChatOpenAI") as model:
+        with pytest.raises(ValueError, match="Unsupported article media"):
+            auto_link_terms("![Image](https://example.org/photo.jpg)", MagicMock())
+        model.assert_not_called()

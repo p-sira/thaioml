@@ -2,13 +2,19 @@ import glob
 import os
 
 import yaml
-from backend.core.config import settings
 from langchain_classic.indexes import SQLRecordManager, index
 from langchain_huggingface import HuggingFaceEndpointEmbeddings
 from langchain_postgres import PGVector
 from langchain_text_splitters import (
     MarkdownHeaderTextSplitter,
     RecursiveCharacterTextSplitter,
+)
+
+from backend.core.config import settings
+from backend.services.ai_text import (
+    AI_TEXT_POLICY,
+    AI_TEXT_POLICY_KEY,
+    article_ai_text,
 )
 
 
@@ -62,6 +68,7 @@ def load_documents(base_path: str):
             # We use the relative path as source
             rel_path = os.path.relpath(file_path, base_path)
             base_metadata = {
+                AI_TEXT_POLICY_KEY: AI_TEXT_POLICY,
                 "source": rel_path,
                 "title": metadata.get("title", ""),
                 "type": metadata.get("type", ""),
@@ -85,7 +92,7 @@ def load_documents(base_path: str):
             if synonyms:
                 metadata_text += f"Synonyms: {', '.join(synonyms)}\n"
 
-            md_content = metadata_text + "\n" + md_content
+            md_content = metadata_text + "\n" + article_ai_text(md_content)
 
             md_header_splits = markdown_splitter.split_text(md_content)
 

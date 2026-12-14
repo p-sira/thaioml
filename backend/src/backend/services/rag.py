@@ -6,7 +6,6 @@
 #   bound conversation history, and set upstream deadlines.
 # - Keep raw prompts and history out of telemetry and errors, and require analytics consent.
 
-from backend.core.config import settings
 from langchain_classic.chains import (
     create_history_aware_retriever,
     create_retrieval_chain,
@@ -24,6 +23,9 @@ from langchain_huggingface import HuggingFaceEndpointEmbeddings
 from langchain_openai import ChatOpenAI
 from langchain_postgres import PGVector
 from pydantic import SecretStr
+
+from backend.core.config import settings
+from backend.services.ai_text import AI_TEXT_POLICY, AI_TEXT_POLICY_KEY
 
 
 class RAGService:
@@ -57,7 +59,9 @@ class RAGService:
                 collection_name="thaioml_docs",
                 use_jsonb=True,
             )
-            retriever = self.vector_store.as_retriever(search_kwargs={"k": 4})
+            retriever = self.vector_store.as_retriever(
+                search_kwargs={"k": 4, "filter": {AI_TEXT_POLICY_KEY: AI_TEXT_POLICY}}
+            )
 
             self.llm = ChatOpenAI(
                 base_url="https://openrouter.ai/api/v1",

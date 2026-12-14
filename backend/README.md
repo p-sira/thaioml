@@ -44,6 +44,12 @@ This is the FastAPI backend for ThaiOML. It handles RAG (Retrieval-Augmented Gen
 
 ---
 
+### Article AI input
+
+Ask the Library remains paused. Its Markdown ingestion script (`python -m backend.scripts.ingest`, distinct from the SNOMED `ingest` command) and the active Auto Link service share a text-only filter. It excludes managed image markup, alt text, captions and media paths before embedding or model calls, including all third-party noncommercial figures. Ordinary teaching text and citation links remain; neither pipeline fetches image bytes. Unsupported image syntax fails closed. Retrieval accepts only chunks marked with the current text policy; reindex and reconcile a verified publication snapshot before reactivating RAG. Do not run indexing against production without explicit approval.
+
+---
+
 ## 2. Production Deployment (Google Cloud Run)
 
 The backend is containerized via a multi-stage Dockerfile utilizing Astral's official `uv` image.

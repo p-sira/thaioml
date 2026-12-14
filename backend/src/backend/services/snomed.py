@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, aliased
 
 from backend.core.config import settings
 from backend.models.snomed import SnomedConcept, SnomedDescription
+from backend.services.ai_text import article_ai_text
 
 FSN_TYPE_ID = 900000000000003001
 
@@ -129,6 +130,7 @@ Respond ONLY with the exact English terms, each enclosed in <term> tags. For exa
 def auto_link_terms(
     body: str, db: Session, title: str | None = None, snomed_id: str | None = None
 ) -> tuple[str, dict[str, str]]:
+    text = article_ai_text(body)
     if not settings.openrouter_api_key_lookup:
         raise ValueError("OpenRouter API key missing.")
 
@@ -150,7 +152,7 @@ Output ONLY a valid JSON array of objects with keys "original_text" and "canonic
 Do not wrap in markdown blocks, just return raw JSON.
 
 Text:
-{body}
+{text}
 """
 
     response = snomed_llm.invoke(prompt_text)
@@ -185,7 +187,7 @@ Text:
     for item in extracted_terms:
         orig = item.get("original_text", "").strip()
         canon = item.get("canonical_snomed_term", "").strip()
-        if not orig or orig not in body or orig in ambiguous_phrases:
+        if not orig or orig not in text or orig in ambiguous_phrases:
             continue
 
         key = canon.lower()
