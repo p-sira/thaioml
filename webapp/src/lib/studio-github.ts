@@ -3,7 +3,7 @@ import { ArticleInputError } from './article-input-error';
 
 import { Octokit } from 'octokit';
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
-import { parseArticleDocument, parseHistoricalArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
+import { type ArticleDocument, parseArticleDocument, parseHistoricalArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { readArticleFrontmatter } from '@/lib/article-frontmatter';
 import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
@@ -22,16 +22,20 @@ import type { ArticleComparison, ArticleComparisonBase } from '@/lib/article-com
 
 const getOctokit = () => new Octokit({
   auth: githubToken(),
-  // Surface rate limits promptly and check ambiguous branch writes ourselves.
+  // Writes are already sequential. Avoid Octokit's cross-request timer queue
+  // in Workers and surface rate limits and ambiguous branch writes directly.
   retry: { enabled: false },
-  throttle: { onRateLimit: () => false, onSecondaryRateLimit: () => false },
+  throttle: { enabled: false },
 });
 
 async function getEditorialStore(octokit: Octokit) {
   const repository = getEditorialRepository();
-  const { data } = await octokit.rest.repos.get(repository);
+  const [{ data }, sha] = await Promise.all([
+    octokit.rest.repos.get(repository),
+    branchHead(octokit, repository, editorialBranch),
+  ]);
   if (!data.private || data.visibility !== 'private') throw new Error('The editorial repository must be private.');
-  return { repository, sha: await branchHead(octokit, repository, editorialBranch) };
+  return { repository, sha };
 }
 
 async function editorialUser() {
@@ -51,9 +55,8 @@ async function reviewerRoles(userId: string) {
   return rolesFromMetadata(user.publicMetadata);
 }
 
-async function withContributorNames(previous: string | null, content: string) {
-  const { data, content: body } = parseArticleDocument(content);
-  const saved = previous ? parseArticleDocument(previous).data.contributor_names : undefined;
+async function withContributorNames(previous: ArticleDocument | null, { data, content: body }: ArticleDocument) {
+  const saved = previous?.data.contributor_names;
   const ids = new Set([
     ...['active_author', 'assigned_editor', 'assigned_student_reviewers', 'assigned_reviewers', 'authors', 'editors', 'student_reviewers', 'reviewers']
       .flatMap(key => names(data[key])),
@@ -107,18 +110,10 @@ async function readEditorialSource(octokit: Octokit, repository: Repository, fil
   return { content: null, sha: null, draftSha: undefined };
 }
 
-function withMediaInventory(content: string, inventory: MediaInventory) {
-  const parsed = parseArticleDocument(content);
-  if (Object.keys(inventory).length) parsed.data.media_inventory = inventory;
-  else delete parsed.data.media_inventory;
-  return stringifyArticleDocument(parsed.content, parsed.data);
-}
-
-function trustedMediaDocument(previous: string | null, proposed: string, filePath: string) {
-  const inventory = mediaInventory(previous ? parseArticleDocument(previous).data.media_inventory : undefined);
-  const parsed = parseArticleDocument(proposed);
-  validateArticleMedia(parsed.content, articleSlug(filePath), inventory);
-  return withMediaInventory(proposed, inventory);
+function withMediaInventory(document: ArticleDocument, inventory: MediaInventory) {
+  if (Object.keys(inventory).length) document.data.media_inventory = inventory;
+  else delete document.data.media_inventory;
+  return document;
 }
 
 function commitIdentity(user: NonNullable<Awaited<ReturnType<typeof currentUser>>>) {
@@ -136,17 +131,18 @@ async function editableMediaDraft(filePath: string, expectedSha: string) {
   const draft = await readFile(octokit, repository, filePath, head);
   if (!draft) throw new ArticleInputError('Save the editorial draft before managing images.');
   assertExpectedRevision(draft.sha, expectedSha);
-  const { data, content: body } = parseArticleDocument(draft.content);
+  const document = parseArticleDocument(draft.content);
+  const { data } = document;
   const editor = canEditEditorialMetadata(data, actor);
   const author = actor.roles.includes('author') && typeof data.active_author === 'string' && data.active_author === actor.userId;
   if ((!editor && !author) || !['accepted', 'drafting', 'in_review', 'approved'].includes(data.review_status)) {
     throw new ArticleInputError('Only the active author or an editor may manage images in a saved draft.');
   }
-  return { octokit, repository, head, draft, body, inventory: mediaInventory(data.media_inventory), slug: articleSlug(filePath), identity: commitIdentity(user) };
+  return { octokit, repository, head, draft, document, inventory: mediaInventory(data.media_inventory), slug: articleSlug(filePath), identity: commitIdentity(user) };
 }
 
 export async function uploadArticleMedia(filePath: string, expectedSha: string, form: FormData) {
-  const { octokit, repository, head, draft, inventory, slug, identity } = await editableMediaDraft(filePath, expectedSha);
+  const { octokit, repository, head, draft, document, inventory, slug, identity } = await editableMediaDraft(filePath, expectedSha);
   if (form.get('rightsConfirmed') !== 'true') throw new ArticleInputError('Confirm permission to use the image and patient privacy before uploading.');
   const image = await attachmentImage(form);
   const { id, bytes } = image;
@@ -158,7 +154,8 @@ export async function uploadArticleMedia(filePath: string, expectedSha: string, 
     return { ...draft, src: mediaPath(slug, id) };
   }
   if (Object.keys(inventory).length >= 20) throw new ArticleInputError('Remove unused uploads before adding more images (20 per article).');
-  const content = withMediaInventory(draft.content, { ...inventory, [id]: 'available' });
+  withMediaInventory(document, { ...inventory, [id]: 'available' });
+  const content = stringifyArticleDocument(document.content, document.data);
   // The image and its inventory entry are committed atomically against the
   // same branch head used for authorization. No orphaned live files on conflict.
   await commitEditorialFiles(octokit, repository, head, [
@@ -169,9 +166,9 @@ export async function uploadArticleMedia(filePath: string, expectedSha: string, 
 }
 
 export async function removeArticleMedia(filePath: string, expectedSha: string, id: string, report: (stage: string) => void = () => {}) {
-  const { octokit, repository, head, draft, body, inventory, slug, identity } = await editableMediaDraft(filePath, expectedSha);
-  const next = removeUnusedMedia(body, slug, inventory, id);
-  const content = withMediaInventory(draft.content, next);
+  const { octokit, repository, head, document, inventory, slug, identity } = await editableMediaDraft(filePath, expectedSha);
+  withMediaInventory(document, removeUnusedMedia(document.content, slug, inventory, id));
+  const content = stringifyArticleDocument(document.content, document.data);
   const changes: GitChange[] = [{ path: filePath, content }];
   // Inherited public images have no private file. Never delete from the
   // published media via this operation, even when removing their entry.
@@ -197,7 +194,7 @@ export async function readArticleMedia(slug: string, id: string) {
 }
 
 export async function saveMarkdownFile(filePath: string, content: string, message: string, expectedSha?: string | null, reviewRequest?: ReviewRequest, report: (stage: string) => void = () => {}) {
-  validateCitationDocument(content);
+  const proposed = validateCitationDocument(content);
   assertArticlePath(filePath);
   const { user, actor } = await editorialUser();
   report('open the private content repository');
@@ -207,14 +204,20 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
     report('read the saved article');
     const initial = await readEditorialSource(octokit, repository, filePath, head);
     assertExpectedRevision(initial.sha, expectedSha);
-    if (initial.content && !canAccessEditorialDocument(initial.content, actor, !initial.draftSha)) {
+    const previous = initial.content ? parseArticleDocument(initial.content) : null;
+    const canAccess = initial.draftSha ? canAccessEditorialMetadata : canEditEditorialMetadata;
+    if (previous && !canAccess(previous.data, actor)) {
       throw new ArticleInputError('You are not assigned to this article.');
     }
     if (reviewRequest && !initial.draftSha) throw new ArticleInputError('Save the editorial draft before recording a review.');
     report('validate contributor and review details');
-    const proposed = trustedMediaDocument(initial.content, content, filePath);
-    const prepared = await prepareEditorialDocument({ previous: initial.content, proposed, actor, request: reviewRequest, reviewerRoles, reviewSourceCommit: head });
-    const canonical = await withContributorNames(initial.content, prepared);
+    const inventory = mediaInventory(previous?.data.media_inventory);
+    validateArticleMedia(proposed.content, articleSlug(filePath), inventory);
+    const prepared = await prepareEditorialDocument({ previous, proposed, actor, request: reviewRequest, reviewerRoles, reviewSourceCommit: head });
+    const canonical = await withContributorNames(previous, withMediaInventory(prepared, inventory));
+    if (initial.draftSha && canonical === initial.content) {
+      return { success: true, content: canonical, sha: initial.draftSha };
+    }
     await commitEditorialFiles(octokit, repository, head, [{ path: filePath, content: canonical }],
       message || `Update ${filePath}`, commitIdentity(user), report);
     return { success: true, content: canonical, sha: gitBlobSha(Buffer.from(canonical)) };
@@ -302,7 +305,7 @@ export async function getArticleComparison(filePath: string, base: ArticleCompar
 }
 
 export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null, report: (stage: string) => void = () => {}) {
-  validateCitationDocument(content);
+  const proposed = validateCitationDocument(content);
   assertArticlePath(oldPath);
   assertArticlePath(newPath, 'articles');
   if (oldPath.replace(/^editorial\//, 'articles/') !== newPath) throw new ArticleInputError('Invalid publication destination.');
@@ -316,13 +319,12 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   if (!source.draftSha && !canOverrideEditorialStage(actor.roles)) throw new ArticleInputError('Save the editorial draft before publishing.');
   assertExpectedRevision(source.sha, expectedSha);
   report('validate contributor and review details');
-  content = trustedMediaDocument(source.content, content, oldPath);
-  content = await prepareEditorialDocument({ previous: source.content, proposed: content, actor, publishing: true, reviewerRoles });
-  content = await withContributorNames(source.content, content);
+  const previous = source.content ? parseArticleDocument(source.content) : null;
   const slug = articleSlug(oldPath);
-  const inventory = mediaInventory(source.content ? parseArticleDocument(source.content).data.media_inventory : undefined);
-  const publishedInventory = publicationMedia(parseArticleDocument(content).content, slug, inventory);
-  content = withMediaInventory(content, publishedInventory);
+  const inventory = mediaInventory(previous?.data.media_inventory);
+  const publishedInventory = publicationMedia(proposed.content, slug, inventory);
+  const prepared = await prepareEditorialDocument({ previous, proposed, actor, publishing: true, reviewerRoles });
+  content = await withContributorNames(previous, withMediaInventory(prepared, publishedInventory));
   const identity = commitIdentity(user);
 
   // Everything is resolved against one immutable content-repository commit.

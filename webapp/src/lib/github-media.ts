@@ -62,12 +62,11 @@ export async function listGitImages(octokit: Octokit, repository: Repository, di
 /** A single fast-forward commit changes all files or none. No force pushes.
  * If another writer advances the branch, updateRef rejects the stale parent.
  */
-export async function commitFiles(octokit: Octokit, repository: Repository, branch: string, head: string, changes: GitChange[], message: string, identity: CommitIdentity,
-  augment?: (oldRoot: string, stagedTree: Promise<GitTree>) => Promise<{ path: string; content: string | null }[]>,
+export async function commitFiles(octokit: Octokit, repository: Repository, branch: string, { head, baseTree }: { head: string; baseTree: string },
+  changes: GitChange[], message: string, identity: CommitIdentity,
+  augment: (stagedTree: Promise<GitTree>) => Promise<{ path: string; content: string | null }[]>,
   report: (stage: string) => void = () => {},
 ) {
-  report('stage the article changes');
-  const { data: parent } = await octokit.rest.git.getCommit({ ...repository, commit_sha: head });
   const tree: ({ path: string; mode: '100644'; type: 'blob' } & ({ sha: string | null } | { content: string }))[] = [];
   for (const change of changes) {
     const entry = { path: change.path, mode: '100644', type: 'blob' } as const;
@@ -85,10 +84,10 @@ export async function commitFiles(octokit: Octokit, repository: Repository, bran
     tree.push({ ...entry, sha });
   }
   report('stage the article and prepare the Studio index');
-  const stagedTree = octokit.rest.git.createTree({ ...repository, base_tree: parent.tree.sha, tree }).then(({ data }) => data);
-  const [nextTree, additions] = await Promise.all([stagedTree, augment?.(parent.tree.sha, stagedTree)]);
+  const stagedTree = octokit.rest.git.createTree({ ...repository, base_tree: baseTree, tree }).then(({ data }) => data);
+  const [nextTree, additions] = await Promise.all([stagedTree, augment(stagedTree)]);
   let finalTree = nextTree.sha;
-  if (additions?.length) {
+  if (additions.length) {
     report('stage the Studio index');
     const { data } = await octokit.rest.git.createTree({
       ...repository, base_tree: finalTree,

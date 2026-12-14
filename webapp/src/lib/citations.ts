@@ -49,6 +49,7 @@ export const citationMarkdown = new MarkdownIt({ html: true });
 installCitationRule(citationMarkdown);
 
 export function citationGroups(markdown: string): string[][] {
+  if (!markdown.includes('[@')) return [];
   const groups: string[][] = [];
   const walk = (tokens: Token[]) => {
     for (const token of tokens) {
@@ -100,8 +101,9 @@ export function numberReferences(references: ArticleReference[], groups: string[
   return new Map(ids.map((id, index) => [id, index + 1]));
 }
 
-export function validateCitationDocument(content: string): void {
-  const { data, content: body } = parseArticleDocument(content);
-  const errors = citationErrors(data.references, citationGroups(body));
+export function validateCitationDocument(content: string) {
+  const document = parseArticleDocument(content);
+  const errors = citationErrors(document.data.references, citationGroups(document.content));
   if (errors.length) throw new ArticleInputError(errors.join('\n'));
+  return document;
 }

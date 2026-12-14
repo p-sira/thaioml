@@ -250,6 +250,20 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(localStorage.length).toBe(0);
   });
 
+  it('stops showing Saved and backs up new edits against the confirmed revision', async () => {
+    render(<Editor initialContent={sampleMarkdown} initialSha="original" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: 'First edit.' } }));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: 'Second edit.' } }));
+    expect(screen.getByRole('button', { name: /save to github/i })).toBeEnabled();
+    expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!)).toMatchObject({
+      baseSha: 'saved-sha', body: expect.stringContaining('Second edit.'),
+    });
+  });
+
   it('explains a save request that exceeds the Server Action size limit', async () => {
     const source = stringifyArticleDocument('# Draft\n', {
       review_status: 'drafting',

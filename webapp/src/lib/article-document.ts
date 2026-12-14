@@ -59,6 +59,8 @@ function parseDocument(source: string, historical: boolean) {
   return { data, content: firstLine === undefined ? content : lines.slice(0, firstLine).join('').replace(/(?:\r?\n)+$/, '\n') };
 }
 
+export type ArticleDocument = ReturnType<typeof parseArticleDocument>;
+
 export function parseArticleDocument(source: string) {
   return parseDocument(source, false);
 }

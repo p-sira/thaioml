@@ -1,6 +1,6 @@
 import { ArticleInputError } from './article-input-error';
 import { createHash } from 'node:crypto';
-import { parseArticleDocument, stringifyArticleDocument } from './article-document';
+import { type ArticleDocument, parseArticleDocument, stringifyArticleDocument } from './article-document';
 import { validateArticleSynonyms } from './article-synonyms';
 import { terminologyLinks } from './terminology';
 import MarkdownIt from 'markdown-it';
@@ -83,22 +83,22 @@ export function canAccessEditorialDocument(content: string, actor: EditorialActo
  * The caller supplies a role lookup for the selected reviewer (including proxies).
  */
 export async function prepareEditorialDocument({
-  previous, proposed, actor, request, publishing = false, reviewerRoles,
+  previous: old, proposed, actor, request, publishing = false, reviewerRoles,
   now = new Date(), reviewSourceCommit,
 }: {
-  previous: string | null;
-  proposed: string;
+  previous: ArticleDocument | null;
+  proposed: ArticleDocument;
   actor: EditorialActor;
   request?: ReviewRequest;
   publishing?: boolean;
   reviewerRoles: (userId: string) => Promise<string[]>;
   now?: Date;
   reviewSourceCommit?: string;
-}): Promise<string> {
+}): Promise<ArticleDocument> {
   if (!actor.userId || !actor.roles.some(isEditorialRole)) throw new ArticleInputError('Forbidden');
-  const old = previous ? parseArticleDocument(previous) : null;
   const before = old?.data ?? {};
-  const { data, content: body } = parseArticleDocument(proposed);
+  const { content: body } = proposed;
+  const data = { ...proposed.data };
   if (!validateArticleSynonyms(data.synonyms)) throw new ArticleInputError('Synonyms must be a list of nonempty strings.');
   terminologyLinks(data.snomed_links);
   const editor = canEditEditorialMetadata(old ? before : data, actor);
@@ -179,14 +179,17 @@ export async function prepareEditorialDocument({
   }
   const studentAssignments = names(data.assigned_student_reviewers);
   const professionalAssignments = names(data.assigned_reviewers);
-  const current = articleRevisionFingerprint(body, data);
-  const priorRevision = old ? articleRevisionFingerprint(old.content, before) : null;
-  const changed = priorRevision !== current;
+  // Rendering both revisions is expensive. Ordinary drafts without review
+  // history only need it when a permission or workflow check asks for it.
+  let revision: string | undefined;
+  let changed: boolean | undefined;
+  const currentRevision = () => revision ??= articleRevisionFingerprint(body, data, authors);
+  const revisionChanged = () => changed ??= !old || articleRevisionFingerprint(old.content, before) !== currentRevision();
   const active = author && data.active_author === actor.userId;
   const assignedReviewer = (actor.roles.includes('reviewer') && professionalAssignments.includes(actor.userId))
     || (actor.roles.includes('student_reviewer') && studentAssignments.includes(actor.userId));
   if (!editor && !active && !assignedReviewer) throw new ArticleInputError('You are not assigned to this article.');
-  if (!editor && !active && changed) throw new ArticleInputError('Reviewers may annotate an article but may not edit its content.');
+  if (!editor && !active && revisionChanged()) throw new ArticleInputError('Reviewers may annotate an article but may not edit its content.');
   if (!editor && status !== oldStatus && !(active && (
     (oldStatus === 'accepted' && status === 'drafting')
     || (oldStatus === 'drafting' && status === 'in_review')
@@ -196,7 +199,7 @@ export async function prepareEditorialDocument({
   // Never trust client-supplied review history, dates or reviewer credits.
   const records = articleReviewHistory(before.review_history);
   if (request) {
-    if (!old || changed || !['in_review', 'approved'].includes(oldStatus) || status !== oldStatus || publishing) {
+    if (!old || revisionChanged() || !['in_review', 'approved'].includes(oldStatus) || status !== oldStatus || publishing) {
       throw new ArticleInputError('Save the article in review before recording a review of that revision.');
     }
     if (request.confirmed !== true || !['student', 'professional'].includes(request.kind)
@@ -212,6 +215,7 @@ export async function prepareEditorialDocument({
     const role = request.kind === 'student' ? 'student_reviewer' : 'reviewer';
     const roles = reviewer === actor.userId ? actor.roles : await reviewerRoles(reviewer);
     if (!roles.includes(role)) throw new ArticleInputError('The reviewer does not have the required review role.');
+    const current = currentRevision();
     if (!records.some(record => record.kind === request.kind && record.reviewer === reviewer && record.revision === current)) {
       const record: ReviewRecord = { reviewer, kind: request.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.userId };
       if (reviewSourceCommit && /^[a-f0-9]{40}$/.test(reviewSourceCommit)) record.source_commit = reviewSourceCommit;
@@ -222,21 +226,21 @@ export async function prepareEditorialDocument({
 
   // A changed approved article returns to drafting; an old approval is never
   // silently transferred to a modified revision.
-  const currentReviews = records.filter(record => record.revision === current
+  const currentReviews = records.filter(record => record.revision === currentRevision()
     && !authors.includes(record.reviewer) && data.active_author !== record.reviewer);
   const formal = currentReviews.filter(record => record.kind === 'professional');
   if (publishing) {
-    if (!editor || status !== 'published' || (!overrideStage && (oldStatus !== 'approved' || changed))) {
+    if (!editor || status !== 'published' || (!overrideStage && (oldStatus !== 'approved' || revisionChanged()))) {
       throw new ArticleInputError('Publish only a saved approved revision.');
     }
   } else {
     if (status === 'published') throw new ArticleInputError('Use the publication workflow to publish.');
     if (status === 'approved' && oldStatus !== 'approved' && !request) {
-      if (!editor || (!overrideStage && (!old || oldStatus !== 'in_review' || changed))) {
+      if (!editor || (!overrideStage && (!old || oldStatus !== 'in_review' || revisionChanged()))) {
         throw new ArticleInputError('An editor must approve the saved revision in review.');
       }
     }
-    if (changed && oldStatus === 'approved' && !request && (!overrideStage || status === oldStatus)) status = 'drafting';
+    if (oldStatus === 'approved' && !request && (!overrideStage || status === oldStatus) && revisionChanged()) status = 'drafting';
   }
   if ((!overrideStage || request) && ['in_review', 'approved', 'published'].includes(status) && (!authors.length || !authors.includes(String(data.active_author)))) {
     throw new ArticleInputError('Credit the responsible active author before submitting for review.');
@@ -247,5 +251,5 @@ export async function prepareEditorialDocument({
   data.reviewers = [...new Set(formal.map(record => record.reviewer))];
   if (formal.length) data.last_medical_review = formal.map(record => record.reviewed_at).sort().at(-1)!.slice(0, 10);
   else delete data.last_medical_review;
-  return stringifyArticleDocument(body, data);
+  return { content: body, data };
 }

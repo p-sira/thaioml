@@ -146,8 +146,6 @@ export default function Editor({
   const [mappingDialog, setMappingDialog] = useState<{ phrase: string; adding: boolean; matchCase?: boolean } | null>(null);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [snomedCandidates, setSnomedCandidates] = useState<SnomedCandidate[]>([]);
-  const [savedContent, setSavedContent] = useState(initialContent);
-  const [savedSha, setSavedSha] = useState(initialSha);
   const [isStaged, setIsStaged] = useState(initialIsStaged);
   const [bodySnapshot, setBodySnapshot] = useState<{ body: string; editorMarkdown: string } | null>(null);
   const [rawMarkdown, setRawMarkdown] = useState<string | null>(null);
@@ -191,7 +189,16 @@ export default function Editor({
   // Frontmatter state
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [frontmatter, setFrontmatter] = useState<Record<string, any>>(() => initialDocument.data);
-  const savedDocument = useMemo(() => parseArticleDocument(savedContent), [savedContent]);
+  const [{ source: savedContent, document: savedDocument, sha: savedSha }, setSaved] = useState({
+    source: initialContent, document: initialDocument, sha: initialSha,
+  });
+
+  function acceptSavedArticle(source: string, sha: string | null) {
+    const document = parseArticleDocument(source);
+    setSaved({ source, document, sha });
+    setFrontmatter(document.data);
+    return document;
+  }
 
   const [selectedContributors, setSelectedContributors] = useState<Record<string, string>>({});
   const contributorLabel = (id: string) => selectedContributors[id] || frontmatter.contributor_names?.[id] || 'Contributor';
@@ -353,14 +360,21 @@ export default function Editor({
     if (editor) updateSnomedMappings(editor, matcher);
   }, [editor, matcher]);
 
+  // ProseMirror replaces the document on edits. Selection and save status
+  // updates can reuse its Markdown without serializing the whole article.
+  const editorDoc = editor?.state.doc;
+  const editorMarkdown = useMemo((): string => {
+    // @ts-expect-error tiptap-markdown extends storage dynamically
+    return editorDoc ? editor.storage.markdown.getMarkdown() : '';
+  }, [editor, editorDoc]);
+
   // Capture the initial document when TipTap supplies a new editor instance.
   // Its create event is asynchronous; an immediate save must still preserve
   // the original Markdown. React retries this render with the new snapshot.
   const [initializedEditor, setInitializedEditor] = useState<typeof editor>(null);
   if (editor && editor !== initializedEditor) {
     setInitializedEditor(editor);
-    // @ts-expect-error tiptap-markdown extends storage dynamically
-    setBodySnapshot({ body: initialBody, editorMarkdown: editor.storage.markdown.getMarkdown() });
+    setBodySnapshot({ body: initialBody, editorMarkdown });
     setCitationGroups(editorCitationGroups(editor.state.doc));
   }
 
@@ -450,14 +464,18 @@ export default function Editor({
 
   // Preserve the exact saved body when the editor has not changed it. The
   // Markdown serializer cannot round-trip every supported article construct.
-  // @ts-expect-error tiptap-markdown extends storage dynamically
-  const editorMarkdown: string = editor?.storage.markdown.getMarkdown() ?? '';
   const richBodyChanged = bodySnapshot !== null && editorMarkdown !== bodySnapshot.editorMarkdown;
   const richBody = richBodyChanged ? editorMarkdown : bodySnapshot?.body ?? initialBody;
   const body = rawMarkdown ?? richBody;
   const hasUnsavedChanges = body !== savedDocument.content
     || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
     || JSON.stringify(comments) !== JSON.stringify(savedDocument.data.comments ?? []);
+  const showSaved = saveSuccess && !hasUnsavedChanges;
+  useEffect(() => {
+    if (!saveSuccess) return;
+    const timer = setTimeout(() => setSaveSuccess(false), 3000);
+    return () => clearTimeout(timer);
+  }, [saveSuccess]);
   const browserDrafts = useBrowserDrafts(
     currentUser && normalizedUser.id !== 'usr_anon' ? normalizedUser.id : null,
     filePath, savedSha, body, frontmatter, comments, Boolean(editor) && hasUnsavedChanges,
@@ -843,18 +861,15 @@ export default function Editor({
         throw new Error('This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.');
       }
       const result = await (publishing ? moveMarkdownFile(...publishArgs) : saveMarkdownFile(...saveArgs)).catch(() => {
-        throw new Error('Studio did not receive a save confirmation. The server may be temporarily overloaded, your connection may have been interrupted, or Studio may have been updated. Your edits are still open. Check the saved revision in another tab before retrying. If Studio has been updated, copy your edits or recover them from Browser drafts after reloading.');
+        throw new Error('Studio did not receive a save confirmation. Your edits are still open. Please verify the saved revision in another tab before retrying. If you need to reload, copy your edits first or recover them from Browser drafts.');
       });
       if (!result.success) throw new Error(result.error);
+      const canonical = acceptSavedArticle(result.content, result.sha ?? null);
+      browserDrafts.saved();
       if (publishing) {
-        diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: parseArticleDocument(result.content).content }) };
-        browserDrafts.saved();
-        setSavedContent(result.content);
-        setSavedSha(result.sha ?? null);
-        setFrontmatter(parseArticleDocument(result.content).data);
+        diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: canonical.content }) };
         setMessageDialog({ title: 'Article published', message: 'Article published to the content repository. The public library will update after the next successful deployment.', published: true });
       } else {
-        const canonical = parseArticleDocument(result.content);
         const review = latestArticleReview(canonical.data.review_history);
         if (reviewRequest && review && JSON.stringify(review) !== JSON.stringify(latestArticleReview(savedDocument.data.review_history))) {
           diffCache.current.reviewed = {
@@ -862,17 +877,12 @@ export default function Editor({
             promise: Promise.resolve({ body: canonical.content, reviewedAt: review.reviewed_at }),
           };
         }
-        browserDrafts.saved();
-        setSavedContent(result.content);
-        setSavedSha(result.sha ?? null);
         setIsStaged(true);
         if (rawMode) setRawMarkdown(canonical.content);
         else setBodySnapshot({ body: canonical.content, editorMarkdown });
-        setFrontmatter(canonical.data);
         setComments(Array.isArray(canonical.data.comments) ? canonical.data.comments : []);
         setReviewConfirmed(false);
         setSaveSuccess(true);
-        setTimeout(() => setSaveSuccess(false), 3000);
       }
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Error saving document to GitHub');
@@ -896,9 +906,7 @@ export default function Editor({
       const response = await fetch('/api/media', { method: 'POST', body: form });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Image upload failed.');
-      setSavedContent(result.content);
-      setSavedSha(result.sha);
-      setFrontmatter(parseArticleDocument(result.content).data);
+      acceptSavedArticle(result.content, result.sha);
       return result.src as string;
     } finally {
       setIsSaving(false);
@@ -911,9 +919,7 @@ export default function Editor({
     try {
       const result = await removeArticleMedia(filePath, savedSha, id);
       if (!result.success) throw new Error(result.error);
-      setSavedContent(result.content);
-      setSavedSha(result.sha);
-      setFrontmatter(parseArticleDocument(result.content).data);
+      acceptSavedArticle(result.content, result.sha);
     } finally {
       setIsSaving(false);
     }
@@ -1423,7 +1429,7 @@ export default function Editor({
               onClick={() => handleSave()}
               disabled={isSaving || isLinking || isSuggesting || diffMode}
               className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
-                saveSuccess
+                showSaved
                   ? 'bg-emerald-600 text-white'
                   : 'bg-foreground text-background hover:opacity-90 disabled:opacity-50'
               }`}
@@ -1433,7 +1439,7 @@ export default function Editor({
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   Saving...
                 </>
-              ) : saveSuccess ? (
+              ) : showSaved ? (
                 <>
                   <Check className="w-3.5 h-3.5" />
                   Saved!

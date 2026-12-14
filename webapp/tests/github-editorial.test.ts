@@ -334,6 +334,52 @@ describe('Editorial server actions', () => {
     expect(fetchGitHub).toHaveBeenCalledTimes(3);
   });
 
+  it('checks the saved SHA but skips indexing and writes for an unchanged canonical draft', async () => {
+    signIn('sira', ['editor']);
+    const saved = await saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha');
+    getContent.mockResolvedValue(stored(saved.content, saved.sha));
+    jest.clearAllMocks();
+
+    await expect(saveMarkdownFile(draftPath, saved.content, 'Save', 'old-sha')).rejects.toThrow('Reload');
+    await expect(saveMarkdownFile(draftPath, saved.content, 'Save', saved.sha)).resolves.toEqual(saved);
+    expect(getContent).toHaveBeenCalledTimes(2);
+    expect(getCommit).not.toHaveBeenCalled();
+    expect(createTree).not.toHaveBeenCalled();
+    expect(updateRef).not.toHaveBeenCalled();
+    expect(getUserList).not.toHaveBeenCalled();
+  });
+
+  it('reuses the pinned directory listing when replacing a single indexed draft', async () => {
+    signIn('sira', ['editor']);
+    const nextOid = 'b'.repeat(40);
+    const head = 'c'.repeat(40);
+    const other = { path: 'editorial/other.md', data: { title: 'Other' } };
+    const text = indexJson([{ path: draftPath, data: { title: 'Bacteria' } }, other]);
+    const manifest = indexJson({
+      version: indexVersion, tree: treeOid, count: 2, shards: [gitBlobSha(Buffer.from(text))],
+      dashboard: 'd'.repeat(40),
+    });
+    getRef.mockResolvedValue({ data: { object: { sha: head } } });
+    getContent.mockImplementation(async ({ path }) => path === manifestPath
+      ? { data: { ...stored(manifest).data, encoding: 'base64' } } : stored(draft));
+    getTree.mockResolvedValueOnce({ data: { tree: [{ path: 'editorial', type: 'tree', sha: treeOid }] } })
+      .mockResolvedValueOnce({ data: { tree: [
+        { path: 'bacteria.md', sha: gitBlobSha(Buffer.from(draft)), mode: '100644', type: 'blob' },
+        { path: 'other.md', sha: 'e'.repeat(40), mode: '100644', type: 'blob' },
+      ] } });
+    createTree.mockResolvedValueOnce({ data: { ...stagedRoot, tree: [{ path: 'editorial', type: 'tree', sha: nextOid }] } });
+    fetchGitHub.mockResolvedValueOnce(githubResult({ p0: { text, isTruncated: false } }));
+
+    await saveMarkdownFile(draftPath, draft.replace('title: Bacteria', 'title: Updated'), 'Save', 'saved-sha');
+    expect(getTree.mock.calls.map(([{ tree_sha }]) => tree_sha)).toEqual(['parent-tree', treeOid]);
+    expect(fetchGitHub).toHaveBeenCalledTimes(1);
+    const [shard, updated] = createTree.mock.calls[1][0].tree;
+    expect(JSON.parse(shard.content)).toMatchObject([{ path: draftPath, data: { title: 'Updated' } }, other]);
+    expect(JSON.parse(updated.content)).toMatchObject({ tree: nextOid, shards: [gitBlobSha(Buffer.from(shard.content))] });
+    expect(JSON.parse(updated.content)).not.toHaveProperty('dashboard');
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the editorial ref untouched if the index tree cannot be staged', async () => {
     signIn('sira', ['editor']);
     createTree.mockResolvedValueOnce({ data: stagedRoot }).mockRejectedValueOnce(new Error('Index write failed'));
@@ -442,7 +488,7 @@ describe('Editorial server actions', () => {
       await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({
         success: false, error: expect.stringContaining('check GitHub repository access'),
       });
-      expect(Octokit).toHaveBeenCalledWith(expect.objectContaining({ retry: { enabled: false } }));
+      expect(Octokit).toHaveBeenCalledWith(expect.objectContaining({ retry: { enabled: false }, throttle: { enabled: false } }));
       expect(updateRef).not.toHaveBeenCalled();
     } finally {
       log.mockRestore();

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import type { EditorialActor } from '@/lib/editorial-access';
 import matter from 'gray-matter';
+import MarkdownIt from 'markdown-it';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import {
   assertArticlePath, assertExpectedRevision, draftFromPublished, prepareEditorialDocument,
@@ -22,13 +23,29 @@ function edit(content: string, fields: Record<string, unknown>, body?: string) {
   const parsed = parseArticleDocument(content);
   return stringifyArticleDocument(body ?? parsed.content, { ...parsed.data, ...fields });
 }
-function save(previous: string | null, proposed: string, actor = editor, request?: ReviewRequest, publishing = false) {
-  return prepareEditorialDocument({ previous, proposed, actor, request, publishing, reviewerRoles: roles, now });
+async function save(previous: string | null, proposed: string, actor = editor, request?: ReviewRequest, publishing = false) {
+  const document = await prepareEditorialDocument({
+    previous: previous ? parseArticleDocument(previous) : null,
+    proposed: parseArticleDocument(proposed), actor, request, publishing, reviewerRoles: roles, now,
+  });
+  return stringifyArticleDocument(document.content, document.data);
 }
 const studentRequest: ReviewRequest = { kind: 'student', reviewer: 'user_kk', confirmed: true };
 const professorRequest: ReviewRequest = { kind: 'professional', reviewer: 'user_prof', confirmed: true };
 
 describe('Editorial credits and review custody', () => {
+  it('renders revisions only when a review or permission check needs them', async () => {
+    const render = jest.spyOn(MarkdownIt.prototype, 'render');
+    try {
+      const updated = await save(initial, edit(initial, {}, 'Updated teaching text.'));
+      expect(render).not.toHaveBeenCalled();
+      await save(updated, updated, kk, studentRequest);
+      expect(render).toHaveBeenCalledTimes(2);
+    } finally {
+      render.mockRestore();
+    }
+  });
+
   it('validates terminology metadata and invalidates approvals after alias or mapping changes', async () => {
     const approved = await save(initial, initial, kk, studentRequest);
     await expect(save(approved, edit(approved, { synonyms: ['Valid', 123] }))).rejects.toThrow('Synonyms');

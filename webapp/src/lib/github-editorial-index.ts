@@ -3,7 +3,7 @@ import { buildEditorialIndex, type DraftTree } from './editorial-index-build';
 import { draftFilename, editorialDirectory, gitOid, indexDirectory, isEditorialDraftPath, manifestPath, parseManifest, shardPath } from './editorial-index';
 import { editorialBranch, githubToken, type Repository } from './github-config';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
-import { commitFiles, readGitBlob, type CommitIdentity, type GitChange, type GitTree } from './github-media';
+import { commitFiles, gitBlobSha, readGitBlob, type CommitIdentity, type GitChange, type GitTree } from './github-media';
 
 async function readTree(client: Octokit, repository: Repository, oid: string) {
   const { data } = await client.rest.git.getTree({ ...repository, tree_sha: oid });
@@ -11,11 +11,14 @@ async function readTree(client: Octokit, repository: Repository, oid: string) {
   return data.tree;
 }
 
-async function draftTree(client: Octokit, repository: Repository, root: string | GitTree): Promise<DraftTree> {
+async function draftDirectoryOid(client: Octokit, repository: Repository, root: string | GitTree) {
   const entries = typeof root === 'string' || root.truncated
     ? await readTree(client, repository, typeof root === 'string' ? root : root.sha)
     : root.tree;
-  const oid = entries.find(entry => entry.path === editorialDirectory && entry.type === 'tree')?.sha;
+  return entries.find(entry => entry.path === editorialDirectory && entry.type === 'tree')?.sha ?? null;
+}
+
+async function draftTree(client: Octokit, repository: Repository, oid: string | null): Promise<DraftTree> {
   if (!oid) return { oid: null, files: [] };
   const files = (await readTree(client, repository, oid)).flatMap(({ path, sha, mode, type }) =>
     type === 'blob' && mode === '100644' && path && draftFilename.test(path) && sha && gitOid.test(sha) ? [{ name: path, oid: sha }] : []);
@@ -74,7 +77,15 @@ export async function commitEditorialFiles(
   client: Octokit, repository: Repository, head: string, changes: GitChange[], message: string, identity: CommitIdentity,
   report?: (stage: string) => void,
 ) {
-  return commitFiles(client, repository, editorialBranch, head, changes, message, identity, async (oldRoot, stagedTree) => {
+  report?.('stage the article changes');
+  const [{ data: parent }, file] = await Promise.all([
+    client.rest.git.getCommit({ ...repository, commit_sha: head }),
+    indexContent(client, repository, manifestPath, head),
+  ]);
+  const manifest = parseManifest(file && !Array.isArray(file) && file.type === 'file' && file.encoding === 'base64'
+    ? Buffer.from(file.content, 'base64').toString('utf8') : null);
+  const baseTree = parent.tree.sha;
+  return commitFiles(client, repository, editorialBranch, { head, baseTree }, changes, message, identity, async stagedTree => {
     const changed = new Map<string, string>();
     for (const change of changes) {
       if (change.content !== undefined && isEditorialDraftPath(change.path)) {
@@ -82,20 +93,32 @@ export async function commitEditorialFiles(
       }
     }
     const priorIndex = async () => {
-      const file = await indexContent(client, repository, manifestPath, head);
-      const manifest = parseManifest(file && !Array.isArray(file) && file.type === 'file' && file.encoding === 'base64'
-        ? Buffer.from(file.content, 'base64').toString('utf8') : null);
       if (!manifest) return undefined;
+      const oid = await draftDirectoryOid(client, repository, baseTree);
       return {
         manifest,
-        tree: await draftTree(client, repository, oldRoot),
+        // Keep stale shard counts for cleanup, but never reuse stale summaries.
+        tree: oid === manifest.tree ? await draftTree(client, repository, oid) : { oid, files: [] },
         readShards: (pages: number[]) => readShards(repository, head, pages),
       };
     };
-    const [tree, previous] = await Promise.all([
-      stagedTree.then(root => draftTree(client, repository, root)),
+    const [oid, previous] = await Promise.all([
+      stagedTree.then(root => draftDirectoryOid(client, repository, root)),
       priorIndex(),
     ]);
+    // Replacing one regular draft preserves Git's directory ordering. Reuse
+    // the pinned listing and take the new directory SHA from GitHub.
+    let tree: DraftTree | undefined;
+    if (previous && oid && changes.length === 1 && changed.size === 1) {
+      const [[name, content]] = changed;
+      const index = previous.tree.files.findIndex(file => file.name === name);
+      if (index >= 0) {
+        const files = previous.tree.files.slice();
+        files[index] = { name, oid: gitBlobSha(Buffer.from(content)) };
+        tree = { oid, files };
+      }
+    }
+    tree ??= await draftTree(client, repository, oid);
     // Keep a request-sized update synchronous. The private repository's
     // push workflow rebuilds the index when a larger update is needed.
     const indexChanges = await buildEditorialIndex(tree, files => readDrafts(client, repository, files, changed), previous, {
