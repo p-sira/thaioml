@@ -1,4 +1,4 @@
-.PHONY: dev-backend dev-webapp dev-all setup test test-backend test-webapp test-e2e build-webapp deploy-webapp
+.PHONY: dev-backend dev-webapp dev-all setup test test-backend test-webapp test-e2e test-ci install-hooks build-webapp deploy-webapp
 
 -include .env
 export
@@ -39,7 +39,13 @@ test-e2e:
 	npx playwright test
 
 test: test-backend test-webapp
-	@echo "Unit testing complete. For E2E tests, make sure servers are running and run 'make test-e2e'"
+	@echo "Unit testing complete. Run 'make test-e2e' for browser tests."
+
+test-ci:
+	./scripts/test-ci.sh
+
+install-hooks:
+	git config --local core.hooksPath .githooks
 
 build-webapp:
 	@echo "Building webapp for Cloudflare..."

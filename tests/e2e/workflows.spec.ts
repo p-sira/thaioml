@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 test.describe("Key Workflows", () => {
   test("Ask the Library offers standard search while paused", async ({ page }) => {
-    await page.goto("http://localhost:3000/chat");
+    await page.goto("/chat");
     await expect(page.getByRole("heading", { name: "Ask the Library" })).toBeVisible();
     const search = page.getByRole("main").getByRole("link", { name: "Search the library" });
     await expect(search).toHaveAttribute("href", "/search");
@@ -12,7 +12,7 @@ test.describe("Key Workflows", () => {
   test("ThaiOML Studio route redirects unauthenticated users", async ({
     page,
   }) => {
-    await page.goto("http://localhost:3000/studio");
+    await page.goto("/studio");
     // Without authentication, users are redirected to sign-in
     await page.waitForURL((url) => url.pathname.includes("/sign-in"), {
       timeout: 10000,
@@ -21,7 +21,7 @@ test.describe("Key Workflows", () => {
   });
 
   test("Homepage search displays matching library pages", async ({ page }) => {
-    await page.goto("http://localhost:3000");
+    await page.goto("/");
 
     const searchInput = page.getByRole("textbox", { name: "Search the medical library" });
     await searchInput.fill("privacy policy");
@@ -43,7 +43,7 @@ test.describe("Key Workflows", () => {
         searchRequests.push(path);
       }
     });
-    await page.goto("http://localhost:3000");
+    await page.goto("/");
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Search", exact: true }).click();
     await expect(page.getByText("Search articles and other library content.")).toBeVisible();
     expect(searchRequests).not.toContain("/search-index.json");

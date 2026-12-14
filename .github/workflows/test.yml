@@ -10,6 +10,7 @@ on:
       - ".github/workflows/test.yml"
       - "package.json"
       - "package-lock.json"
+      - "playwright.config.ts"
   pull_request:
     branches: ["main"]
     paths:
@@ -19,6 +20,7 @@ on:
       - ".github/workflows/test.yml"
       - "package.json"
       - "package-lock.json"
+      - "playwright.config.ts"
 
 jobs:
   test:
@@ -93,26 +95,6 @@ jobs:
       - name: Install Playwright OS Dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-
-      - name: Start Services
-        env:
-          # Disable Clerk in CI — skips ClerkProvider and clerkMiddleware so the
-          # app renders fully without hitting a non-existent Clerk backend.
-          # To test authenticated flows, replace with real keys from GitHub Secrets:
-          #   NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
-          #   CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          NEXT_PUBLIC_CLERK_ENABLED: "false"
-          NEXT_PUBLIC_POSTHOG_KEY: "phc_dummykeyforci123456789"
-          POSTHOG_API_KEY: "phc_dummykeyforci123456789"
-          POSTHOG_KEY: "phc_dummykeyforci123456789"
-          NEXT_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com"
-        run: |
-          (cd backend && uv run uvicorn backend.main:app --port 8080) &
-          (cd webapp && npm run dev) &
-
-          # Wait for services to be ready
-          npx wait-on -t 120000 http-get://127.0.0.1:3000
-          npx wait-on -t 120000 http-get://127.0.0.1:8080
 
       - name: Run Playwright E2E Tests
         run: npx playwright test --project=chromium

@@ -9,6 +9,7 @@ export default defineConfig({
   reporter: 'html',
   use: {
     trace: 'on-first-retry',
+    baseURL: 'http://127.0.0.1:3000',
   },
 
   projects: [
@@ -18,7 +19,29 @@ export default defineConfig({
     },
   ],
 
-  // In CI, we will run the servers using the github actions steps instead of webServer
-  // because it's easier to manage multiple diverse services. 
-  // For local testing with `playwright test`, users should run `make dev-all` first.
+  webServer: [
+    {
+      command: 'uv run uvicorn backend.main:app --port 8080',
+      cwd: 'backend',
+      url: 'http://127.0.0.1:8080',
+      env: { DATABASE_URL: '' },
+      timeout: 120_000,
+      reuseExistingServer: false,
+    },
+    {
+      command: 'npm run dev -- --hostname 127.0.0.1 --port 3000',
+      cwd: 'webapp',
+      url: 'http://127.0.0.1:3000',
+      env: {
+        NEXT_PUBLIC_CLERK_ENABLED: 'false',
+        BACKEND_URL: 'http://127.0.0.1:8080',
+        NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: '',
+        NEXT_PUBLIC_POSTHOG_KEY: '',
+        POSTHOG_PERSONAL_API_KEY: '',
+        POSTHOG_PROJECT_ID: '',
+      },
+      timeout: 120_000,
+      reuseExistingServer: false,
+    },
+  ],
 });
