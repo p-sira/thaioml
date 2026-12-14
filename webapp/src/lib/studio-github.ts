@@ -213,7 +213,7 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
     if (reviewRequest && !initial.draftSha) throw new ArticleInputError('Save the editorial draft before recording a review.');
     report('validate contributor and review details');
     const inventory = mediaInventory(previous?.data.media_inventory);
-    validateArticleMedia(proposed.content, articleSlug(filePath), inventory);
+    validateArticleMedia(proposed.content, articleSlug(filePath), inventory, previous?.content ?? '');
     const prepared = await prepareEditorialDocument({ previous, proposed, actor, request: reviewRequest, reviewerRoles, reviewSourceCommit: head });
     const canonical = await withContributorNames(previous, withMediaInventory(prepared, inventory));
     if (initial.draftSha && canonical === initial.content) {
@@ -326,7 +326,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   const previous = source.content ? parseArticleDocument(source.content) : null;
   const slug = articleSlug(oldPath);
   const inventory = mediaInventory(previous?.data.media_inventory);
-  const publishedInventory = publicationMedia(proposed.content, slug, inventory);
+  const publishedInventory = publicationMedia(proposed.content, slug, inventory, previous?.content ?? '');
   const prepared = await prepareEditorialDocument({ previous, proposed, actor, publishing: true, reviewerRoles });
   content = await withContributorNames(previous, withMediaInventory(prepared, publishedInventory));
   const identity = commitIdentity(user);

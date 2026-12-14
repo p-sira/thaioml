@@ -42,7 +42,7 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 it('imports only published blobs and preserves publication history from a bare repository', () => {
-  put('articles/topic.md', article(`![Figure](/api/media/topic/${image.id} "Source")`, { media_inventory: { [image.id]: 'retained' } }));
+  put('articles/topic.md', article(`![Figure](/api/media/topic/${image.id} "Figure; Creator: Author; Source: Original work; License: CC BY 4.0")`, { media_inventory: { [image.id]: 'retained' } }));
   put('media/articles/topic/' + image.id, image.bytes);
   put('.github/workflows/untrusted.yml', 'untrusted');
   put('webapp/src/evil.ts', 'untrusted');

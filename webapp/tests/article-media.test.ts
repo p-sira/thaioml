@@ -12,7 +12,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const id = inspectImage(png).id;
 const other = 'b'.repeat(64) + '.png';
 const src = mediaPath(slug, id);
-const body = `- ![Microscopy](${src} "Original schematic; author; CC BY-NC 4.0")`;
+const body = `- ![Microscopy](${src} "Original schematic; Creator: Author; Source: Original work; License: CC BY-NC 4.0")`;
 describe('Article media ownership and publication', () => {
   it('preserves ordinary figure links without registering or downloading them', () => {
     const link = '[Microscopy](https://commons.wikimedia.org/wiki/File:Example.jpg)';
@@ -47,6 +47,17 @@ describe('Article media ownership and publication', () => {
     expect(() => removeUnusedMedia(sized, slug, inventory, id)).toThrow('Remove the image');
     for (const suffix of ['#size=huge', '#size=small#size=large', '?size=small']) {
       expect(() => validateArticleMedia(body.replace(src, src + suffix), slug, inventory)).toThrow('Import images');
+    }
+  });
+  it('requires explicit caption and license for every new or revised figure and preserves existing attributions', () => {
+    const inventory = { [id]: 'available' } as const;
+    const legacy = `![Microscopy](${src} "Original schematic. Author; source; CC BY-NC 4.0.")`;
+    expect(validateArticleMedia(body, slug, inventory, '')).toEqual([id]);
+    expect(validateArticleMedia(legacy.replace(src, src + '#size=large'), slug, inventory, legacy)).toEqual([id]);
+    expect(() => validateArticleMedia(legacy, slug, inventory, '')).toThrow('explicit license');
+    expect(() => publicationMedia(legacy.replace('Original schematic', 'Revised schematic'), slug, inventory, legacy)).toThrow('explicit license');
+    for (const title of ['Caption only', 'Caption; Creator: Author; Source: Source; License: unknown', 'Caption; Creator: Author; Source: Source; License: ', 'Caption; Creator: Author; Source: Source; License: Other documented permission', ' ; Creator: Author; Source: Source; License: CC BY 4.0']) {
+      expect(() => validateArticleMedia(`![Microscopy](${src} "${title}")`, slug, inventory, '')).toThrow('caption');
     }
   });
   it('validates file signatures, type and immutable content IDs, excluding active formats', async () => {

@@ -1,5 +1,6 @@
 import { ArticleInputError } from './article-input-error';
 import MarkdownIt from 'markdown-it';
+import { legacyImageLicense, parseImageAttribution } from './image-attribution';
 
 export const mediaIdPattern = /^[a-f0-9]{64}\.(png|jpg|webp|gif)$/;
 export const mediaSlugPattern = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -62,11 +63,27 @@ export function mediaInventory(value: unknown): MediaInventory {
   return Object.fromEntries(entries) as MediaInventory;
 }
 const markdown = new MarkdownIt({ html: true });
-/** Use actual image nodes, not links, code samples, or arbitrary occurrences of IDs. */
-export function referencedMedia(body: string, slug: string, strict = true): string[] {
-  const ids = new Set<string>();
-  function visit(tokens: ReturnType<typeof markdown.parse>) {
+type MarkdownToken = ReturnType<typeof markdown.parse>[number];
+function walkMarkdown(body: string, visit: (token: MarkdownToken) => void) {
+  function walk(tokens: MarkdownToken[]) {
     for (const token of tokens) {
+      visit(token);
+      if (token.children) walk(token.children);
+    }
+  }
+  walk(markdown.parse(body, {}));
+}
+/** Use actual image nodes, not links, code samples, or arbitrary occurrences of IDs. */
+export function referencedMedia(body: string, slug: string, strict = true, previousBody?: string): string[] {
+  const ids = new Set<string>();
+  const legacyTitles = new Set<string>();
+  if (strict && previousBody !== undefined) walkMarkdown(previousBody, token => {
+    if (token.type !== 'image') return;
+    const media = parseArticleImagePath(token.attrGet('src') || '');
+    const title = token.attrGet('title') || '';
+    if (media?.slug === slug && legacyImageLicense(title)) legacyTitles.add(`${media.id}\0${title}`);
+  });
+  walkMarkdown(body, token => {
       if (strict && ['html_inline', 'html_block'].includes(token.type) && /<(?:img|picture|svg|video|audio|iframe|object|embed|source)\b/i.test(token.content)) {
         throw new ArticleInputError('Use Studio image insertion instead of raw HTML media.');
       }
@@ -77,25 +94,26 @@ export function referencedMedia(body: string, slug: string, strict = true): stri
           if (strict || src.includes('/api/media/')) throw new ArticleInputError('Import images through Studio before embedding them.');
         } else {
           if (media.slug !== slug) throw new ArticleInputError('Images belong to their original article. Import a separate copy for this article.');
-          if (strict && (!token.content.trim() || !token.attrGet('title')?.trim())) throw new ArticleInputError('Images require alternative text and a caption with attribution.');
+          const title = token.attrGet('title') || '';
+          if (strict && (!token.content.trim() || !title.trim())) throw new ArticleInputError('Images require alternative text and a caption with attribution.');
+          if (strict && !parseImageAttribution(title) && !(legacyImageLicense(title) && (previousBody === undefined || legacyTitles.has(`${media.id}\0${title}`)))) {
+            throw new ArticleInputError('Images require a caption, creator, source and explicit license or documented permission. Use Studio to complete the attribution.');
+          }
           ids.add(media.id);
         }
       }
-      if (token.children) visit(token.children);
-    }
-  }
-  visit(markdown.parse(body, {}));
+  });
   return [...ids];
 }
-export function validateArticleMedia(body: string, slug: string, inventory: MediaInventory) {
-  const ids = referencedMedia(body, slug);
+export function validateArticleMedia(body: string, slug: string, inventory: MediaInventory, previousBody?: string) {
+  const ids = referencedMedia(body, slug, true, previousBody);
   for (const id of ids) {
     if (!['available', 'retained'].includes(inventory[id])) throw new ArticleInputError('An image is missing or was removed from storage. Import it again.');
   }
   return ids;
 }
-export function publicationMedia(body: string, slug: string, inventory: MediaInventory): MediaInventory {
-  const ids = validateArticleMedia(body, slug, inventory);
+export function publicationMedia(body: string, slug: string, inventory: MediaInventory, previousBody?: string): MediaInventory {
+  const ids = validateArticleMedia(body, slug, inventory, previousBody);
   const referenced = new Set(ids);
   if (Object.entries(inventory).some(([id, state]) => state === 'available' && !referenced.has(id))) {
     throw new ArticleInputError('Remove unused uploads before publishing.');

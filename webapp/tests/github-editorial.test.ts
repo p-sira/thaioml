@@ -25,7 +25,7 @@ const imageFile = privateMediaFile('bacteria', imageId);
 const publicImage = publicMediaFile('bacteria', imageId);
 const imageRecord = { data: { type: 'file', encoding: 'base64', size: imageBytes.length, content: imageBytes.toString('base64'), sha: gitBlobSha(imageBytes) } };
 const obsoleteId = 'b'.repeat(64) + '.png';
-const imageBody = `![Gram stain](${mediaPath('bacteria', imageId)} "Original image; creator; license")\n`;
+const imageBody = `![Gram stain](${mediaPath('bacteria', imageId)} "Original image; Creator: Author; Source: Original work; License: CC BY 4.0")\n`;
 const draft = matter.stringify('# Bacteria\n\nTeaching content.\n', {
   title: 'Bacteria', active_author: 'user_sira', authors: ['user_sira'], assigned_student_reviewers: ['user_kk'],
   assigned_reviewers: ['user_prof'], review_status: 'in_review', ai_assistance: 'none',

@@ -14,9 +14,10 @@ interface ModalProps {
   closeOnOutside?: boolean;
   alert?: boolean;
   showClose?: boolean;
+  wide?: boolean;
 }
 
-export function Modal({ title, description, children, onClose, dismissible = true, closeOnOutside = true, alert = false, showClose = true }: ModalProps) {
+export function Modal({ title, description, children, onClose, dismissible = true, closeOnOutside = true, alert = false, showClose = true, wide = false }: ModalProps) {
   const previousFocus = useRef<HTMLElement | null>(null);
   return (
     <Dialog.Root open onOpenChange={open => { if (!open && dismissible) onClose(); }}>
@@ -26,7 +27,7 @@ export function Modal({ title, description, children, onClose, dismissible = tru
           role={alert ? 'alertdialog' : 'dialog'}
           aria-modal="true"
           {...(!description ? { 'aria-describedby': undefined } : {})}
-          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-surface text-sm text-foreground shadow-2xl"
+          className={`fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] ${wide ? 'max-w-6xl' : 'max-w-md'} -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-surface text-sm text-foreground shadow-2xl`}
           onEscapeKeyDown={event => { if (!dismissible) event.preventDefault(); }}
           onInteractOutside={event => { if (!dismissible || !closeOnOutside) event.preventDefault(); }}
           onOpenAutoFocus={event => {

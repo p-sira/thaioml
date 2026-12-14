@@ -2,6 +2,7 @@ import { Node, createDocument, type Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { MarkdownNodeSpec, MarkdownStorage } from 'tiptap-markdown';
 import { parseArticleImagePath } from '@/lib/article-media';
+import { parseImageAttribution } from '@/lib/image-attribution';
 
 const markdown: MarkdownNodeSpec = {
   serialize(state, node) {
@@ -30,8 +31,9 @@ export const MarkdownImage = Node.create({
     const media = parseArticleImagePath(src);
     if (!media) return ['span', { 'data-media-src': src, alt, title, class: 'editor-image-placeholder' }, 'Unmanaged image: ' + alt];
     const image = ['img', { src: media.path, alt, loading: 'lazy', referrerpolicy: 'no-referrer' }] as const;
+    const caption = parseImageAttribution(title || '')?.caption ?? title;
     return ['span', { 'data-media-src': src, 'data-image-size': media.size, alt, title, class: 'article-media editor-media-image' },
-      image, ...(title ? [['span', { class: 'article-media-caption' }, title] as const] : [])];
+      image, ...(caption ? [['span', { class: 'article-media-caption' }, caption] as const] : [])];
   },
   addStorage() { return { markdown }; },
 });

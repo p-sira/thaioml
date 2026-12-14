@@ -20,6 +20,7 @@ import { articleSlug, parseArticleImagePath } from '@/lib/article-media';
 import type { TerminologyIndex } from '@/lib/terminology';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import ArticleListItem from '@/components/ArticleListItem';
+import ManagedArticleImage from '@/components/ArticleImage';
 import terminology from '../../../.source/terminology.json';
 import catalog from '../../../public/studio-articles.json';
 
@@ -81,9 +82,8 @@ export default function ArticlePreview({ body, metadata, filePath }: {
     // Keep the authenticated media route so private draft images are visible.
     /* eslint-disable @next/next/no-img-element */
     const managed = parseArticleImagePath(destination);
-    const image = <img src={managed?.path ?? destination} alt={alt ?? ''} loading="lazy" decoding="async" referrerPolicy="no-referrer" />;
-    if (!managed) return image;
-    return <span className="article-media" data-image-size={managed.size} role="group" aria-label={alt}>{image}{title && <span className="article-media-caption">{title}</span>}</span>;
+    if (!managed) return <img src={destination} alt={alt ?? ''} loading="lazy" decoding="async" referrerPolicy="no-referrer" />;
+    return <ManagedArticleImage src={managed.path} alt={alt ?? ''} title={title} size={managed.size} />;
     /* eslint-enable @next/next/no-img-element */
   }
   function Table(props: ComponentPropsWithoutRef<'table'>) {

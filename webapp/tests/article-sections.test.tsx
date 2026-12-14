@@ -14,8 +14,8 @@ it('renders managed image display presets with unchanged private asset URLs and 
   for (const [alt, size, caption] of [['Small figure', 'small', 'First caption'], ['Default figure', 'medium', 'Second caption']]) {
     const image = screen.getByRole('img', { name: alt });
     expect(image).toHaveAttribute('src', src);
-    expect(image.parentElement).toHaveAttribute('data-image-size', size);
-    expect(image.parentElement).toHaveTextContent(caption);
+    expect(image.closest('.article-media')).toHaveAttribute('data-image-size', size);
+    expect(image.closest('.article-media')).toHaveTextContent(caption);
   }
 });
 

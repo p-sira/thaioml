@@ -481,6 +481,24 @@ body {
   font-size: 0.8125rem;
   line-height: 1.5;
 }
+.article-media-trigger {
+  display: block;
+  max-width: 100%;
+  cursor: zoom-in;
+  text-align: start;
+}
+.article-media-details {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--md-default-fg-color--light);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.article-media-print-credits { display: none; }
+@media print {
+  .article-page .article-media-print-credits { display: block; font-size: 8pt; overflow-wrap: anywhere; }
+}
 .editor-media-image.ProseMirror-selectednode {
   outline: 2px solid var(--md-accent-fg-color);
   outline-offset: 3px;

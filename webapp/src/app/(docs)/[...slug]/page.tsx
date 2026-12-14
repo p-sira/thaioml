@@ -9,6 +9,7 @@ import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import ArticleListItem from '@/components/ArticleListItem';
+import ManagedArticleImage from '@/components/ArticleImage';
 import ContributorRedirect from '@/components/ContributorRedirect';
 import CookiePreferences from '@/components/CookiePreferences';
 import { currentTermsVersion } from '@/lib/legal-terms';
@@ -55,10 +56,7 @@ export default async function Page(props: {
     // draft media. Published media is deployed as ordinary static assets.
     /* eslint-disable @next/next/no-img-element */
     if (!managed) return <img {...props} loading="lazy" alt={alt ?? ''} />;
-    return <span className="article-media" data-image-size={managed.size} role="group" aria-label={alt}>
-      <img src={publicMediaPath(managed.slug, managed.id)} alt={alt ?? ''} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-      {title && <span className="article-media-caption">{title}</span>}
-    </span>;
+    return <ManagedArticleImage src={publicMediaPath(managed.slug, managed.id)} alt={alt ?? ''} title={title} size={managed.size} />;
     /* eslint-enable @next/next/no-img-element */
   }
 
