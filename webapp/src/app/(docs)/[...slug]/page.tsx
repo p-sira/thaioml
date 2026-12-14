@@ -10,6 +10,8 @@ import type { ArticlePublication } from '@/lib/article-publication';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import ArticleListItem from '@/components/ArticleListItem';
 import ContributorRedirect from '@/components/ContributorRedirect';
+import CookiePreferences from '@/components/CookiePreferences';
+import { currentTermsVersion } from '@/lib/legal-terms';
 import { articlePreviewAttributes } from '@/lib/article-preview';
 import { parseMediaPath, publicMediaPath } from '@/lib/article-media';
 import { articleSocialMetadata } from '@/lib/social-metadata';
@@ -24,6 +26,9 @@ export default async function Page(props: {
 
   const MDX = page.data.body;
   const isArticle = params.slug[0] === 'articles';
+  const isPrivacyPolicy = params.slug.length === 1 && ['privacy-policy', 'privacy-policy-th'].includes(params.slug[0]);
+  const isTerms = params.slug.length === 1 && ['terms-of-use', 'terms-of-use-th'].includes(params.slug[0]);
+  const wideLayout = isArticle || isPrivacyPolicy || isTerms;
   const publication = isArticle ? (publications as Record<string, ArticlePublication>)[page.path.replace(/^articles\//, '')] : undefined;
   const toc = isArticle ? page.data.toc.filter(item => item.depth > 1) : [];
   const authors = isArticle ? getArticleCredits(page.data).authors.map(id => page.data.contributor_names?.[id]).filter(Boolean) : [];
@@ -73,7 +78,7 @@ export default async function Page(props: {
   }
 
   return (
-    <div className={`flex-1 w-full mx-auto ${isArticle ? `article-page max-w-5xl px-4 sm:px-6 lg:px-8 py-8 sm:py-10 ${toc.length ? 'xl:max-w-7xl xl:grid xl:grid-cols-[minmax(0,1fr)_14rem] xl:gap-8' : ''}` : 'max-w-3xl px-6 py-12'}`}>
+    <div className={`flex-1 w-full mx-auto ${wideLayout ? 'max-w-5xl px-4 sm:px-6 lg:px-8 py-8 sm:py-10' : 'max-w-3xl px-6 py-12'} ${isArticle ? 'article-page' : ''} ${toc.length ? 'xl:max-w-7xl xl:grid xl:grid-cols-[minmax(0,1fr)_14rem] xl:gap-8' : ''}`}>
       <div className="min-w-0">
       {params.slug.length === 1 && params.slug[0] === 'contribute' && <ContributorRedirect />}
       <ArticleAbstractPreviews key={page.url} className={`prose prose-slate dark:prose-invert max-w-none
@@ -86,6 +91,8 @@ export default async function Page(props: {
         ${isArticle ? 'prose-h1:mb-5 prose-h2:mt-7 prose-h2:mb-3 prose-h3:mt-5 prose-h3:mb-2 prose-li:my-1' : ''}`}>
         <MDX components={{ a: ArticleLink, img: ArticleImage, ...(isArticle ? { h1: ArticleHeading, h2: props => <SectionHeading {...props} level={2} />, h3: props => <SectionHeading {...props} level={3} />, h4: props => <SectionHeading {...props} level={4} />, h5: props => <SectionHeading {...props} level={5} />, h6: props => <SectionHeading {...props} level={6} />, li: ArticleListItem, table: ArticleTable } : {}) }} />
       </ArticleAbstractPreviews>
+      {isTerms && <p className="mt-6 text-sm text-foreground-muted">{params.slug[0] === 'terms-of-use-th' ? 'รหัสฉบับ' : 'Revision'}: <code>{currentTermsVersion.slice(0, 12)}</code></p>}
+      {isPrivacyPolicy && <div id="cookie-preferences" className="mt-6"><CookiePreferences thai={params.slug[0] === 'privacy-policy-th'} /></div>}
       {isArticle && <ArticleCredits metadata={page.data} publication={publication} />}
       </div>
       {isArticle && <ArticleContents items={toc} />}

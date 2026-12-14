@@ -53,10 +53,18 @@ Use `require_role(...)` on protected routes. Do not decode tokens without signat
 
 ### Public profiles and verified credentials
 
+- Profiles are private unless the build-time published contribution count for the exact Clerk user ID is positive or Clerk private metadata contains `thaiomlProfilePublic: true`. Only the account owner can change voluntary visibility through a validated server action; the action rejects visibility changes for credited contributors. The server resolves the target user to check visibility and returns not found to unauthorized visitors before rendering any personal data or metadata. Private profiles use generic noindex metadata and do not offer sharing. Published contributor profiles remain public even if an editorial role is later removed; a role assignment alone does not make a profile public. The contribution pane and profile social-metadata contribution count are shown only for users with a current editorial role. Published article credits remain intact. Authorized editors can manage private accounts through Studio's Manage Users page.
+
 - `/settings` uses ThaiOML navigation with Clerk’s composable profile sections. Profile puts Clerk’s photo, name, and username controls beside the ThaiOML public details form. Security uses Clerk’s built-in controls for sign-in methods, account recovery, and sessions, including Clerk’s verification and reverification flows. The composable UI package is pinned because its exports are experimental.
 - Clerk private metadata stores `thaiomlProfile` (optional public bio, affiliations, links, and up to two public contact emails) and `thaiomlCredentials` (verified medical degree and board-certified specialties). The server exposes only validated profile fields and badge data; account emails and other metadata are never used as public contact details. Private metadata avoids adding profile data to JWT claims.
 - Signed-in users may update only their own `thaiomlProfile` through the validated server action. Division editors, the editor-in-chief, administrators, and unrestricted legacy editors can set or revoke another user's medical credentials from Studio's Manage Users page or their public profile. Self-verification is blocked in the server action.
 - Profiles show the highest editorial role in this order, editor-in-chief, division editor, section editor, legacy editor, medical reviewer, student reviewer, and author. The administrator badge is independent. Medical verification appears separately as Verified MD or Board-certified specialist, based on the saved credentials. A board-certified specialty requires a verified medical degree. Affiliations, bio and links are self-reported.
+
+### Terms acceptance
+
+- Clerk's required legal acceptance on signup remains the authority for native signup acceptance. Clerk stores a timestamp (`legalAcceptedAt`), without a document revision.
+- The build computes a SHA-256 revision identifier over the English and Thai Terms of Use source documents in order. Both Terms pages display the same abbreviated revision. Changes to either document produce a new identifier; retain the exact source documents in Git and record the actual effective time of each production revision so Clerk's timestamp can be compared against the release history. Do not treat the current revision as the revision accepted by an existing account.
+- Publish updates to the Terms and Privacy Policy and notify registered users of material changes. No routine reacceptance prompt is required. Obtain express acceptance or consent separately when legally required. A mandatory reacceptance flow would be a separate policy decision.
 
 ## Verification
 

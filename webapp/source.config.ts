@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { buildTerminologyIndex } from './src/lib/terminology-index';
 import { buildPublishedMediaIndex } from './src/lib/published-media';
 import { articleRevisionDates, buildContributionIndex, writeContributionAssets } from './src/lib/contribution-index';
@@ -19,6 +20,13 @@ import { z } from 'zod';
 
 const terminology = buildTerminologyIndex(path.resolve('content/docs'));
 fs.mkdirSync('.source', { recursive: true });
+const termsVersionPath = path.resolve('.source/terms-version.json');
+const termsVersion = JSON.stringify(createHash('sha256').update(JSON.stringify(
+  ['terms-of-use.md', 'terms-of-use-th.md'].map(file => fs.readFileSync(path.join('content/docs', file), 'utf8'))
+)).digest('hex'));
+if (!fs.existsSync(termsVersionPath) || fs.readFileSync(termsVersionPath, 'utf8') !== termsVersion) {
+  fs.writeFileSync(termsVersionPath, termsVersion);
+}
 const articleDirectory = path.resolve('content/docs/articles');
 const studioCatalogPath = path.resolve('public/studio-articles.json');
 const studioCatalog = JSON.stringify(buildPublishedArticleCatalog(articleDirectory));
