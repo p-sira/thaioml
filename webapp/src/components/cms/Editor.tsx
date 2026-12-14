@@ -109,6 +109,13 @@ function isNarrowWorkspace() {
 }
 function serverWorkspace() { return false; }
 
+// Keep the blank line separating YAML and teaching text in the stored body.
+// Markdown mode edits only the teaching text, starting at line one.
+function rawMarkdownBody(body: string) {
+  const separator = body.match(/^[ \t]*\r?\n/)?.[0] ?? '';
+  return { separator, text: body.slice(separator.length) };
+}
+
 interface EditorProps {
   initialContent: string;
   initialSha?: string | null;
@@ -148,7 +155,10 @@ export default function Editor({
   const [snomedCandidates, setSnomedCandidates] = useState<SnomedCandidate[]>([]);
   const [isStaged, setIsStaged] = useState(initialIsStaged);
   const [bodySnapshot, setBodySnapshot] = useState<{ body: string; editorMarkdown: string } | null>(null);
-  const [rawMarkdown, setRawMarkdown] = useState<string | null>(null);
+  const [rawMarkdown, setRawMarkdown] = useState<ReturnType<typeof rawMarkdownBody> | null>(null);
+  const changeRawMarkdown = useCallback((text: string) => {
+    setRawMarkdown(previous => previous === null ? null : { ...previous, text });
+  }, []);
   const rawMode = rawMarkdown !== null;
   const [previewMode, setPreviewMode] = useState(false);
   const [diffMode, setDiffMode] = useState(false);
@@ -466,7 +476,7 @@ export default function Editor({
   // Markdown serializer cannot round-trip every supported article construct.
   const richBodyChanged = bodySnapshot !== null && editorMarkdown !== bodySnapshot.editorMarkdown;
   const richBody = richBodyChanged ? editorMarkdown : bodySnapshot?.body ?? initialBody;
-  const body = rawMarkdown ?? richBody;
+  const body = rawMarkdown === null ? richBody : rawMarkdown.separator + rawMarkdown.text;
   const hasUnsavedChanges = body !== savedDocument.content
     || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
     || JSON.stringify(comments) !== JSON.stringify(savedDocument.data.comments ?? []);
@@ -488,7 +498,7 @@ export default function Editor({
     try {
       const { data } = parseArticleDocument(draft.metadata);
       if (rawMode) {
-        setRawMarkdown(draft.body);
+        setRawMarkdown(rawMarkdownBody(draft.body));
       } else {
         editor.commands.setContent(draft.body);
         // @ts-expect-error tiptap-markdown extends storage dynamically
@@ -548,10 +558,10 @@ export default function Editor({
     setSaveError('');
     try {
       if (rawMarkdown !== null) {
-        if (rawMarkdown !== richBody) {
-          editor.commands.setContent(rawMarkdown);
+        if (body !== richBody) {
+          editor.commands.setContent(body);
           // @ts-expect-error tiptap-markdown extends storage dynamically
-          setBodySnapshot({ body: rawMarkdown, editorMarkdown: editor.storage.markdown.getMarkdown() });
+          setBodySnapshot({ body, editorMarkdown: editor.storage.markdown.getMarkdown() });
           setCitationGroups(editorCitationGroups(editor.state.doc));
           citationRange.current = null;
           setEditingCitationIds(null);
@@ -564,7 +574,7 @@ export default function Editor({
           validateArticleInfoRoundTrip(editor, richBody);
         }
         setMediaOpen(false);
-        setRawMarkdown(richBody);
+        setRawMarkdown(rawMarkdownBody(richBody));
       }
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Unable to switch editor mode.');
@@ -878,7 +888,7 @@ export default function Editor({
           };
         }
         setIsStaged(true);
-        if (rawMode) setRawMarkdown(canonical.content);
+        if (rawMode) setRawMarkdown(rawMarkdownBody(canonical.content));
         else setBodySnapshot({ body: canonical.content, editorMarkdown });
         setComments(Array.isArray(canonical.data.comments) ? canonical.data.comments : []);
         setReviewConfirmed(false);
@@ -1077,10 +1087,10 @@ export default function Editor({
   };
 
   // Word count & character count calculations
-  const characterCount = rawMarkdown !== null ? rawMarkdown.length : editor.storage.characterCount
+  const characterCount = rawMarkdown !== null ? rawMarkdown.text.length : editor.storage.characterCount
     ? editor.storage.characterCount.characters()
     : editor.getText().length;
-  const countText = (rawMarkdown ?? editor.getText()).trim();
+  const countText = (rawMarkdown?.text ?? editor.getText()).trim();
   const wordCount = countText
     ? countText.split(/\s+/).length
     : 0;
@@ -1612,7 +1622,7 @@ export default function Editor({
             <EditorContent editor={editor} />
           </div>
         )}
-        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown} hidden={previewMode} editable={canEditBody && !previewMode} onChange={setRawMarkdown} />}
+        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} hidden={previewMode} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
         {previewMode && <Suspense fallback={<p role="status" className="p-4 text-sm text-foreground-muted">Loading preview…</p>}>
           <ArticlePreview body={body} metadata={frontmatter} filePath={filePath} />
         </Suspense>}

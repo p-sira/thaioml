@@ -347,9 +347,9 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     expect(screen.getByText('Reply to recover')).toBeVisible();
   });
 
-  it('edits and saves exact Markdown without exposing article metadata or containers', async () => {
+  it.each(['', '\n'])('edits and saves exact Markdown without exposing article metadata, containers or the separator %j', async separator => {
     const body = '# Heading\n\nA **bold** claim [@ref-2026].\n\n<!-- Keep this comment. -->\n';
-    const source = stringifyArticleDocument(body, {
+    const source = stringifyArticleDocument(separator + body, {
       title: 'Draft', review_status: 'drafting', references: [{ id: 'ref-2026', text: 'Reference text' }], snomed_links: { hypertension: '38341003' },
     });
     render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
@@ -360,6 +360,7 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     const raw = screen.getByLabelText('Article Markdown');
     const view = EditorView.findFromDOM(raw)!;
     expect(view.state.doc.toString()).toBe(body);
+    expect(localStorage.length).toBe(0);
     expect(raw.querySelector('.cm-line span')).not.toBeNull();
     const edited = body.replace('A **bold** claim', 'An **updated** [drug](snomed:387005008) claim');
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: edited } }));
@@ -377,7 +378,8 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1));
     const saved = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
-    expect(saved.content).toBe(edited);
+    expect(saved.content).toBe(separator + edited);
+    expect(EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!.state.doc.toString()).toBe(edited);
     expect(saved.data.references).toEqual([{ id: 'ref-2026', text: 'Reference text' }]);
     expect(saved.data.snomed_links).toEqual({ hypertension: '38341003' });
     expect(saved.data.title).toBe('Draft');
