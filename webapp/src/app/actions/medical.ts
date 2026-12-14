@@ -38,8 +38,8 @@ export async function getSnomedSuggestion(query: string): Promise<SnomedSuggesti
     });
 
     if (!res.ok) {
-      const errorData = await res.json().catch(() => ({}));
-      throw new Error(errorData.detail || `Failed to fetch SNOMED suggestion: ${res.statusText}`);
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`SNOMED suggestion request failed (${res.status}).`);
     }
 
     const data = await res.json();
@@ -59,7 +59,7 @@ export async function getSnomedSuggestion(query: string): Promise<SnomedSuggesti
     const selected = verified.length === 1 ? verified[0] : undefined;
     return selected ? { candidates: verified, id: selected.id, term: selected.term } : { candidates: verified };
   } catch (error) {
-    console.error('SNOMED Suggestion Error:', error);
+    console.error('SNOMED suggestion failed');
     throw error;
   }
 }
@@ -76,13 +76,13 @@ export async function autoLinkContent(body: string, title?: string, snomedId?: s
     });
 
     if (!res.ok) {
-      const errorData = await res.json().catch(() => ({}));
-      throw new Error(errorData.detail || `Failed to auto-link terms: ${res.statusText}`);
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`Auto-link request failed (${res.status}).`);
     }
 
     return await res.json();
   } catch (error) {
-    console.error('Auto-Link Error:', error);
+    console.error('Auto-link failed');
     throw error;
   }
 }
