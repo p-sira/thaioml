@@ -66,4 +66,4 @@ gcloud run deploy thaioml-backend \
   --set-secrets "DATABASE_URL=THAI_DB_URL:latest,OPENROUTER_API_KEY_RAG=OPENROUTER_API_KEY:latest,HUGGINGFACE_API_KEY_EMBEDDING=HF_API_KEY:latest"
 ```
 
-Once deployed, copy the Cloud Run service URL (e.g. `https://thaioml-backend-xxx-as.a.run.app`) into `NEXT_PUBLIC_API_URL` and `BACKEND_URL` in `webapp/wrangler.jsonc`.
+Set the GitHub Actions repository variable `BACKEND_URL` to the Cloud Run service URL. The frontend deployment passes it to the Worker. For local development, set `BACKEND_URL=http://127.0.0.1:8080` in `webapp/.env.local` or your shell.

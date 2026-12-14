@@ -1,5 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
+import { backendConfigurationError, getBackendUrl } from '@/lib/backend-url';
 
 export async function POST(req: Request) {
   try {
@@ -9,11 +10,12 @@ export async function POST(req: Request) {
       return new NextResponse("Unauthorized", { status: 401 });
     }
 
+    const backendUrl = getBackendUrl();
+    if (!backendUrl) return new NextResponse(backendConfigurationError, { status: 503 });
+
     const token = await getToken({ template: 'jwt-ask-library' });
     const body = await req.json();
 
-    const backendUrl = process.env.BACKEND_URL || "http://127.0.0.1:8080";
-    
     const response = await fetch(`${backendUrl}/chat`, {
       method: 'POST',
       headers: {

@@ -43,7 +43,9 @@ export default function TermSearchDialog({ onInsert, onClose, mapping }: {
     setError('');
     try {
       const data = await getSnomedSuggestion(query.trim());
-      if (!data.candidates.length) {
+      if ('error' in data) {
+        setError(data.error);
+      } else if (!data.candidates.length) {
         setError('No matching SNOMED CT concept found.');
       } else {
         setCandidates(data.candidates);

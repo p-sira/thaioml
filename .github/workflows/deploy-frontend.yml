@@ -117,6 +117,7 @@ jobs:
           CF_WORKERS_SCRIPTS_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_PREVIEW_DOMAIN: ${{ vars.CF_PREVIEW_DOMAIN }}
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           THAIOML_EDITORIAL_REPOSITORY: ${{ vars.THAIOML_EDITORIAL_REPOSITORY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
@@ -134,6 +135,9 @@ jobs:
             --var "THAIOML_EDITORIAL_REPOSITORY:$THAIOML_EDITORIAL_REPOSITORY"
             --secrets-file "$secrets_file"
           )
+          if [[ -n "$BACKEND_URL" ]]; then
+            args+=(--var "BACKEND_URL:$BACKEND_URL")
+          fi
           mapping=$(node scripts/live-deployment-mapping.mjs)
           if [[ -z "$mapping" ]]; then
             npx opennextjs-cloudflare deploy "${args[@]}"

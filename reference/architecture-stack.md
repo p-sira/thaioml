@@ -56,8 +56,8 @@ Keep environment-specific values in environment variables or deployment secrets.
 | `THAIOML_CONTENT_READ_TOKEN` | Application repository Actions secret | Fine-grained read-only token for the private content repository (Contents read) |
 | `THAIOML_DEPLOY_TOKEN` | Private content repository Actions secret | Separate fine-grained token for the application repository only (Actions read/write), used to dispatch the frontend deployment |
 | `THAIOML_CONTENT_REPOSITORY_DIR` | Build environment | Local pinned Git repository containing the full content history |
-| `NEXT_PUBLIC_API_URL` | Webapp | Browser-visible backend URL |
-| `BACKEND_URL` | Webapp server | Server-side backend URL |
+| `BACKEND_URL` | Webapp server | FastAPI base URL for chat, SNOMED suggestions, and auto-linking. The frontend deployment passes the GitHub Actions repository variable of the same name to the Worker. |
+| `NEXT_PUBLIC_API_URL` | Webapp server | Legacy fallback for local or older configurations without `BACKEND_URL`. |
 | `DATABASE_URL` | Backend | PostgreSQL connection string |
 | `OPENROUTER_API_KEY_RAG` | Backend | RAG generation provider |
 | `HUGGINGFACE_API_KEY_EMBEDDING` | Backend | Embedding provider |

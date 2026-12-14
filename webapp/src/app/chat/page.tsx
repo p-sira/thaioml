@@ -153,6 +153,10 @@ export default function ChatPage() {
       });
 
       if (!response.ok) {
+        if (response.status === 503) {
+          setError('Ask the Library is temporarily unavailable. Please try again later.');
+          return;
+        }
         throw new Error("Failed to get response from server");
       }
 

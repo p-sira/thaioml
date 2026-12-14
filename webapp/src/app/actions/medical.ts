@@ -1,6 +1,7 @@
 'use server';
 
 import { auth } from '@clerk/nextjs/server';
+import { backendConfigurationError, getBackendUrl } from '@/lib/backend-url';
 import { conceptId } from '@/lib/terminology';
 
 export interface SnomedCandidate {
@@ -15,10 +16,6 @@ export interface SnomedSuggestion {
   term?: string;
 }
 
-const getBaseUrl = () => {
-  return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
-};
-
 const getHeaders = async () => {
   const authObj = await auth();
   const token = await authObj.getToken({ template: 'jwt-ask-library' });
@@ -29,10 +26,12 @@ const getHeaders = async () => {
   };
 };
 
-export async function getSnomedSuggestion(query: string): Promise<SnomedSuggestion> {
+export async function getSnomedSuggestion(query: string): Promise<SnomedSuggestion | { error: string }> {
   try {
     const headers = await getHeaders();
-    const res = await fetch(`${getBaseUrl()}/snomed-suggest`, {
+    const backendUrl = getBackendUrl();
+    if (!backendUrl) return { error: backendConfigurationError };
+    const res = await fetch(`${backendUrl}/snomed-suggest`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ query }),
@@ -65,10 +64,12 @@ export async function getSnomedSuggestion(query: string): Promise<SnomedSuggesti
   }
 }
 
-export async function autoLinkContent(body: string, title?: string, snomedId?: string) {
+export async function autoLinkContent(body: string, title?: string, snomedId?: string): Promise<{ body: string; links: unknown } | { error: string }> {
   try {
     const headers = await getHeaders();
-    const res = await fetch(`${getBaseUrl()}/auto-link`, {
+    const backendUrl = getBackendUrl();
+    if (!backendUrl) return { error: backendConfigurationError };
+    const res = await fetch(`${backendUrl}/auto-link`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ body, title, snomed_id: snomedId }),

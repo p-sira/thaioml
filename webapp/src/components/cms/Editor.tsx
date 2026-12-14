@@ -928,6 +928,10 @@ export default function Editor({
         frontmatter.snomed_id ?? frontmatter.id
       );
 
+      if ('error' in result) {
+        setMessageDialog({ title: 'Auto Link failed', message: result.error });
+        return;
+      }
       const links = terminologyLinks(result.links);
       setFrontmatter(previous => ({
         ...previous,
@@ -980,7 +984,9 @@ export default function Editor({
     setSnomedCandidates([]);
     try {
       const data = await getSnomedSuggestion(frontmatter.title as string);
-      if (data.candidates.length === 1) {
+      if ('error' in data) {
+        setMessageDialog({ title: 'SNOMED suggestion failed', message: data.error });
+      } else if (data.candidates.length === 1) {
         handleFrontmatterChange('snomed_id', data.candidates[0].id);
       } else if (data.candidates.length > 1) {
         setSnomedCandidates(data.candidates);

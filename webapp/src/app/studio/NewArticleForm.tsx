@@ -33,7 +33,9 @@ export default function NewArticleForm() {
     setCandidates([]);
     try {
       const data = await getSnomedSuggestion(title);
-      if (data.candidates.length === 1) {
+      if ('error' in data) {
+        setMessage(data.error);
+      } else if (data.candidates.length === 1) {
         createArticle(data.candidates[0]);
       } else if (data.candidates.length > 1) {
         setCandidates(data.candidates);
