@@ -25,6 +25,7 @@ For existing articles, preserve their schema and inspect the current Studio impl
 - Prefer the verified SNOMED CT concept supplied by ThaiOML Studio or the backend lookup. Never invent a concept ID.
 - Keep filenames human-readable and kebab-case.
 - Follow the author guideline's high-yield structure, language, Thai-priority, and licensing rules.
+- For anatomy drafts, use the structure-specific sections and subdivision coverage policy in [Anatomy Article Guideline](../../../webapp/content/docs/guidelines/anatomy-article-guideline.md). Apply the concise format to minor structures and retain the principal branches, tributaries, divisions or members in major structure articles even when separate linked articles exist.
 - Use original or properly licensed visuals and never include identifiable patient data without documented authority.
 
 ## Editorial metadata

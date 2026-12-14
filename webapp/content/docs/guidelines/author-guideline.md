@@ -36,6 +36,10 @@ Write information-dense but skimable teaching notes for medical students in dire
 - Integrate clinical reasoning: explain why a mechanism causes a finding, why an investigation distinguishes diagnoses, or why a treatment is chosen. Keep mechanisms with their clinical implications where appropriate.
 - State supported limitations where they affect interpretation. Combine shared caveats and omit generic reminders, source-by-source narration, editorial commentary, and recaps that add no teaching information.
 
+### Anatomy articles
+
+Follow the [Anatomy Article Guideline](./anatomy-article-guideline.md) for structure-specific sections, depth, and subdivision coverage.
+
 ### Emphasis and tables
 
 - Reserve bold for a small number of high-value scan anchors, such as distinctive terms, critical findings, and decisions. Headings and group labels already provide visual anchors; ordinary child bullets and most numbers need no additional emphasis.
