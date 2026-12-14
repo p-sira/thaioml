@@ -1,3 +1,4 @@
+import logging
 import os
 from typing import Annotated
 
@@ -14,6 +15,7 @@ from backend.services.snomed import (
     suggest_snomed_term,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 posthog = Posthog(
     project_api_key=os.environ.get("POSTHOG_API_KEY", "disabled"),
@@ -30,8 +32,7 @@ def capture_terminology_event(
     try:
         posthog.capture(event, distinct_id=subject, properties=properties)
     except Exception:  # noqa: BLE001
-        # Terminology results are independent of analytics delivery.
-        pass
+        logger.warning("Terminology analytics capture failed")
 
 
 @router.get("/")
