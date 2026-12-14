@@ -44,15 +44,15 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
   const contributor = (id: string) => data.contributor_names?.[id] || 'Contributor';
 
   return (
-    <article className="bg-background rounded-xl border border-border shadow-sm p-4 flex flex-col gap-3">
+    <article className="bg-background rounded-xl border border-border shadow-sm p-4 flex min-w-0 flex-col gap-3 wrap-anywhere">
       <div>
-        <div className="flex justify-between items-start mb-2">
-          <h2 className="font-semibold text-foreground-strong">
+        <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
+          <h2 className="min-w-0 font-semibold text-foreground-strong">
             <Link href={articleHref(article)} prefetch={false} className="text-accent hover:underline focus-visible:underline">
               {data.title || 'Untitled'}
             </Link>
           </h2>
-          <span className="text-xs px-2 py-1 bg-surface text-foreground-muted rounded-full font-medium whitespace-nowrap ml-2">
+          <span className="text-xs px-2 py-1 bg-surface text-foreground-muted rounded-full font-medium max-w-full">
             Status: {data.review_status || 'unknown'}
           </span>
         </div>
@@ -223,7 +223,7 @@ export default function DashboardClient({ articles, publishedArticles, published
 
   return (
     <>
-      <header className="bg-background border-b border-border px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 sticky top-0 z-10 shadow-sm">
+      <header className="bg-background border-b border-border px-4 sm:px-6 py-4 grid sm:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 xl:sticky top-0 z-10 shadow-sm">
         <div className="flex items-center gap-6">
           <div>
             <h1 className="text-xl font-bold text-foreground-strong flex items-center gap-2">
@@ -234,8 +234,8 @@ export default function DashboardClient({ articles, publishedArticles, published
           </div>
         </div>
         
-        <div className="flex flex-col sm:flex-row items-center gap-3 flex-1 md:justify-center md:max-w-2xl w-full">
-          <div className="relative w-full sm:w-64">
+        <div className="flex flex-col sm:flex-row items-center gap-3 min-w-0 w-full sm:col-span-2 sm:order-last xl:col-span-1 xl:order-0 xl:justify-center">
+          <div className="relative w-full min-w-0 sm:max-w-64">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted" />
             <input 
               type="text" 
@@ -246,8 +246,8 @@ export default function DashboardClient({ articles, publishedArticles, published
               className={`${fieldStyles} pl-9`}
             />
           </div>
-          <div className="relative w-full sm:w-48 flex items-center gap-2">
-            <Filter className="w-4 h-4 text-foreground-muted" />
+          <div className="relative w-full min-w-0 sm:max-w-48 flex items-center gap-2">
+            <Filter className="w-4 h-4 shrink-0 text-foreground-muted" />
             <select 
               value={statusFilter}
               onChange={(e) => { setStatusFilter(e.target.value); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
@@ -259,7 +259,7 @@ export default function DashboardClient({ articles, publishedArticles, published
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
           {canManageUsers && <Link href="/studio/users" prefetch={false} className={buttonStyles({ variant: 'secondary' })}>
             <Users className="w-4 h-4" aria-hidden="true" /> Manage Users
           </Link>}
@@ -267,7 +267,7 @@ export default function DashboardClient({ articles, publishedArticles, published
         </div>
       </header>
 
-      <main className="flex-1 p-8 w-full max-w-7xl mx-auto flex flex-col gap-6">
+      <main className="flex-1 p-4 sm:p-6 lg:p-8 w-full max-w-7xl mx-auto flex flex-col gap-6">
 
       <div className="flex flex-col md:flex-row gap-6 items-start">
       <div className="w-full md:w-64 shrink-0 flex flex-col gap-4">
@@ -292,39 +292,39 @@ export default function DashboardClient({ articles, publishedArticles, published
         <h2 id="recent-studio-articles" className="text-sm font-semibold text-foreground-strong">Recently opened</h2>
         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
           {recentArticles.map(article => <li key={article.path}>
-            <Link href={articleHref(article)} prefetch={false} className="text-accent hover:underline">
+            <Link href={articleHref(article)} prefetch={false} className="text-accent hover:underline wrap-anywhere">
               {article.data.title || article.path.split('/').pop()}
             </Link>
           </li>)}
         </ul>
       </section>}
       {searching ? <h2 className="font-semibold text-foreground-strong">{query ? 'Search results' : 'Published articles'}</h2> : <div className="border-b border-border">
-        <nav className="-mb-px flex space-x-8">
+        <nav className="-mb-px flex flex-wrap gap-x-4 sm:gap-x-8">
           <button
             onClick={() => { setActiveTab('active'); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
             className={`
-              whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
+              min-w-0 py-3 px-1 border-b-2 font-medium text-sm
               ${activeTab === 'active' 
                 ? 'border-accent text-accent' 
                 : 'border-transparent text-foreground-muted hover:text-foreground hover:border-border'}
             `}
           >
             {chief || scopedEditor ? 'Active Articles' : 'My Active Articles'}
-            {draftsComplete && <span className={`ml-3 py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'active' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
+            {draftsComplete && <span className={`ml-2 inline-block py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'active' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
               {myActiveArticles.length}
             </span>}
           </button>
           <button
             onClick={() => { setActiveTab('archived'); setVisibleCount(EDITORIAL_DISPLAY_SIZE); }}
             className={`
-              whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm
+              min-w-0 py-3 px-1 border-b-2 font-medium text-sm
               ${activeTab === 'archived' 
                 ? 'border-accent text-accent' 
                 : 'border-transparent text-foreground-muted hover:text-foreground hover:border-border'}
             `}
           >
             Archived &amp; Others
-            {catalogComplete && <span className={`ml-3 py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'archived' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
+            {catalogComplete && <span className={`ml-2 inline-block py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'archived' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
               {archivedArticles.length}
             </span>}
           </button>

@@ -55,8 +55,8 @@ export default function UserSettingsClient({
   return (
     <div className="w-full max-w-5xl">
       <h1 className="mb-5 text-2xl font-semibold text-foreground">Settings</h1>
-      <div className="grid gap-5 md:grid-cols-[12rem_minmax(0,1fr)]">
-        <nav aria-label="Settings" className="flex flex-wrap gap-1 self-start rounded-lg border border-border bg-background p-2 md:flex-col">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[12rem_minmax(0,1fr)]">
+        <nav aria-label="Settings" className="flex flex-wrap gap-1 self-start rounded-lg border border-border bg-background p-2 lg:flex-col">
           {sections.map(({ id, label, Icon }) => (
             <a
               key={id}

@@ -89,6 +89,11 @@ body {
   --tw-prose-td-borders: var(--editor-border-color);
 }
 
+/* Long identifiers and URLs must not enlarge the article or editor column. */
+.prose {
+  overflow-wrap: anywhere;
+}
+
 /* Shared content link styling for the library and Studio. */
 .prose a,
 .ProseMirror .editor-mapped-term {

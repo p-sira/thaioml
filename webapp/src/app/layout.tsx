@@ -67,7 +67,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <ThemeProvider>
             <PostHogProvider>
               <Navbar />
-              <main className="flex-1 flex flex-col">
+              <main className="flex-1 min-w-0 flex flex-col">
                 {children}
               </main>
               <Footer />

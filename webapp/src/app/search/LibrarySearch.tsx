@@ -65,7 +65,7 @@ export default function LibrarySearch({ articleCount }: { articleCount: number }
     <>
       <LibrarySearchBox key={query} articleCount={articleCount} query={query} onSubmit={submit} />
 
-      <div className="mt-8" aria-label="Search results" aria-live="polite">
+      <div className="mt-8 wrap-anywhere" aria-label="Search results" aria-live="polite">
         {!query ? (
           <p className="text-foreground-muted">Search articles and other library content.</p>
         ) : groups === undefined ? (

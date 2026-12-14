@@ -89,7 +89,7 @@ export default async function Page(props: {
         prose-blockquote:border-foreground/30 prose-blockquote:text-foreground/70
         prose-strong:text-foreground prose-li:text-foreground
         ${isArticle ? 'prose-h1:mb-5 prose-h2:mt-7 prose-h2:mb-3 prose-h3:mt-5 prose-h3:mb-2 prose-li:my-1' : ''}`}>
-        <MDX components={{ a: ArticleLink, img: ArticleImage, ...(isArticle ? { h1: ArticleHeading, h2: props => <SectionHeading {...props} level={2} />, h3: props => <SectionHeading {...props} level={3} />, h4: props => <SectionHeading {...props} level={4} />, h5: props => <SectionHeading {...props} level={5} />, h6: props => <SectionHeading {...props} level={6} />, li: ArticleListItem, table: ArticleTable } : {}) }} />
+        <MDX components={{ a: ArticleLink, img: ArticleImage, table: ArticleTable, ...(isArticle ? { h1: ArticleHeading, h2: props => <SectionHeading {...props} level={2} />, h3: props => <SectionHeading {...props} level={3} />, h4: props => <SectionHeading {...props} level={4} />, h5: props => <SectionHeading {...props} level={5} />, h6: props => <SectionHeading {...props} level={6} />, li: ArticleListItem } : {}) }} />
       </ArticleAbstractPreviews>
       {isTerms && <p className="mt-6 text-sm text-foreground-muted">{params.slug[0] === 'terms-of-use-th' ? 'รหัสฉบับ' : 'Revision'}: <code>{currentTermsVersion.slice(0, 12)}</code></p>}
       {isPrivacyPolicy && <div id="cookie-preferences" className="mt-6"><CookiePreferences thai={params.slug[0] === 'privacy-policy-th'} /></div>}

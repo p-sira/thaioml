@@ -111,7 +111,7 @@ export default function UserAutocomplete({ label, value, labels, onSelect, onCha
         onClick={() => !readOnly && setIsOpen(true)}
       >
         {currentValues.map(id => (
-          <span key={id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-surface text-accent border border-border">
+          <span key={id} className="inline-flex max-w-full items-center gap-1 wrap-anywhere px-2 py-0.5 rounded text-xs font-medium bg-surface text-accent border border-border">
             {labels[id] || 'Contributor'}
             {!readOnly && !lockedValues.includes(id) && (
               <button type="button" aria-label={`Remove ${labels[id] || 'contributor'}`} onClick={(e) => handleRemove(id, e)} className="text-foreground-muted hover:text-foreground">
@@ -123,7 +123,7 @@ export default function UserAutocomplete({ label, value, labels, onSelect, onCha
         
         {readOnly && currentValues.length === 0 && <span className="px-1 text-sm text-foreground-muted">None</span>}
         {(!readOnly && (multiple || currentValues.length === 0)) && (
-          <div className="flex-1 min-w-[120px] flex items-center px-1">
+          <div className="flex-1 min-w-[min(120px,100%)] flex items-center px-1">
             <input
               id={inputId}
               type="text"

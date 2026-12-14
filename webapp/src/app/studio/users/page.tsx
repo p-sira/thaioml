@@ -45,7 +45,7 @@ export default async function StudioUsersPage({ searchParams }: { searchParams: 
         <p className="text-sm text-foreground-muted">Assign contributor roles and editorial sections, and verify medical credentials. Verify medical student status or relevant professional qualifications before assigning review roles. Inform contributors that published credits make their names and profiles public; see the <Link href="/privacy-policy" className="underline">Privacy Policy</Link>.</p>
       </div>
       <form action="/studio/users" method="get" className="flex flex-wrap items-end gap-2">
-        <FormField label="Search users" htmlFor="user-search" className="flex-1 min-w-48">
+        <FormField label="Search users" htmlFor="user-search" className="flex-1 min-w-[min(12rem,100%)]">
           <input id="user-search" name="q" type="search" defaultValue={query} placeholder="Name or username" maxLength={100} required className={fieldStyles} />
         </FormField>
         <Button type="submit">Search</Button>
@@ -56,7 +56,7 @@ export default async function StudioUsersPage({ searchParams }: { searchParams: 
           const roles = getUserRoles(user);
           const isSelf = actor.id === user.id;
           const roleOptions = assignableEditorialRoles.filter(([role]) => canAssignEditorialRole(actorRoles, role, isSelf));
-          return <article key={`${query}:${user.id}`} className="rounded-lg border border-border bg-background p-4 space-y-3">
+          return <article key={`${query}:${user.id}`} className="rounded-lg border border-border bg-background p-4 space-y-3 wrap-anywhere">
             <h2 className="font-semibold text-foreground-strong">{[user.firstName, user.lastName].filter(Boolean).join(' ') || user.username} <span className="text-sm font-normal text-foreground-muted">@{user.username}</span></h2>
             <RoleAssignment userId={user.id} initialRoles={roles} roleOptions={roleOptions} />
             {roles.includes('section_editor') && <SectionAssignment userId={user.id} isSelf={isSelf}

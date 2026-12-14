@@ -97,8 +97,8 @@ import {
 
 const ArticlePreview = lazy(() => import('./ArticlePreview'));
 
-// Match Tailwind's lg breakpoint: below it the panel overlays the workspace.
-const narrowWorkspace = '(width < 64rem)';
+// Match Tailwind's xl breakpoint: below it the panel overlays the workspace.
+const narrowWorkspace = '(width < 80rem)';
 function subscribeToWorkspace(callback: () => void) {
   const query = window.matchMedia?.(narrowWorkspace);
   query?.addEventListener('change', callback);
@@ -1090,9 +1090,9 @@ export default function Editor({
         {/* Full Rich Toolbar */}
         <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
           {/* Formatting tools */}
-          <div className="flex items-center flex-wrap gap-1">
+          <div className="flex min-w-0 items-center flex-wrap gap-1">
             {richMode && <>
-            <fieldset disabled={!canEditBody} className="flex items-center flex-wrap gap-1 disabled:opacity-50">
+            <fieldset disabled={!canEditBody} className="flex min-w-0 items-center flex-wrap gap-1 disabled:opacity-50">
             {/* History */}
             <div className="flex items-center border-r border-border pr-1 mr-1">
               <button
@@ -1367,7 +1367,7 @@ export default function Editor({
           </div>
 
           {/* Right Toolbar: Actions & Panels */}
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 ml-auto">
             {!previewMode && !diffMode && <button
               type="button"
               onClick={toggleMarkdownMode}
@@ -1469,7 +1469,7 @@ export default function Editor({
               </>}
           </div>
         </div>}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col">
+        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain flex flex-col">
         {mediaOpen && <MediaPanel editor={editor} slug={articleSlug(filePath)} inventory={mediaInventory(savedDocument.data.media_inventory)}
           busy={isSaving || isLinking || isSuggesting}
           canInsert={canEditBody} canManage={canEditBody && isStaged && Boolean(savedSha) && !hasUnsavedChanges}
@@ -1601,7 +1601,7 @@ export default function Editor({
           <div
             ref={editorContainerRef}
             hidden={rawMode || previewMode}
-            className="flex-1 bg-background focus:outline-none [&>div]:min-h-full"
+            className="flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full"
           >
             <EditorContent editor={editor} />
           </div>
@@ -1710,7 +1710,7 @@ export default function Editor({
         id="studio-article-sidebar"
         aria-label="Article details"
         hidden={!isSidebarOpen}
-        className={`${isSidebarOpen ? 'flex' : 'hidden'} w-full max-w-96 lg:w-84 xl:w-96 bg-surface flex-col shrink-0 min-h-0 border-l border-border absolute inset-y-0 right-0 z-50 shadow-xl lg:static lg:z-auto lg:shadow-none`}
+        className={`${isSidebarOpen ? 'flex' : 'hidden'} w-full max-w-96 xl:w-96 bg-surface flex-col shrink-0 min-h-0 border-l border-border absolute inset-y-0 right-0 z-50 shadow-xl xl:static xl:z-auto xl:shadow-none`}
         onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); closeSidebar(); } }}
       >
           <div className="px-3 py-2 border-b border-border bg-background flex items-center justify-between shrink-0">
@@ -1719,7 +1719,7 @@ export default function Editor({
           </div>
           {/* Top segmented tab switch */}
           <div className="p-2 border-b border-border bg-background shrink-0">
-            <div className="flex p-0.5 rounded-lg bg-surface border border-border w-full text-xs font-medium">
+            <div className="flex flex-wrap p-0.5 rounded-lg bg-surface border border-border w-full text-xs font-medium">
               <button
                 type="button"
                 onClick={() => setSidebarTab('metadata')}
@@ -1840,7 +1840,7 @@ export default function Editor({
                         setSnomedCandidates([]);
                         handleFrontmatterChange('snomed_id', e.target.value);
                       }}
-                      className="flex-1 px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
+                      className="flex-1 min-w-0 px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
                       placeholder="e.g. 123456789"
                     />
                     <button
