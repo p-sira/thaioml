@@ -52,9 +52,11 @@ it('precomputes unique assigned articles for each matching role combination', ()
   const authorDraft = { path: `${editorialDirectory}/author.md`, data: { active_author: 'user_alice' } };
   const studentDraft = { path: `${editorialDirectory}/student.md`, data: { assigned_student_reviewers: ['user_alice'] } };
   const both = { path: `${editorialDirectory}/both.md`, data: { active_author: 'user_alice', assigned_reviewers: ['user_alice', 'user_bob'] } };
-  const { files, assignedDashboards } = buildEditorialDashboards([authorDraft, studentDraft, both]);
+  const shards = ['a'.repeat(40)];
+  const { files, assignedDashboards } = buildEditorialDashboards([authorDraft, studentDraft, both], shards);
   expect(JSON.parse(files.get(assignedDashboardPath('user_alice', 5))!).articles).toEqual([authorDraft, both]);
   expect(JSON.parse(files.get(assignedDashboardPath('user_alice', 7))!).articles).toEqual([authorDraft, studentDraft, both]);
+  expect(JSON.parse(files.get(assignedDashboardPath('user_alice', 5))!).index).toEqual({ shards, pages: [0, 0] });
   expect(JSON.parse(files.get(assignedDashboardPath('user_bob', 7))!).articles).toEqual([both]);
   expect(assignedDashboards.user_bob[1]).toBeUndefined();
 });
@@ -86,7 +88,7 @@ it('rebuilds older shards and indexes normalized aliases without coercing invali
   expect(readDrafts).toHaveBeenCalledWith(tree.files);
   expect(previous.readShards).not.toHaveBeenCalled();
   const manifest = parseManifest(changes.find(change => change.path === manifestPath)!.content!)!;
-  expect(editorialSearchCandidates(manifest.search!, normalizeEditorialSearch('Uncommon alias'), 0)).toEqual([0]);
+  expect(editorialSearchCandidates(manifest.search, manifest.shards.length, normalizeEditorialSearch('Uncommon alias'), 0)).toEqual([0]);
   const entries = parseShard(changes.find(change => change.path === shardPath(0))!.content!, 1)!;
   expect(entries[0].data.synonyms).toEqual(['Uncommon-alias']);
   expect(parseShard(JSON.stringify([{ ...entries[0], data: { ...entries[0].data, synonyms: [123] } }]), 1)).toBeNull();

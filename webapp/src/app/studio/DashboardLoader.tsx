@@ -1,160 +1,278 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { applyEditorialCollections, type EditorialBatch, type EditorialCollectionMembership } from '@/lib/editorial';
+import { applyEditorialCollections, EDITORIAL_BATCH_SIZE, type EditorialBatch } from '@/lib/editorial';
 import { isScopedEditor } from '@/lib/editorial-access';
+import { dashboardMetadata, gitOid } from '@/lib/editorial-index';
 import { normalizeEditorialSearch } from '@/lib/editorial-search';
+import { studioRevision } from '@/lib/studio-index-protocol';
 import DashboardClient, { type DashboardClientProps } from './DashboardClient';
+import {
+  clearDashboardCache, flattenPages, nextMissingPage, readDashboardCache, reconcilePages,
+  rememberSearch, saveDashboardCache, validLayout, type DashboardCache, type DraftPage, type DraftProgress, type IndexLayout,
+} from './dashboard-cache';
 
-async function readBatch(response: Response): Promise<EditorialBatch> {
-  if (!response.ok) throw new Error('Unable to load articles.');
-  const result: EditorialBatch | EditorialBatch[] = await response.json();
-  if (Array.isArray(result)) {
-    return {
-      articles: [...new Map(result.flatMap(batch => batch.articles.map(article => [article.path, article] as const))).values()],
-      collections: result.flatMap(batch => batch.collections ?? []),
-      hubs: [],
-      nextCursor: null,
-    };
-  }
-  return result;
-}
+const endpoint = '/api/studio/articles';
+const emptyPage: DraftPage = { articles: [], collections: [] };
 
-async function batchCollections(batch: EditorialBatch) {
-  const collections = [...batch.collections ?? []];
+async function draftPage(batch: EditorialBatch): Promise<DraftPage> {
+  const articles = batch.articles.map(({ path, data }) => ({ path, data: dashboardMetadata({ ...data }) }));
+  const collections = (batch.collections ?? []).map(({ collection, hubPath, targets }) => ({
+    collection: { path: collection.path, type: collection.type }, hubPath, targets,
+  }));
   if (batch.hubs.length) {
     const { editorialCollectionMembership } = await import('@/lib/editorial-collections');
-    const articlesByPath = new Map(batch.articles.map(article => [article.path, article]));
+    const articlesByPath = new Map(articles.map(article => [article.path, article]));
     for (const hub of batch.hubs) {
       const article = articlesByPath.get(hub.path);
       const membership = article && editorialCollectionMembership(article, hub.body);
       if (membership) collections.push(membership);
     }
   }
-  return collections;
+  return { articles, collections };
 }
 
-function useDraftSearch(query: string) {
-  const [result, setResult] = useState<{ query: string; batch?: EditorialBatch; loading: boolean; error: boolean }>();
-  const request = useRef<{ controller: AbortController; timer: ReturnType<typeof setTimeout>; busy: boolean }>(null);
-  const current = result?.query === query ? result : undefined;
-
-  const load = useCallback(async (search: string, previous?: EditorialBatch) => {
-    const active = request.current;
-    if (!active || active.busy) return;
-    clearTimeout(active.timer);
-    active.busy = true;
-    const { signal } = active.controller;
-    const cursor = previous?.nextCursor;
-    const params = new URLSearchParams({ q: search });
-    if (cursor) {
-      params.set('tree', cursor.tree);
-      params.set('offset', String(cursor.offset));
+async function snapshotProgress(batches: EditorialBatch[]): Promise<DraftProgress> {
+  const pages = await Promise.all(batches.map(draftPage));
+  const shards = batches[0]?.index?.shards;
+  if (!shards || !shards.every(oid => gitOid.test(oid)) ||
+    !batches.every(({ index, articles }) => index && index.shards.join() === shards.join() &&
+      index.pages.length === articles.length && index.pages.every(page => Number.isInteger(page) && page >= 0 && page < shards.length))) {
+    return { pages: { 0: flattenPages(pages) }, nextCursor: null };
+  }
+  const grouped = shards.map(shard => ({ shard, articles: [], collections: [] }) as DraftPage);
+  for (const [part, batch] of batches.entries()) {
+    const memberships = new Map(pages[part].collections.map(item => [item.hubPath, item]));
+    for (const [i, article] of pages[part].articles.entries()) {
+      const page = grouped[batch.index!.pages[i]];
+      page.articles.push(article);
+      const membership = memberships.get(article.path);
+      if (membership) page.collections.push(membership);
     }
-    setResult({ query: search, batch: previous, loading: true, error: false });
-    try {
-      const batch = await readBatch(await fetch(`/api/studio/articles?${params}`, { signal }));
-      const collections = await batchCollections(batch);
-      if (!signal.aborted) setResult({
-        query: search, loading: false, error: false,
-        batch: {
-          articles: [...previous?.articles ?? [], ...batch.articles],
-          collections: [...previous?.collections ?? [], ...collections],
-          hubs: [], nextCursor: batch.nextCursor,
-        },
-      });
-    } catch {
-      if (!signal.aborted) setResult({ query: search, batch: previous, loading: false, error: true });
-    } finally {
-      active.busy = false;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!query) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => void load(query), 180);
-    request.current = { controller, timer, busy: false };
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-      request.current = null;
-    };
-  }, [load, query]);
-
+  }
   return {
-    batch: current?.batch,
-    hasMore: current?.batch?.nextCursor !== null,
-    loading: current?.loading ?? Boolean(query),
-    error: current?.error ?? false,
-    loadMore: () => void load(query, current?.batch),
+    pages: Object.fromEntries(grouped.map((page, i) => [i * EDITORIAL_BATCH_SIZE, { ...flattenPages([page]), shard: page.shard }])),
+    nextCursor: null,
   };
 }
 
+function batchUrl(cursor: EditorialBatch['nextCursor'], query = '', paged = false) {
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  if (cursor) {
+    params.set('tree', cursor.tree);
+    params.set('offset', String(cursor.offset));
+  }
+  if (paged) params.set('paged', '1');
+  return params.size ? `${endpoint}?${params}` : endpoint;
+}
+
+function revisionHeaders(revision?: string): Record<string, string> {
+  return revision ? { 'X-Studio-Revision': revision } : {};
+}
+
 export default function DashboardLoader(props: Omit<DashboardClientProps, 'articles' | 'pagination' | 'publishedArticles' | 'publishedLoading' | 'publishedError'>) {
-  const [loaded, setLoaded] = useState<Omit<EditorialBatch, 'hubs'> & { collections: EditorialCollectionMembership[] }>({ articles: [], collections: [], nextCursor: null });
+  const [cache, setCache] = useState<DashboardCache>();
+  const current = useRef<DashboardCache | undefined>(undefined);
   const [publishedArticles, setPublishedArticles] = useState<EditorialBatch['articles']>([]);
   const [publishedLoading, setPublishedLoading] = useState(props.isEditor);
   const [publishedError, setPublishedError] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [query, setQuery] = useState('');
-  const search = hasMore && loaded.nextCursor ? normalizeEditorialSearch(query) : '';
-  const searchResults = useDraftSearch(search);
+  const [searchState, setSearchState] = useState<{ query: string; loading: boolean; error: boolean }>();
+  const browseRequest = useRef<AbortController | null>(null);
+  const searchRequest = useRef<AbortController | null>(null);
+  const viewer = props.currentUser;
   const scoped = Boolean(props.actor && isScopedEditor(props.actor.roles));
-  const inFlight = useRef<AbortController | null>(null);
-  const started = useRef(false);
 
-  const loadMore = useCallback(async () => {
-    if (inFlight.current || !hasMore || error) return;
+  const commit = useCallback((next: DashboardCache) => {
+    current.current = next;
+    setCache(next);
+    if (studioRevision.test(next.revision)) saveDashboardCache(viewer, next);
+  }, [viewer]);
+
+  const loadBrowse = useCallback(async function loadBrowse(initial: boolean, refill?: { before: number; remaining: number }) {
+    if (browseRequest.current) return;
     const controller = new AbortController();
     const { signal } = controller;
-    inFlight.current = controller;
+    browseRequest.current = controller;
+    if (initial) {
+      searchRequest.current?.abort();
+      searchRequest.current = null;
+      current.current = undefined;
+      setCache(undefined);
+      setSearchState(undefined);
+    }
     setLoading(true);
+    setError(false);
+    let refresh = false;
+    let resume: typeof refill;
     try {
-      const cursor = loaded.nextCursor;
-      const query = cursor ? `?${new URLSearchParams({ tree: cursor.tree, offset: String(cursor.offset) })}` : '';
-      let batch: EditorialBatch;
-      const response = await fetch(`/api/studio/articles${query}`, { signal });
+      const previous = initial ? readDashboardCache(viewer) : current.current;
+      const cursor = initial ? null : previous?.browse.nextCursor ?? null;
+      const headers = revisionHeaders(previous?.revision);
+      if (initial && previous && Object.values(previous.browse.pages).some(page => page.shard)) headers['X-Studio-Shards'] = '1';
+      const response = await fetch(batchUrl(cursor, '', Boolean(cursor && previous?.layout)), {
+        signal, ...(Object.keys(headers).length ? { headers } : {}),
+      });
+      if (signal.aborted) return;
+      if (response.status === 204 && initial && previous && response.headers.get('X-Studio-Revision') === previous.revision) {
+        commit(previous);
+        return;
+      }
+      if (response.status === 401 || response.status === 403) {
+        clearDashboardCache();
+        searchRequest.current?.abort();
+        current.current = undefined;
+        setCache(undefined);
+      }
+      if (response.status === 409 && !initial) {
+        refresh = true;
+        return;
+      }
+      if (!response.ok) throw new Error('Unable to load articles.');
+      let effective = response;
+      let batch: EditorialBatch | EditorialBatch[] | { layout: IndexLayout };
       try {
-        batch = await readBatch(response);
+        batch = await response.json();
       } catch (error) {
-        // Only retry an incomplete snapshot stream. An HTTP failure or a
-        // departed dashboard must not immediately trigger another Worker call.
-        if (signal.aborted || cursor || !scoped || !response.ok) throw error;
-        batch = await readBatch(await fetch('/api/studio/articles?paged=1', { signal }));
+        if (signal.aborted || !initial || !scoped) throw error;
+        effective = await fetch(batchUrl(null, '', true), { signal });
+        if (!effective.ok) throw error;
+        batch = await effective.json();
       }
       if (signal.aborted) return;
-      const collections = await batchCollections(batch);
+      const revision = effective.headers?.get('X-Studio-Revision') ?? '';
+      if (!initial && previous?.revision && revision !== previous.revision) {
+        refresh = true;
+        return;
+      }
+      if ('layout' in batch) {
+        if (!initial || !previous || !validLayout(batch.layout) || !studioRevision.test(revision) ||
+          revision.split('.')[0] !== previous.revision.split('.')[0]) throw new Error('Invalid index layout.');
+        const browse = reconcilePages(previous.browse, batch.layout);
+        commit({ revision, browse, searchPages: {}, searches: {}, layout: batch.layout });
+        // Refresh a few gaps in the previously loaded range without advancing ordinary browsing.
+        const before = previous.browse.nextCursor?.offset ?? batch.layout.shards.length * EDITORIAL_BATCH_SIZE;
+        if (browse.nextCursor && browse.nextCursor.offset < before) resume = { before, remaining: 4 };
+        return;
+      }
+      if (initial) clearDashboardCache();
+      if (Array.isArray(batch) || batch.index) {
+        const browse = await snapshotProgress(Array.isArray(batch) ? batch : [batch]);
+        if (!signal.aborted) commit({ revision, browse, searchPages: {}, searches: {} });
+        return;
+      }
+      const page = await draftPage(batch);
       if (signal.aborted) return;
-      setLoaded(previous => ({
-        articles: [...previous.articles, ...batch.articles],
-        collections: [...previous.collections, ...collections],
-        nextCursor: batch.nextCursor,
-      }));
-      setHasMore(batch.nextCursor !== null);
+      const shard = effective.headers?.get('X-Studio-Shard');
+      if (shard && gitOid.test(shard)) page.shard = shard;
+      const active = initial ? undefined : current.current;
+      const pages = { ...active?.browse.pages, [cursor?.offset ?? 0]: page };
+      const layout = active?.layout;
+      const nextCursor = layout && batch.nextCursor && batch.nextCursor.offset % EDITORIAL_BATCH_SIZE === 0
+        ? nextMissingPage(layout, pages, batch.nextCursor.offset) : batch.nextCursor;
+      commit({ revision, browse: { pages, nextCursor }, searchPages: active?.searchPages ?? {}, searches: active?.searches ?? {}, layout });
+      if (refill && refill.remaining > 1 && nextCursor && nextCursor.offset < refill.before) {
+        resume = { ...refill, remaining: refill.remaining - 1 };
+      }
     } catch {
       if (!signal.aborted) setError(true);
     } finally {
-      if (inFlight.current === controller) {
-        inFlight.current = null;
-        if (!signal.aborted) setLoading(false);
+      if (browseRequest.current === controller) {
+        browseRequest.current = null;
+        if (refresh) void loadBrowse(true);
+        else if (resume) void loadBrowse(false, resume);
+        else if (!signal.aborted) setLoading(false);
       }
     }
-  }, [loaded.nextCursor, hasMore, error, scoped]);
-
-  useEffect(() => () => {
-    inFlight.current?.abort();
-    inFlight.current = null;
-    started.current = false;
-  }, []);
+  }, [commit, scoped, viewer]);
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    void loadMore();
-  }, [loadMore]);
+    let mounted = true;
+    // Let a discarded Strict Mode effect clean up before opening a request.
+    queueMicrotask(() => { if (mounted) void loadBrowse(true); });
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        browseRequest.current?.abort();
+        browseRequest.current = null;
+        void loadBrowse(true);
+      }
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      mounted = false;
+      window.removeEventListener('pageshow', onPageShow);
+      browseRequest.current?.abort();
+      browseRequest.current = null;
+      searchRequest.current?.abort();
+      searchRequest.current = null;
+    };
+  }, [loadBrowse]);
+
+  const search = cache?.browse.nextCursor ? normalizeEditorialSearch(query) : '';
+  const revision = cache?.revision;
+  const loadSearch = useCallback(async (search: string) => {
+    const before = current.current;
+    const previous = before && Object.hasOwn(before.searches, search) ? before.searches[search] : undefined;
+    if (!before?.browse.nextCursor || previous?.nextCursor === null || searchRequest.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    searchRequest.current = controller;
+    setSearchState({ query: search, loading: true, error: false });
+    try {
+      const headers = revisionHeaders(before.revision);
+      const skip = Object.entries({ ...before.browse.pages, ...before.searchPages }).flatMap(([offset, page]) =>
+        page.shard ? [String(Number(offset) / EDITORIAL_BATCH_SIZE)] : []).join(',');
+      if (skip) headers['X-Studio-Skip'] = skip.length <= 4096 ? skip : skip.slice(0, 4097).split(',').slice(0, -1).join(',');
+      const response = await fetch(batchUrl(previous?.nextCursor ?? null, search), {
+        signal, ...(Object.keys(headers).length ? { headers } : {}),
+      });
+      if (signal.aborted) return;
+      if ([401, 403, 409].includes(response.status)) {
+        if (response.status !== 409) clearDashboardCache();
+        browseRequest.current?.abort();
+        browseRequest.current = null;
+        void loadBrowse(true);
+        return;
+      }
+      if (!response.ok) throw new Error('Unable to search articles.');
+      const batch: EditorialBatch = await response.json();
+      const page = await draftPage(batch);
+      const active = current.current;
+      if (signal.aborted || !active || active.revision !== before.revision) return;
+      if (before.revision && response.headers.get('X-Studio-Revision') !== before.revision) throw new Error('Search revision changed.');
+      const shard = response.headers?.get('X-Studio-Shard');
+      const rawOffset = response.headers?.get('X-Studio-Offset');
+      const offset = Number(rawOffset);
+      const indexed = shard && gitOid.test(shard) && rawOffset && /^\d+$/.test(rawOffset) &&
+        Number.isSafeInteger(offset) && offset % EDITORIAL_BATCH_SIZE === 0;
+      const progress = {
+        pages: indexed || !page.articles.length ? previous?.pages ?? {} : { ...previous?.pages, [previous?.nextCursor?.offset ?? 0]: page },
+        nextCursor: batch.nextCursor,
+      };
+      commit({
+        ...active, searches: rememberSearch(active, search, progress),
+        searchPages: indexed ? { ...active.searchPages, [offset]: { ...page, shard } } : active.searchPages,
+      });
+      setSearchState({ query: search, loading: false, error: false });
+    } catch {
+      if (!signal.aborted) setSearchState({ query: search, loading: false, error: true });
+    } finally {
+      if (searchRequest.current === controller) searchRequest.current = null;
+    }
+  }, [commit, loadBrowse]);
+
+  useEffect(() => {
+    if (!search) return;
+    const timer = setTimeout(() => void loadSearch(search), 180);
+    return () => {
+      clearTimeout(timer);
+      searchRequest.current?.abort();
+      searchRequest.current = null;
+    };
+  }, [loadSearch, search, revision]);
 
   useEffect(() => {
     if (!props.isEditor) return;
@@ -176,14 +294,22 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     return () => controller.abort();
   }, [props.isEditor]);
 
-  const matched = searchResults.batch;
+  const browse = cache?.browse;
+  const matched = search && cache && Object.hasOwn(cache.searches, search) ? cache.searches[search] : undefined;
+  const searchPages = search ? cache?.searchPages : undefined;
   const articles = useMemo(() => {
-    if (!matched) return applyEditorialCollections(loaded.articles, loaded.collections);
-    const byPath = new Map([...loaded.articles, ...matched.articles].map(article => [article.path, article]));
-    const memberships = new Map([...loaded.collections, ...matched.collections ?? []].map(collection => [collection.hubPath, collection]));
-    return applyEditorialCollections([...byPath.values()], [...memberships.values()]);
-  }, [loaded, matched]);
+    const pages = [...Object.values(browse?.pages ?? {}), ...Object.values(searchPages ?? {}), ...Object.values(matched?.pages ?? {})];
+    const { articles, collections } = pages.length ? flattenPages(pages) : emptyPage;
+    return applyEditorialCollections(articles, collections);
+  }, [browse, matched, searchPages]);
+  const hasMore = browse?.nextCursor !== null;
+  const queryState = searchState?.query === search ? searchState : undefined;
   return <DashboardClient {...props} articles={articles} publishedArticles={publishedArticles}
     publishedLoading={publishedLoading} publishedError={publishedError} onSearch={setQuery} foldersComplete={!hasMore && !loading && !error}
-    pagination={search ? searchResults : { hasMore, loading, error, loadMore }} />;
+    pagination={search ? {
+      hasMore: matched?.nextCursor !== null,
+      loading: queryState?.loading ?? !matched,
+      error: queryState?.error ?? false,
+      loadMore: () => void loadSearch(search),
+    } : { hasMore, loading, error, loadMore: () => { if (browse?.nextCursor) void loadBrowse(false); } }} />;
 }

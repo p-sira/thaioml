@@ -34,14 +34,16 @@ export function scopedDashboardPath(field: ScopedDashboardField, label: string) 
   return `${scopedDashboardDirectory}/${field}/${gitBlobSha(Buffer.from(label))}.json`;
 }
 
-export function buildEditorialDashboards(entries: IndexEntry[]) {
+export function buildEditorialDashboards(entries: IndexEntry[], shards: string[]) {
   const files = new Map<string, string>();
+  const pages = new Map(entries.map((entry, position) => [entry.path, Math.floor(position / EDITORIAL_BATCH_SIZE)]));
   const write = (path: string, visible: IndexEntry[]) => {
     const dashboard: EditorialBatch = {
       articles: visible.map(({ path, data }) => ({ path, data: dashboardMetadata(data) })),
       collections: visible.flatMap(({ collection }) => collection ? [collection] : []),
       hubs: [],
       nextCursor: null,
+      index: { shards, pages: visible.map(entry => pages.get(entry.path)!) },
     };
     const content = `${JSON.stringify(dashboard)}\n`;
     files.set(path, content);
@@ -179,6 +181,7 @@ export async function buildEditorialIndex(
   changes.push({ path: manifestPath, content: indexJson({
     version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts, search,
     dashboard: current?.dashboard, assignedDashboards: current?.assignedDashboards, scopedDashboards: current?.scopedDashboards,
+    dashboardFormat: current?.dashboardFormat,
   }) });
   return changes;
 }

@@ -167,9 +167,10 @@ describe('Editorial dashboard', () => {
     expect(fetchBatch).toHaveBeenLastCalledWith('/api/studio/articles?paged=1', { signal: expect.any(AbortSignal) });
   });
 
-  it('cancels an outstanding dashboard request when leaving Studio', () => {
+  it('cancels an outstanding dashboard request when leaving Studio', async () => {
     fetchBatch.mockImplementationOnce(() => new Promise(() => {}));
     const view = render(<DashboardLoader currentUser="user_psira" isAdmin={false} isEditor={false} isAuthor isReviewer={false} isStudentReviewer={false} />);
+    await waitFor(() => expect(fetchBatch).toHaveBeenCalledTimes(1));
     const { signal } = fetchBatch.mock.calls[0][1];
     expect(signal.aborted).toBe(false);
     view.unmount();
@@ -236,5 +237,179 @@ describe('Editorial dashboard', () => {
     expect(screen.getByText('No articles found.')).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'Topic 60' } });
     expect(screen.getByText('No articles found.')).toBeInTheDocument();
+  });
+});
+
+describe('Studio dashboard session cache', () => {
+  const tree = 'a'.repeat(40);
+  const revision = `${'1'.repeat(64)}.${'2'.repeat(64)}`;
+  const newer = `${'1'.repeat(64)}.${'3'.repeat(64)}`;
+  const firstShard = 'b'.repeat(40);
+  const secondShard = 'c'.repeat(40);
+  const changedShard = 'd'.repeat(40);
+  const draft = (slug: string, title: string) => ({
+    path: `editorial/${slug}.md`, data: { title, active_author: 'user_psira', review_status: 'drafting' },
+  });
+  const first = draft('first', 'First topic');
+  const second = draft('second', 'Second topic');
+  const partial = { articles: [first], hubs: [], nextCursor: { tree, offset: 20 } };
+  const dashboard = (user = 'user_psira') => render(<DashboardLoader currentUser={user} isAdmin={false} isEditor={false}
+    isAuthor isReviewer={false} isStudentReviewer={false} />);
+  const batch = (data: unknown, rev = revision, shard?: string, offset?: number) => ({
+    ...json(data), headers: { get: (name: string) => ({
+      'X-Studio-Revision': rev, 'X-Studio-Shard': shard, 'X-Studio-Offset': offset?.toString(),
+    })[name as 'X-Studio-Revision'] ?? null },
+  });
+  const unchanged = { ...batch(null), status: 204 };
+
+  afterEach(() => window.sessionStorage.clear());
+
+  it('validates a partial cache before displaying it and resumes from the saved cursor', async () => {
+    fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard));
+    const firstVisit = dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    firstVisit.unmount();
+
+    let validate!: (value: unknown) => void;
+    fetchBatch.mockImplementationOnce(() => new Promise(resolve => { validate = resolve; }))
+      .mockResolvedValueOnce(batch({ articles: [second], hubs: [], nextCursor: null }, revision, secondShard, 20));
+    const secondVisit = dashboard();
+    expect(screen.queryByRole('heading', { name: 'First topic' })).toBeNull();
+    await waitFor(() => expect(fetchBatch).toHaveBeenCalledTimes(2));
+    validate(unchanged);
+    await screen.findByRole('heading', { name: 'First topic' });
+    expect(fetchBatch).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'All articles' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByRole('heading', { name: 'Second topic' });
+    expect(fetchBatch.mock.lastCall[0]).toBe(`/api/studio/articles?tree=${tree}&offset=20`);
+    expect(screen.getByRole('button', { name: 'All articles 2' })).toBeVisible();
+    secondVisit.unmount();
+
+    fetchBatch.mockResolvedValueOnce(unchanged);
+    dashboard();
+    expect(await screen.findByRole('button', { name: 'My Active Articles 2' })).toBeVisible();
+    expect(fetchBatch).toHaveBeenCalledTimes(4);
+  });
+
+  it('updates a changed snapshot shard and retains the unchanged shard', async () => {
+    fetchBatch.mockResolvedValueOnce(batch({
+      articles: [first, second], hubs: [], nextCursor: null,
+      index: { pages: [0, 1], shards: [firstShard, secondShard] },
+    }));
+    const view = dashboard();
+    await screen.findByRole('heading', { name: 'Second topic' });
+    view.unmount();
+
+    fetchBatch.mockResolvedValueOnce(batch({ layout: { tree, shards: [changedShard, secondShard] } }, newer))
+      .mockResolvedValueOnce(batch({ articles: [draft('first', 'Updated topic')], hubs: [], nextCursor: { tree, offset: 20 } }, newer, changedShard));
+    dashboard();
+    await screen.findByRole('heading', { name: 'Updated topic' });
+    expect(screen.queryByRole('heading', { name: 'First topic' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'All articles 2' })).toBeVisible();
+    expect(fetchBatch.mock.lastCall[0]).toBe(`/api/studio/articles?tree=${tree}&offset=0&paged=1`);
+    expect(fetchBatch).toHaveBeenCalledTimes(3);
+  });
+
+  it('reuses a normalized search across visits while keeping the browsing cursor', async () => {
+    fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard))
+      .mockResolvedValueOnce(batch({ articles: [second], hubs: [], nextCursor: null }, revision, secondShard, 20));
+    const view = dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'SECOND-topic' } });
+    await screen.findByRole('heading', { name: 'Second topic' });
+    expect(fetchBatch.mock.lastCall[1].headers).toMatchObject({ 'X-Studio-Skip': '0' });
+    view.unmount();
+
+    fetchBatch.mockResolvedValueOnce(unchanged)
+      .mockResolvedValueOnce(batch({ articles: [], hubs: [], nextCursor: null }));
+    dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    expect(screen.queryByRole('heading', { name: 'Second topic' })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'second topic' } });
+    expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
+    expect(screen.getByText('Showing 1 of 1 articles')).toBeVisible();
+    expect(fetchBatch).toHaveBeenCalledTimes(3);
+    fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'second' } });
+    await waitFor(() => expect(fetchBatch.mock.lastCall[1].headers).toMatchObject({ 'X-Studio-Skip': '0,1' }));
+    expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
+  });
+
+  it('discards the last account’s cache when switching accounts', async () => {
+    fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard));
+    const view = dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    view.unmount();
+
+    fetchBatch.mockResolvedValueOnce(batch({ articles: [], hubs: [], nextCursor: null }));
+    dashboard('user_other');
+    await screen.findByText('No articles found.');
+    expect(fetchBatch.mock.lastCall[1]).toEqual({ signal: expect.any(AbortSignal) });
+    expect(window.sessionStorage.getItem('thaioml.studio.index')).not.toContain('First topic');
+  });
+
+  it('stores collection membership and never saves a classification article body', async () => {
+    const hub = { ...draft('409822003', 'Bacteria'), data: { ...first.data, title: 'Bacteria' } };
+    const member = { ...draft('65195000', 'Staphylococcus'), data: { ...first.data, title: 'Staphylococcus', id: '65195000', type: 'organism' } };
+    fetchBatch.mockResolvedValueOnce(batch({
+      articles: [hub, member], nextCursor: null,
+      hubs: [{ path: hub.path, body: '# Private body\n\n## Gram-positive bacteria\n- [Staphylococcus](snomed:65195000)' }],
+    }));
+    const view = dashboard();
+    await screen.findByRole('heading', { name: 'Staphylococcus' });
+    const stored = window.sessionStorage.getItem('thaioml.studio.index');
+    expect(stored).toContain('65195000');
+    expect(stored).not.toContain('Private body');
+    view.unmount();
+    fetchBatch.mockResolvedValueOnce(unchanged);
+    dashboard();
+    fireEvent.click(await screen.findByRole('button', { name: 'Microbiology 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bacteria 2' }));
+    expect(screen.getByRole('heading', { name: 'Staphylococcus' })).toBeVisible();
+  });
+
+  it('loads normally when session storage is unavailable', async () => {
+    const storage = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Quota exceeded'); });
+    try {
+      fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard));
+      const view = dashboard();
+      await screen.findByRole('heading', { name: 'First topic' });
+      view.unmount();
+      fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard));
+      dashboard();
+      await screen.findByRole('heading', { name: 'First topic' });
+      expect(fetchBatch.mock.lastCall[1]).toEqual({ signal: expect.any(AbortSignal) });
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
+  it('discards an incompatible entry before making the initial request', async () => {
+    window.sessionStorage.setItem('thaioml.studio.index', '{"version":0}');
+    fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard));
+    dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    expect(fetchBatch.mock.lastCall[1]).toEqual({ signal: expect.any(AbortSignal) });
+    expect(window.sessionStorage.getItem('thaioml.studio.index')).not.toContain('"version":0');
+  });
+
+  it('resumes at the last successful cursor after an interrupted batch', async () => {
+    fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    const view = dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    const interrupted = fetchBatch.mock.lastCall[1].signal;
+    view.unmount();
+    expect(interrupted.aborted).toBe(true);
+
+    fetchBatch.mockResolvedValueOnce(unchanged)
+      .mockResolvedValueOnce(batch({ articles: [second], hubs: [], nextCursor: null }, revision, secondShard));
+    dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByRole('heading', { name: 'Second topic' });
+    expect(fetchBatch.mock.lastCall[0]).toBe(`/api/studio/articles?tree=${tree}&offset=20`);
   });
 });

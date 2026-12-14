@@ -6,6 +6,7 @@ Clerk is ThaiOML's authority for identity, sessions, and roles. The Next.js appl
 
 - Server components, route handlers, and server actions use the asynchronous Clerk server APIs.
 - Protected pages read `user.publicMetadata.roles` on the server. The static Studio shell uses browser Clerk state only for sign-in navigation and UI controls. For each dashboard batch, including live fallback requests, the Cloudflare entry point verifies the Clerk session against the request origin with `@clerk/backend` and fetches the current user. The Next.js route uses `currentUser()`. Both paths enforce the same server-side editorial role and assignment checks before returning draft data.
+- Studio derives the dashboard revision from the private repository, draft tree, index manifest, and the current Clerk account, roles, and editorial scopes. It validates cache reuse and pagination only after authenticating the request and reading current permissions. A change in access invalidates all cached draft summaries and searches.
 - Client-provided role or identity values are display or input data and cannot authorize an operation.
 - Secrets and Clerk server clients remain outside client components.
 

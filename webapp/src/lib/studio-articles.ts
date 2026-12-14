@@ -1,4 +1,6 @@
 import { loadEditorialBatch } from './editorial-dashboard';
+import { EDITORIAL_BATCH_SIZE } from './editorial';
+import { studioRevision } from './studio-index-protocol';
 import { MAX_EDITORIAL_QUERY_LENGTH, normalizeEditorialSearch } from './editorial-search';
 import { gitOid } from './editorial-index';
 import { editorialActor, isEditorialRole } from './editorial-access';
@@ -26,16 +28,33 @@ export async function studioArticles(request: Request, currentUser: () => Promis
       return new Response(null, { status: 400, headers });
     }
 
-    const batch = await loadEditorialBatch(actor, tree ? { tree, offset } : null, search, params.get('paged') === '1');
+    const revision = request.headers.get('X-Studio-Revision');
+    const rawSkip = search ? request.headers.get('X-Studio-Skip') : null;
+    if ((revision !== null && !studioRevision.test(revision)) ||
+      (search && offset % EDITORIAL_BATCH_SIZE !== 0) ||
+      (rawSkip !== null && (rawSkip.length > 4096 || !/^\d+(,\d+)*$/.test(rawSkip)))) {
+      return new Response(null, { status: 400, headers });
+    }
+    const skip = new Set(rawSkip?.split(',').map(Number).filter(Number.isSafeInteger));
+    const batch = await loadEditorialBatch(actor, tree ? { tree, offset } : null, search, params.get('paged') === '1', {
+      revision, differential: request.headers.get('X-Studio-Shards') === '1', skip,
+    });
     if (batch && 'dashboard' in batch) {
-      return new Response(batch.dashboard, { headers: { ...headers, 'Content-Type': 'application/json' } });
+      return new Response(batch.dashboard, { headers: { ...headers, 'X-Studio-Revision': batch.revision, 'Content-Type': 'application/json' } });
     }
     if (batch && 'refreshing' in batch) return new Response(null, { status: 503, headers });
     if (batch && 'liveTree' in batch) {
       const query = new URLSearchParams({ tree: batch.liveTree, offset: '0' });
       return new Response(null, { status: 307, headers: { ...headers, Location: `/api/studio/articles?${query}` } });
     }
-    return batch ? Response.json(batch, { headers }) : new Response(null, { status: 409, headers });
+    if (!batch) return new Response(null, { status: 409, headers });
+    const { revision: current, shard, shardOffset, ...data } = batch;
+    const privateHeaders = {
+      ...headers, 'X-Studio-Revision': current,
+      ...(shard && { 'X-Studio-Shard': shard, 'X-Studio-Offset': String(shardOffset) }),
+    };
+    if ('unchanged' in data) return new Response(null, { status: 204, headers: privateHeaders });
+    return Response.json(data, { headers: privateHeaders });
   } catch (error) {
     console.error('Studio dashboard load failed', error instanceof Error ? error.message : 'Unknown error');
     return new Response(null, { status: 502, headers });

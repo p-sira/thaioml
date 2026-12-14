@@ -1,3 +1,4 @@
+import { createHash, createHmac } from 'node:crypto';
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
 import { assignmentRoleMask, canAccessEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
 import { editorialSearchCandidates } from './editorial-search';
@@ -6,22 +7,23 @@ import { editorialBranch, getEditorialRepository, githubToken, type Repository }
 import { draftSummary } from './editorial-summary';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
 
-const indexedBatchQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$shard:String!,$dashboard:String!,$includeDashboard:Boolean!){
+const indexedBatchQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$shard:String!,$includeShard:Boolean!,$dashboard:String!,$includeDashboard:Boolean!){
   repository(owner:$owner,name:$repo){
     visibility
     ref(qualifiedName:$ref){name}
     object(expression:$directory){... on Tree{oid}}
-    manifest:object(expression:$manifest){... on Blob{text isTruncated}}
-    shard:object(expression:$shard){... on Blob{oid text isTruncated}}
+    manifest:object(expression:$manifest){... on Blob{oid text isTruncated}}
+    shard:object(expression:$shard) @include(if:$includeShard){... on Blob{oid text isTruncated}}
     dashboard:object(expression:$dashboard) @include(if:$includeDashboard){... on Blob{oid}}
   }
 }`;
 
-const dashboardTreeQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!){
+const dashboardTreeQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!){
   repository(owner:$owner,name:$repo){
     visibility
     ref(qualifiedName:$ref){name}
     object(expression:$directory){... on Tree{oid entries{name oid mode type}}}
+    manifest:object(expression:$manifest){... on Blob{oid}}
   }
 }`;
 
@@ -126,16 +128,33 @@ function streamScopedDashboards(repository: Repository, token: string, oids: str
   });
 }
 
-export async function loadEditorialBatch(actor: EditorialActor, cursor: EditorialBatch['nextCursor'], search = '', paged = false): Promise<EditorialBatch | { liveTree: string } | { refreshing: true } | { dashboard: ReadableStream<Uint8Array> } | null> {
+type CacheRequest = { revision: string | null; differential: boolean; skip: ReadonlySet<number> };
+type Layout = { tree: string | null; shards: string[] };
+type DashboardResult = (EditorialBatch | { dashboard: ReadableStream<Uint8Array> } | { unchanged: true } |
+  { layout: Layout }) & { revision: string; shard?: string; shardOffset?: number };
+
+export async function loadEditorialBatch(
+  actor: EditorialActor, cursor: EditorialBatch['nextCursor'], search = '', paged = false, cache?: CacheRequest,
+): Promise<DashboardResult | { liveTree: string } | { refreshing: true } | null> {
   const repository = getEditorialRepository();
   const token = githubToken();
   const ref = `refs/heads/${editorialBranch}`;
   const offset = cursor?.offset ?? 0;
   const page = offset / EDITORIAL_BATCH_SIZE;
-  const variables = { ref, directory: `${ref}:${editorialDirectory}` };
+  const variables = { ref, directory: `${ref}:${editorialDirectory}`, manifest: `${ref}:${manifestPath}` };
+  const access = createHmac('sha256', token).update(JSON.stringify([
+    1, repository.owner, repository.repo, editorialBranch, indexVersion, actor.userId, [...new Set(actor.roles)].sort(),
+    actor.scope?.divisions.map(label => label.toLowerCase()).sort(),
+    actor.scope?.sections.map(label => label.toLowerCase()).sort(),
+  ])).digest('hex');
+  const revisionFor = (result: TreeResult) => access + '.' + createHash('sha256')
+    .update(JSON.stringify([result.object?.oid, result.manifest?.oid])).digest('hex');
+  const initial = !cursor && !search;
+  const expected = cache?.revision;
+  const requiresMatch = !initial && !(cursor?.offset === 0 && !search && !paged);
 
   // A pinned offset of zero resumes a first-page index miss.
-  if (!cursor || (offset > 0 && Number.isInteger(page))) {
+  if (!cursor || ((offset > 0 || paged || search) && Number.isInteger(page))) {
     const allDrafts = isUnrestrictedEditor(actor.roles);
     const userId = actor.userId;
     const mask = assignmentRoleMask(actor.roles);
@@ -143,37 +162,43 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
       ? assignedDashboardPath(userId, mask) : null;
     const snapshotPath = allDrafts ? dashboardPath : assignedPath;
     const indexed = await githubQuery<TreeResult>(indexedBatchQuery, repository, token, {
-      ...variables, manifest: `${ref}:${manifestPath}`, shard: `${ref}:${shardPath(page)}`,
+      ...variables, shard: `${ref}:${shardPath(page)}`, includeShard: !search,
       dashboard: `${ref}:${snapshotPath ?? dashboardPath}`, includeDashboard: !cursor && !search && !paged && snapshotPath !== null,
     });
     assertPrivateBranch(indexed);
     if (cursor && cursor.tree !== indexed.object?.oid) return null;
+    const revision = revisionFor(indexed);
+    if (requiresMatch && expected && expected !== revision) return null;
+    if (initial && expected === revision) return { revision, unchanged: true };
     const treeOid = indexed.object?.oid ?? null;
     const manifest = parseManifest(blobText(indexed.manifest), true);
     if (manifest && manifest.tree === treeOid) {
+      if (initial && cache?.differential && expected?.startsWith(access + '.') && manifest.version === indexVersion) {
+        return { revision, layout: { tree: treeOid, shards: manifest.shards } };
+      }
       if (search && manifest.version !== indexVersion) return { refreshing: true };
-      if (offset >= manifest.count) return { articles: [], hubs: [], nextCursor: null };
+      if (offset >= manifest.count) return { revision, articles: [], hubs: [], nextCursor: null };
       if (!cursor && !search && !paged) {
         if (!allDrafts && isScopedEditor(actor.roles)) {
           const oids = scopedSnapshotOids(manifest, actor, mask);
-          if (oids) return { dashboard: streamScopedDashboards(repository, token, oids) };
+          if (oids) return { revision, dashboard: streamScopedDashboards(repository, token, oids) };
         }
         let oid = allDrafts ? manifest.dashboard : undefined;
         if (!allDrafts && assignedPath && manifest.assignedDashboards) {
           const snapshots = Object.hasOwn(manifest.assignedDashboards, userId) ? manifest.assignedDashboards[userId] : undefined;
           oid = snapshots?.[mask];
-          if (!oid && !indexed.dashboard?.oid) return { articles: [], collections: [], hubs: [], nextCursor: null };
+          if (!oid && !indexed.dashboard?.oid) return { revision, articles: [], collections: [], hubs: [], nextCursor: null };
         }
         if (oid && oid === indexed.dashboard?.oid) {
           const dashboard = await streamDashboard(repository, token, oid);
-          if (dashboard) return { dashboard };
+          if (dashboard) return { revision, dashboard };
         }
       }
-      const candidates = search && manifest.search ? editorialSearchCandidates(manifest.search, search, page) : null;
+      const candidates = search ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, page, cache?.skip) : null;
       const selectedPage = candidates ? candidates[0] : page;
-      if (selectedPage === undefined) return { articles: [], hubs: [], nextCursor: null };
+      if (selectedPage === undefined) return { revision, articles: [], hubs: [], nextCursor: null };
       const oid = manifest.shards[selectedPage];
-      const shard = selectedPage === page ? indexed.shard : (await githubQuery<{ shard: GitHubTextBlob | null }>(
+      const shard = !search && selectedPage === page ? indexed.shard : (await githubQuery<{ shard: GitHubTextBlob | null }>(
         `query($owner:String!,$repo:String!,$oid:GitObjectID!){repository(owner:$owner,name:$repo){shard:object(oid:$oid){... on Blob{oid text isTruncated}}}}`,
         repository, token, { oid },
       )).shard;
@@ -192,7 +217,7 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
         const next = candidates
           ? (candidates[1] ?? manifest.shards.length) * EDITORIAL_BATCH_SIZE
           : offset + entries.length;
-        return { articles, collections, hubs: [], nextCursor: next < manifest.count ? { tree: treeOid, offset: next } : null };
+        return { revision, shard: oid, shardOffset: selectedOffset, articles, collections, hubs: [], nextCursor: next < manifest.count ? { tree: treeOid, offset: next } : null };
       }
     }
     if (search) return { refreshing: true };
@@ -205,11 +230,14 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
   assertPrivateBranch(live);
   const tree = live.object;
   if (cursor && cursor.tree !== tree?.oid) return null;
+  const revision = revisionFor(live);
+  if (requiresMatch && expected && expected !== revision) return null;
+  if (initial && expected === revision) return { revision, unchanged: true };
 
   const articles: EditorialBatch['articles'] = [];
   const hubs: EditorialBatch['hubs'] = [];
   const entries = tree?.entries;
-  if (!tree || !entries) return { articles, hubs, nextCursor: null };
+  if (!tree || !entries) return { revision, articles, hubs, nextCursor: null };
 
   // Walk Git tree order, looking one valid draft ahead to detect another page.
   const batch: TreeEntry[] = [];
@@ -220,7 +248,7 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
     if (batch.length === EDITORIAL_DISPLAY_SIZE) break;
     batch.push(entry);
   }
-  if (!batch.length) return { articles, hubs, nextCursor: null };
+  if (!batch.length) return { revision, articles, hubs, nextCursor: null };
 
   const fields = batch.map(({ oid }, index) => `a${index}:object(oid:"${oid}"){... on Blob{text isTruncated}}`).join('\n');
   const blobs = await githubQuery<Record<string, GitHubTextBlob | null>>(
@@ -237,7 +265,7 @@ export async function loadEditorialBatch(actor: EditorialActor, cursor: Editoria
   }
 
   const nextOffset = offset + batch.length;
-  return { articles, hubs, nextCursor: available > nextOffset ? { tree: tree.oid, offset: nextOffset } : null };
+  return { revision, articles, hubs, nextCursor: available > nextOffset ? { tree: tree.oid, offset: nextOffset } : null };
 }
 
 function assertPrivateBranch(result: TreeResult) {

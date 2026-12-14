@@ -33,13 +33,14 @@ export function validEditorialSearchFilter(value: unknown): value is string {
   return typeof value === 'string' && value.length === bytes * 2 + 1 && /^[01][\da-f]+$/.test(value);
 }
 
-export function editorialSearchCandidates(filters: string[], query: string, start: number) {
-  const bits = [...trigramBits(query)];
+export function editorialSearchCandidates(filters: string[] | undefined, count: number, query: string, start: number, skip: ReadonlySet<number> = new Set()) {
+  const bits = filters ? [...trigramBits(query)] : [];
   const pages: number[] = [];
-  for (let page = start; page < filters.length && pages.length < 2; page++) {
-    const filter = filters[page];
+  for (let page = start; page < count && pages.length < 2; page++) {
+    if (skip.has(page)) continue;
+    const filter = filters?.[page];
     // Collection hubs can establish folder membership for a hit in another shard.
-    if (filter[0] === '1' || bits.every(bit => {
+    if (!filter || filter[0] === '1' || bits.every(bit => {
       const nibble = ((bit >> 2) ^ 1) + 1;
       return (parseInt(filter[nibble], 16) & (1 << (bit & 3))) !== 0;
     })) pages.push(page);

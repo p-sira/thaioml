@@ -92,6 +92,8 @@ export interface EditorialBatch {
   hubs: { path: string; body: string }[]
   collections?: EditorialCollectionMembership[]
   nextCursor: { tree: string; offset: number } | null
+  // Snapshot provenance. Each article's page is aligned with the articles array.
+  index?: { shards: string[]; pages: number[] }
 }
 
 export const EDITORIAL_BATCH_SIZE = 20

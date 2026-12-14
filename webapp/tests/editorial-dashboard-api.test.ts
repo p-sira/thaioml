@@ -20,7 +20,7 @@ const indexed = {
   visibility: 'PRIVATE',
   ref: { name: 'editorial' },
   object: { oid: tree },
-  manifest: { text: JSON.stringify({ version: indexVersion, tree, count: 1, shards: [shard], dashboard }), isTruncated: false },
+  manifest: { oid: 'f'.repeat(40), text: JSON.stringify({ version: indexVersion, tree, count: 1, shards: [shard], dashboard }), isTruncated: false },
   shard: { oid: shard, text: JSON.stringify([article]), isTruncated: false },
   dashboard: { oid: dashboard },
 };
@@ -35,7 +35,7 @@ it.each(['editor', 'admin', 'editor_in_chief'])('streams the private dashboard f
   const snapshot = Response.json({ articles: [article], collections: [], hubs: [], nextCursor: null });
   const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(snapshot);
   const result = await loadEditorialBatch({ userId: 'user_viewer', roles: [role] }, null);
-  expect(result).toEqual({ dashboard: snapshot.body });
+  expect(result).toMatchObject({ dashboard: snapshot.body });
   expect(read).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledWith(`https://api.github.com/repos/example/editorial/git/blobs/${dashboard}`,
     expect.objectContaining({ redirect: 'error', cache: 'no-store' }));
@@ -55,7 +55,7 @@ it.each([
   });
   const read = jest.spyOn(globalThis, 'fetch');
   const actor = editorialActor('user_viewer', { roles: ['editor', role, 'author'], ...metadata });
-  expect(await loadEditorialBatch(actor, null)).toEqual({ articles: [match], collections: [], hubs: [], nextCursor: null });
+  expect(await loadEditorialBatch(actor, null)).toMatchObject({ articles: [match], collections: [], hubs: [], nextCursor: null });
   expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({ includeDashboard: false }));
   expect(read).not.toHaveBeenCalled();
 });
@@ -64,7 +64,7 @@ it('filters the shard for an author even if GitHub returns a dashboard pointer',
   query.mockResolvedValueOnce(indexed);
   const read = jest.spyOn(globalThis, 'fetch');
   expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author'] }, null))
-    .toEqual({ articles: [], collections: [], hubs: [], nextCursor: null });
+    .toMatchObject({ articles: [], collections: [], hubs: [], nextCursor: null });
   expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({
     includeDashboard: true,
     dashboard: 'refs/heads/editorial:index/assigned/user_viewer/1.json',
@@ -85,7 +85,7 @@ it('streams the verified snapshot for the current viewer and role combination', 
   const snapshot = Response.json({ articles: [], collections: [], hubs: [], nextCursor: null });
   const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(snapshot);
   expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author', 'reviewer'] }, null))
-    .toEqual({ dashboard: snapshot.body });
+    .toMatchObject({ dashboard: snapshot.body });
   expect(query.mock.calls[0][3]).toEqual(expect.objectContaining({
     dashboard: 'refs/heads/editorial:index/assigned/user_viewer/5.json',
   }));
@@ -103,7 +103,7 @@ it('returns a complete empty dashboard when a current index has no snapshot for 
   });
   const read = jest.spyOn(globalThis, 'fetch');
   expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['reviewer'] }, null))
-    .toEqual({ articles: [], collections: [], hubs: [], nextCursor: null });
+    .toMatchObject({ articles: [], collections: [], hubs: [], nextCursor: null });
   expect(read).not.toHaveBeenCalled();
   expect(query).toHaveBeenCalledTimes(1);
 });
@@ -112,7 +112,7 @@ it('falls back to the first verified shard when the dashboard SHA differs', asyn
   query.mockResolvedValueOnce({ ...indexed, dashboard: { oid: 'd'.repeat(40) } });
   const read = jest.spyOn(globalThis, 'fetch');
   expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['editor'] }, null))
-    .toEqual({ articles: [article], collections: [], hubs: [], nextCursor: null });
+    .toMatchObject({ articles: [article], collections: [], hubs: [], nextCursor: null });
   expect(read).not.toHaveBeenCalled();
 });
 
@@ -120,7 +120,7 @@ it('falls back to the first verified shard when the dashboard blob is unavailabl
   query.mockResolvedValueOnce(indexed);
   jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
   expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['editor'] }, null))
-    .toEqual({ articles: [article], collections: [], hubs: [], nextCursor: null });
+    .toMatchObject({ articles: [article], collections: [], hubs: [], nextCursor: null });
   expect(query).toHaveBeenCalledTimes(1);
 });
 
@@ -146,7 +146,7 @@ it('skips unrelated shards for a search and authorizes the selected shard', asyn
     }) },
   }).mockResolvedValueOnce({ shard: { oid: selected, text: JSON.stringify([match, article]), isTruncated: false } });
   expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author'] }, null, 'gram stain'))
-    .toEqual({ articles: [match], collections: [], hubs: [], nextCursor: null });
+    .toMatchObject({ articles: [match], collections: [], hubs: [], nextCursor: null });
   expect(query).toHaveBeenCalledTimes(2);
   expect(query.mock.calls[1][3]).toEqual({ oid: selected });
 });
@@ -168,4 +168,78 @@ it('streams only scoped and assigned snapshots permitted by current Clerk metada
   const result = await loadEditorialBatch(actor, null);
   expect(result && 'dashboard' in result && await new Response(result.dashboard).json()).toEqual([part, part]);
   expect(read.mock.calls.map(([url]) => String(url).split('/').pop())).toEqual([dashboard, assigned]);
+});
+
+it('validates a matching private revision without streaming the snapshot again', async () => {
+  const { studioArticles } = await import('@/lib/studio-articles');
+  const currentUser = async () => ({ id: 'user_viewer', publicMetadata: { roles: ['editor'] } });
+  const url = 'https://example.com/api/studio/articles';
+  query.mockResolvedValue(indexed);
+  const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+    articles: [article], collections: [], hubs: [], nextCursor: null,
+  }));
+  const initial = await studioArticles(new Request(url), currentUser);
+  const revision = initial.headers.get('X-Studio-Revision')!;
+  expect(revision).toMatch(/^[a-f0-9]{64}\.[a-f0-9]{64}$/);
+  const request = new Request(url, { headers: { 'X-Studio-Revision': revision, 'X-Studio-Shards': '1' } });
+  const restored = await studioArticles(request, currentUser);
+  expect(restored.status).toBe(204);
+  expect(restored.body).toBeNull();
+  expect(restored.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(read).toHaveBeenCalledTimes(1);
+  expect((await studioArticles(request, async () => null)).status).toBe(401);
+  expect((await studioArticles(request, async () => ({ id: 'user_viewer', publicMetadata: {} }))).status).toBe(403);
+  expect(query).toHaveBeenCalledTimes(2);
+});
+
+it.each(['edit', 'publication', 'rebuild'])('returns current shard hashes after %s with unchanged access', async change => {
+  const actor = editorialActor('user_viewer', { roles: ['author'] });
+  query.mockResolvedValueOnce(indexed);
+  const first = await loadEditorialBatch(actor, null);
+  if (!first || !('revision' in first)) throw new Error('Missing revision');
+  const nextTree = change === 'rebuild' ? tree : 'e'.repeat(40);
+  const shards = change === 'publication' ? [] : [change === 'rebuild' ? shard : 'd'.repeat(40)];
+  query.mockResolvedValueOnce({
+    ...indexed, object: { oid: nextTree },
+    manifest: { oid: '9'.repeat(40), text: JSON.stringify({ version: indexVersion, tree: nextTree, count: shards.length, shards }), isTruncated: false },
+  });
+  const result = await loadEditorialBatch(actor, null, '', false, {
+    revision: first.revision, differential: true, skip: new Set(),
+  });
+  expect(result).toMatchObject({ layout: { tree: nextTree, shards }, revision: expect.any(String) });
+  expect(result).not.toMatchObject({ revision: first.revision });
+});
+
+it.each([
+  { id: 'user_other', roles: ['division_editor', 'author'], divisions: ['Medicine'] },
+  { id: 'user_viewer', roles: ['author'], divisions: ['Medicine'] },
+  { id: 'user_viewer', roles: ['division_editor', 'author'], divisions: ['Surgery'] },
+])('rejects cache reuse after identity, roles, or scope change ($id, $roles, $divisions)', async ({ id, roles, divisions }) => {
+  const actor = editorialActor('user_viewer', { roles: ['division_editor', 'author'], editorialDivisions: ['Medicine'] });
+  query.mockResolvedValue(indexed);
+  const first = await loadEditorialBatch(actor, null);
+  if (!first || !('revision' in first)) throw new Error('Missing revision');
+  const next = editorialActor(id, { roles, editorialDivisions: divisions });
+  const cache = { revision: first.revision, differential: true, skip: new Set<number>() };
+  expect(await loadEditorialBatch(next, null, '', false, cache)).toMatchObject({ articles: [] });
+  expect(await loadEditorialBatch(next, { tree, offset: 20 }, '', false, cache)).toBeNull();
+});
+
+it('skips cached candidates including collection shards and avoids fetching them from GitHub', async () => {
+  const { editorialSearchFilter } = await import('@/lib/editorial-search');
+  const selected = 'e'.repeat(40);
+  const entries = [{ ...article, data: { title: 'Gram stain' } }];
+  query.mockResolvedValueOnce({
+    ...indexed,
+    manifest: { text: JSON.stringify({
+      version: indexVersion, tree, count: 41, shards: [shard, dashboard, selected],
+      search: [editorialSearchFilter([], true), editorialSearchFilter(['Gram stain']), editorialSearchFilter(['Gram stain'])],
+    }) },
+  }).mockResolvedValueOnce({ shard: { oid: selected, text: JSON.stringify(entries), isTruncated: false } });
+  const result = await loadEditorialBatch({ userId: 'user_viewer', roles: ['editor'] }, null, 'gram stain', false, {
+    revision: null, differential: false, skip: new Set([0, 1]),
+  });
+  expect(result).toMatchObject({ articles: entries, nextCursor: null });
+  expect(query.mock.calls[0][3]).toMatchObject({ includeShard: false });
+  expect(query.mock.calls[1][3]).toEqual({ oid: selected });
 });
