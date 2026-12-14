@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
       { source: '/cms', destination: '/studio', permanent: true },
       { source: '/studio/editorial/:slug([A-Za-z0-9][A-Za-z0-9_-]*).md', destination: '/studio/editorial/:slug', permanent: true },
       { source: '/editorial/:path*', destination: '/studio/:path*', permanent: true },
+      { source: '/:slug([A-Za-z0-9][A-Za-z0-9_-]*).md', destination: '/:slug', permanent: true },
+      { source: '/:section(guidelines|articles|stub)/:path+.md', destination: '/:section/:path+', permanent: true },
     ];
   },
   turbopack: {
