@@ -1,6 +1,7 @@
 import type { PhrasingContent, Root } from 'mdast';
 import type { Plugin } from 'unified';
 import { visit } from 'unist-util-visit';
+import { articleInfoLabels, parseArticleInfoOpening } from './article-info';
 
 const highlightColors = new Set(['amber', 'emerald', 'sky', 'purple', 'rose', 'accent']);
 const textColors = new Set(['muted', 'accent', 'blue', 'green', 'amber', 'red', 'purple']);
@@ -39,6 +40,20 @@ export const remarkArticleMarks: Plugin<[], Root> = () => tree => {
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       if (child.type !== 'html') continue;
+      const info = parseArticleInfoOpening(child.value);
+      const label = children[i + 1];
+      const end = children[i + 2];
+      if (info && label?.type === 'text' && label.value === 'i' && end?.type === 'html' && end.value === '</span>' && ['paragraph', 'tableCell'].includes(node.type)) {
+        children.splice(i, 3, {
+          type: 'inlineCode',
+          data: { hName: 'button', hProperties: {
+            type: 'button', className: ['article-info-marker'], 'aria-label': articleInfoLabels[info.kind],
+            'data-article-info': info.kind, 'data-info-label': articleInfoLabels[info.kind], 'data-info-text': info.explanation,
+          } },
+          value: 'i',
+        });
+        continue;
+      }
       const opening = /^<(mark|span)(\s[^]*?)?>$/i.exec(child.value);
       if (opening && !/\/\s*>$/.test(child.value)) {
         const tag = opening[1].toLowerCase();

@@ -7,6 +7,8 @@ import { EditorView } from '@codemirror/view';
 import matter from 'gray-matter';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { Citation, editorCitationGroups } from '@/components/cms/extensions/Citation';
+import { ArticleInfo, validateArticleInfoRoundTrip } from '@/components/cms/extensions/ArticleInfo';
+import { articleInfoMarkdown } from '@/lib/article-info';
 import Editor from '@/components/cms/Editor';
 import { saveMarkdownFile } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion } from '@/app/actions/medical';
@@ -40,6 +42,16 @@ describe('Citation editor integration', () => {
     else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
   });
   beforeEach(() => jest.clearAllMocks());
+
+  it('preserves an information marker across rich Markdown round trips', () => {
+    const marker = articleInfoMarkdown('institution-dependent', 'Local "policy" & <limits> | apply.');
+    const editor = new TiptapEditor({ extensions: [StarterKit, Markdown, ArticleInfo], content: `Claim ${marker}.` });
+    expect(editor.getJSON().content?.[0].content?.[1]).toMatchObject({ type: 'articleInfo', attrs: { kind: 'institution-dependent', explanation: 'Local "policy" & <limits> | apply.' } });
+    const saved = (editor.storage as unknown as { markdown: MarkdownStorage }).markdown.getMarkdown();
+    expect(saved).toContain(marker);
+    expect(() => validateArticleInfoRoundTrip(editor, saved)).not.toThrow();
+    editor.destroy();
+  });
 
   it('previews unsaved Markdown and restores the source editor without changing its content', async () => {
     const original = parseArticleDocument(source);

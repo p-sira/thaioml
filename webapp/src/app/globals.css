@@ -349,6 +349,26 @@ body {
   line-height: 1.5;
 }
 
+.article-info-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  margin-inline: 0.18em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--md-accent-fg-color);
+  font: 600 0.78em/1 system-ui, sans-serif;
+  vertical-align: 0.1em;
+  cursor: pointer;
+}
+.article-info-marker:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 /* Native popover: no layout shift, with a centered fallback for browsers
    that support popovers but not CSS anchor positioning. */
 .article-details-popover {
@@ -415,6 +435,19 @@ body {
   .article-page :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
   .article-page :is(img, tr) { break-inside: avoid; }
   .article-page .overflow-x-auto { overflow: visible; }
+  .article-page .article-info-marker {
+    display: inline;
+    width: auto;
+    height: auto;
+    border: 0;
+    color: inherit;
+    font-size: 0;
+    vertical-align: baseline;
+  }
+  .article-page .article-info-marker::after {
+    content: " (" attr(data-info-label) ": " attr(data-info-text) ")";
+    font: 9pt/1.4 system-ui, sans-serif;
+  }
   .article-page .article-disclosure > details > summary { display: none !important; }
   .article-page .article-disclosure > details::details-content { display: block; content-visibility: visible; }
   .article-page .prose .article-disclosure { padding-inline-end: 0; }

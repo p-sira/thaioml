@@ -55,6 +55,10 @@ Preserve supporting study-level numerical and methodological details (effect est
 - Identify the outcome, study or population, effect measure, adjustment status, and uncertainty as applicable. Preserve exact values and retain uncertainty and qualifiers that materially change interpretation in the main text.
 - Evidence groups are part of the article's public teaching content and require citations. Do not rely on citations alone to preserve numerical details or hide essential clinical decisions in these groups.
 
+### Information markers
+
+Use the inline information marker in Studio for short contextual qualifications. Select the standardized **Institution dependent** category when reviewed guidance supports a practice but local policies may differ. Keep the clinical decision and its citations in the main text; use the marker for the explanation, not for essential thresholds, doses or instructions. In Markdown, the equivalent is `<span data-article-info="institution-dependent" data-info-text="Explanation.">i</span>`.
+
 ### Examples
 
 The following examples illustrate sentence-level concision when the topic and section already establish the subject.

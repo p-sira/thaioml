@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { delegate, type Instance } from 'tippy.js';
+import { delegate, type Instance, type Props } from 'tippy.js';
 import 'tippy.js/dist/tippy.css';
 
 /**
@@ -16,8 +16,7 @@ export default function ArticleAbstractPreviews({ children, className }: {
   useEffect(() => {
     if (!container.current) return;
     let active: Instance | undefined;
-    const previews = delegate(container.current, {
-      target: 'a[data-article-abstract], a[data-reference-preview], a[data-terminology-label]',
+    const options: Partial<Props> = {
       theme: 'article-abstract',
       trigger: 'mouseenter focus',
       touch: false,
@@ -34,10 +33,10 @@ export default function ArticleAbstractPreviews({ children, className }: {
         const content = document.createElement('div');
         const title = document.createElement('strong');
         title.className = 'article-preview-title';
-        title.textContent = reference.getAttribute('data-reference-label') ?? reference.getAttribute('data-terminology-label') ?? reference.getAttribute('data-article-title') ?? '';
+        title.textContent = reference.getAttribute('data-info-label') ?? reference.getAttribute('data-reference-label') ?? reference.getAttribute('data-terminology-label') ?? reference.getAttribute('data-article-title') ?? '';
         const abstract = document.createElement('p');
         abstract.className = 'article-preview-abstract';
-        abstract.textContent = reference.getAttribute('data-reference-preview') ?? reference.getAttribute('data-article-abstract') ?? '';
+        abstract.textContent = reference.getAttribute('data-info-text') ?? reference.getAttribute('data-reference-preview') ?? reference.getAttribute('data-article-abstract') ?? '';
         content.append(title);
         if (abstract.textContent) content.append(abstract);
         return content;
@@ -49,6 +48,13 @@ export default function ArticleAbstractPreviews({ children, className }: {
       onHidden(instance) {
         if (active === instance) active = undefined;
       },
+    };
+    const previews = delegate(container.current, {
+      ...options, target: 'a[data-article-abstract], a[data-reference-preview], a[data-terminology-label]',
+    });
+    const information = delegate(container.current, {
+      ...options, target: 'button[data-article-info][data-info-text]',
+      trigger: 'mouseenter focus click', touch: true, delay: [150, 100],
     });
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === 'Escape') active?.hide();
@@ -106,6 +112,7 @@ export default function ArticleAbstractPreviews({ children, className }: {
       window.removeEventListener('beforeprint', beforePrint);
       window.removeEventListener('afterprint', afterPrint);
       previews.destroy();
+      information.destroy();
     };
   }, []);
   return <article ref={container} className={className}>{children}</article>;

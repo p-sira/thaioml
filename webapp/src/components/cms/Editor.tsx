@@ -2,6 +2,7 @@
 
 import { useEditor, EditorContent } from '@tiptap/react';
 import type { Editor as TiptapEditor, Range } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
@@ -29,11 +30,14 @@ import { CommentMark } from './extensions/CommentMark';
 import UserAutocomplete from './UserAutocomplete';
 import CommentsSidebar from './comments/CommentsSidebar';
 import LinkDialog from './LinkDialog';
-import { MessageDialog } from '@/components/ui/Modal';
+import { MessageDialog, Modal } from '@/components/ui/Modal';
+import { Button } from '@/components/ui/Button';
 import LinkHoverPopup from './LinkHoverPopup';
 import { HighlightMark, HighlightColor } from './extensions/HighlightMark';
 import { TextColorMark, TextColor } from './extensions/TextColorMark';
 import { Citation, editorCitationGroups } from './extensions/Citation';
+import { ArticleInfo, validateArticleInfoRoundTrip } from './extensions/ArticleInfo';
+import { articleInfoLabels, type ArticleInfoKind } from '@/lib/article-info';
 import ReferencesPanel from './ReferencesPanel';
 import TermSearchDialog from './TermSearchDialog';
 import SynonymEditor from './SynonymEditor';
@@ -221,6 +225,7 @@ export default function Editor({
   const [citationGroups, setCitationGroups] = useState<string[][]>([]);
   const citationRange = useRef<{ from: number; to: number } | null>(null);
   const [editingCitationIds, setEditingCitationIds] = useState<string[] | null>(null);
+  const [infoDialog, setInfoDialog] = useState<{ range: Range; kind: ArticleInfoKind; explanation: string } | null>(null);
   const [referenceFocusRequest, setReferenceFocusRequest] = useState(0);
   const referenceIdInput = useRef<HTMLInputElement>(null);
   const [termSearchOpen, setTermSearchOpen] = useState(false);
@@ -298,6 +303,7 @@ export default function Editor({
         HighlightMark,
         TextColorMark,
         Citation,
+        ArticleInfo,
         SnomedMappings,
         ArticleDiff,
       ],
@@ -537,6 +543,7 @@ export default function Editor({
         if (richBodyChanged) {
           validateMarkdownTableRoundTrip(editor, richBody);
           validateMarkdownImageRoundTrip(editor, richBody);
+          validateArticleInfoRoundTrip(editor, richBody);
         }
         setMediaOpen(false);
         setRawMarkdown(richBody);
@@ -816,6 +823,7 @@ export default function Editor({
         if (issues.length) throw new Error(issues.join('\n'));
         validateMarkdownTableRoundTrip(editor, body);
         validateMarkdownImageRoundTrip(editor, body);
+        validateArticleInfoRoundTrip(editor, body);
       }
       validateCitationDocument(fileContent);
       if (!validateArticleSynonyms(dataToSave.synonyms)) throw new Error('Synonyms must be a list of nonempty strings.');
@@ -995,6 +1003,16 @@ export default function Editor({
       initialUrl: previousUrl,
       selectedText,
       pos: undefined,
+    });
+  };
+
+  const handleArticleInfo = () => {
+    const selection = editor.state.selection;
+    const existing = selection instanceof NodeSelection && selection.node.type.name === 'articleInfo' ? selection.node : null;
+    setInfoDialog({
+      range: existing ? { from: selection.from, to: selection.to } : { from: selection.to, to: selection.to },
+      kind: existing?.attrs.kind ?? 'institution-dependent',
+      explanation: existing?.attrs.explanation ?? '',
     });
   };
 
@@ -1260,6 +1278,11 @@ export default function Editor({
             <div className="w-px h-5 bg-border mx-1" />
 
             <TableToolbar editor={editor} />
+            <button type="button" title="Insert / edit information marker" aria-label="Insert / edit information marker"
+              className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
+              disabled={editor.isActive('link') || editor.isActive('code')} onClick={handleArticleInfo}>
+              <Info className="w-4 h-4" />
+            </button>
             <button type="button" title="Article media" aria-label="Article media" aria-expanded={mediaOpen}
               className="p-1.5 rounded text-foreground-muted hover:bg-border/60"
               onClick={() => setMediaOpen(open => !open)}>
@@ -1595,6 +1618,31 @@ export default function Editor({
         />}
 
         {/* Custom Link Dialog replacing window.prompt */}
+        {infoDialog && <Modal title="Information marker" onClose={() => setInfoDialog(null)}>
+          <form className="space-y-4 p-5" onSubmit={event => {
+            event.preventDefault();
+            const explanation = infoDialog.explanation.replace(/\s+/g, ' ').trim();
+            if (!canEditBody || !explanation) return;
+            if (editor.chain().focus().insertContentAt(infoDialog.range, {
+              type: 'articleInfo', attrs: { kind: infoDialog.kind, explanation },
+            }).run()) setInfoDialog(null);
+          }}>
+            <label className="block font-medium">Category
+              <select className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2"
+                value={infoDialog.kind} onChange={event => setInfoDialog({ ...infoDialog, kind: event.target.value as ArticleInfoKind })}>
+                {Object.entries(articleInfoLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block font-medium">Explanation
+              <textarea data-dialog-focus required rows={4} className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-normal"
+                value={infoDialog.explanation} onChange={event => setInfoDialog({ ...infoDialog, explanation: event.target.value })} />
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setInfoDialog(null)}>Cancel</Button>
+              <Button type="submit" disabled={!infoDialog.explanation.trim() || !canEditBody}>Save marker</Button>
+            </div>
+          </form>
+        </Modal>}
         {linkDialogState?.isOpen && (
           <LinkDialog
             key={`${linkDialogState.initialUrl}-${linkDialogState.pos ?? 'new'}`}

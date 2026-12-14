@@ -98,4 +98,19 @@ describe('Article abstract previews', () => {
     expect(link).toHaveAttribute('href', '/stub/123');
     view.unmount();
   });
+
+  it('opens an information marker on click, with a standardized title and plain text explanation', async () => {
+    const view = render(<ArticleAbstractPreviews>
+      <button type="button" aria-label="Institution dependent" data-article-info="institution-dependent" data-info-label="Institution dependent" data-info-text={'Local <strong>policy</strong> may vary.'}>i</button>
+    </ArticleAbstractPreviews>);
+    const marker = screen.getByRole('button', { name: 'Institution dependent' });
+    fireEvent.click(marker);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.querySelector('strong')).toHaveTextContent('Institution dependent');
+    expect(tooltip).toHaveTextContent('Local <strong>policy</strong> may vary.');
+    expect(tooltip.querySelector('p strong')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    view.unmount();
+  });
 });

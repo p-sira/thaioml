@@ -7,6 +7,7 @@ import remarkRehype from 'remark-rehype';
 import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import ArticlePreview from '@/components/cms/ArticlePreview';
 import { remarkArticleTables } from '@/lib/remark-article-tables';
+import { articleInfoMarkdown } from '@/lib/article-info';
 
 const processor = unified().use(remarkParse).use(remarkGfm).use(remarkArticleTables)
   .use(remarkRehype, { handlers: flexiTableHandlers() });
@@ -88,4 +89,16 @@ it('restores theme marks in Studio Preview without trusting raw HTML attributes'
   expect(screen.getByText('Default')).toHaveClass('theme-highlight-amber');
   expect(container.querySelectorAll('mark')).toHaveLength(4);
   expect(container.querySelector('[onclick], [data-comment-id]')).toBeNull();
+});
+
+it('renders only recognized information markers and decodes explanations as plain text', () => {
+  const explanation = 'Local "policy" & <limits> | apply.';
+  const body = 'Claim ' + articleInfoMarkdown('institution-dependent', explanation) + ' [@source].\n\n' +
+    '<span data-article-info="unknown" data-info-text="Invalid">i</span> ' +
+    '<span data-article-info="institution-dependent" data-info-text="Invalid" onclick="alert(1)">i</span>';
+  const { container } = render(<ArticlePreview body={body} metadata={{ references: [{ id: 'source', text: 'Evidence.' }] }} filePath="articles/test.md" />);
+  expect(screen.getByRole('button', { name: 'Institution dependent' })).toHaveAttribute('data-info-text', explanation);
+  expect(container.querySelectorAll('button[data-article-info]')).toHaveLength(1);
+  expect(container.querySelector('[onclick]')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Reference 1' })).toBeInTheDocument();
 });
