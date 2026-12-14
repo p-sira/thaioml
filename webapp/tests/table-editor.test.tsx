@@ -2,7 +2,8 @@ import '@testing-library/jest-dom';
 import { Editor as TiptapEditor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
 import matter from 'gray-matter';
 import { stringifyArticleDocument } from '@/lib/article-document';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -224,15 +225,21 @@ describe('Studio Markdown tables', () => {
     expect(await screen.findByRole('button', { name: 'Insert table' })).toBeDisabled();
   });
 
-  it('inserts and saves a headerless grid from Studio', async () => {
+  it('creates and saves a headerless grid through Studio Markdown mode', async () => {
     const initial = matter.stringify('Existing prose.\n', { title: 'Tables', review_status: 'drafting' });
     render(<Editor initialContent={initial} filePath="editorial/table.md" isEditor />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Insert headerless table' }));
-    await waitFor(() => expect(document.querySelectorAll('.ProseMirror td')).toHaveLength(9));
+    await screen.findByRole('button', { name: 'Insert table' });
+    expect(screen.queryByRole('button', { name: 'Insert headerless table' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    const grid = '| --- | --- |\n| A | B |\n| C | D |\n';
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\n' + grid } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    await waitFor(() => expect(document.querySelectorAll('.ProseMirror td')).toHaveLength(4));
     expect(document.querySelectorAll('.ProseMirror th')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
-    expect(matter(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content).toMatch(/\| --- \| --- \| --- \|\n\|/);
+    expect(matter(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content).toContain(grid);
   });
 
   // Opt-in audit for a local editorial corpus, which is intentionally not
