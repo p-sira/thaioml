@@ -163,7 +163,7 @@ export default function Editor({
   const rawMode = rawMarkdown !== null;
   const [previewMode, setPreviewMode] = useState(false);
   const [diffMode, setDiffMode] = useState(false);
-  const [diffBase, setDiffBase] = useState<ArticleComparisonBase>('published');
+  const [diffBase, setDiffBase] = useState<ArticleComparisonBase | 'saved'>('published');
   const [diffResult, setDiffResult] = useState<{ count: number; reviewedAt?: string; title?: string } | { message: string } | null>(null);
   const diffRequest = useRef(0);
   const diffCache = useRef<Partial<Record<ArticleComparisonBase, { key: string; promise: Promise<ArticleComparison | null> }>>>({});
@@ -583,12 +583,19 @@ export default function Editor({
     }
   };
 
-  const loadDiff = async (base: ArticleComparisonBase) => {
+  const loadDiff = async (base: typeof diffBase) => {
     const request = ++diffRequest.current;
     setDiffBase(base);
     setDiffResult(null);
     lockArticleDiff(editor);
     try {
+      if (base === 'saved') {
+        setDiffResult(savedSha ? {
+          count: showArticleDiff(editor, stripArticleTitle(savedDocument.content, savedDocument.data.title)),
+          title: savedDocument.data.title,
+        } : { message: 'This article has no saved revision.' });
+        return;
+      }
       const review = latestArticleReview(savedDocument.data.review_history);
       const key = base === 'published' ? 'published' : JSON.stringify(review ?? null);
       let entry = diffCache.current[base];
@@ -1396,7 +1403,7 @@ export default function Editor({
               aria-pressed={diffMode}
               disabled={!diffMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
               className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${diffMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
-              title="Compare the article body with its published or reviewed revision"
+              title="Compare the article body with its saved, published or reviewed revision"
             >
               <GitCompare className="w-4 h-4" />
               <span>Show changes</span>
@@ -1462,7 +1469,8 @@ export default function Editor({
         {diffMode && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs border-b border-border bg-surface text-foreground-muted">
           <label className="flex items-center gap-2">
             Compare with
-            <select value={diffBase} onChange={event => void loadDiff(event.target.value as ArticleComparisonBase)} className="rounded-md border border-border bg-background px-2 py-1 text-foreground">
+            <select value={diffBase} onChange={event => void loadDiff(event.target.value as typeof diffBase)} className="rounded-md border border-border bg-background px-2 py-1 text-foreground">
+              <option value="saved">Last saved</option>
               <option value="published">Last published</option>
               <option value="reviewed">Last reviewed</option>
             </select>

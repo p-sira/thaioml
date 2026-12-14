@@ -116,6 +116,45 @@ describe('Editor revision and recovery', () => {
     expect(githubActions.loadArticleComparison).not.toHaveBeenCalled();
   });
 
+  it('compares unsaved edits with the last confirmed save and advances that baseline after saving', async () => {
+    const source = stringifyArticleDocument('Original treatment.\n', { title: 'Draft', review_status: 'drafting' });
+    const { container } = render(<Editor initialContent={source} initialSha="original" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const editBody = (body: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+      const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+      act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: body } }));
+      fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    };
+    const compareSaved = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+      fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
+    };
+    editBody('Updated treatment.\n');
+    compareSaved();
+    expect(container.querySelector('.article-diff-removed')).toHaveTextContent('Original');
+    expect(container.querySelector('.article-diff-added')).toHaveTextContent('Updated');
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await screen.findByRole('button', { name: 'Saved!' });
+
+    compareSaved();
+    expect(screen.getByText('No changes in the rich-text body.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    editBody('New treatment.\n');
+    compareSaved();
+    expect(container.querySelector('.article-diff-removed')).toHaveTextContent('Updated');
+    expect(container.querySelector('.article-diff-added')).toHaveTextContent('New');
+    expect(jest.mocked(githubActions.loadArticleComparison).mock.calls.every(([, base]) => base === 'published')).toBe(true);
+  });
+
+  it('reports that a new article has no saved revision', () => {
+    render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
+    expect(screen.getByText('This article has no saved revision.')).toBeVisible();
+    expect(githubActions.loadArticleComparison).not.toHaveBeenCalled();
+  });
+
   it('does not refetch a pending comparison when the toggle is reopened', async () => {
     let resolve!: (result: Awaited<ReturnType<typeof githubActions.loadArticleComparison>>) => void;
     jest.mocked(githubActions.loadArticleComparison).mockReturnValueOnce(new Promise(result => { resolve = result; }));
