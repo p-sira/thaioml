@@ -24,7 +24,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "ThaiOML - Open Medical Library of Thailand",
-  description: "AI Search and Portal for ThaiOML",
+  description: "Open medical library and editorial portal for ThaiOML",
   icons: {
     icon: "/favicon.svg",
   },
