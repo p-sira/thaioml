@@ -32,7 +32,7 @@ const token = await authState.getToken({ template: 'jwt-ask-library' });
 
 The template supplies the role claims consumed by the backend, including `org_role` and `public_metadata.roles`. Set the template's static `aud` claim to the value of `CLERK_JWT_AUDIENCE` for that environment. Configure `CLERK_JWT_ISSUER` with the exact HTTPS Clerk Frontend API origin in the template's `iss` claim. The backend derives the JWKS endpoint from that origin.
 
-For Cloud Run, set both values in the application's GitHub Actions repository variables. Add the audience in Clerk and confirm that a freshly issued template token contains the expected claims before deploying this verifier. Local development uses the same settings in the backend environment.
+For Cloud Run, set both values as GitHub Actions repository variables or secrets. A repository variable takes precedence if both exist. Add the audience in Clerk and confirm that a freshly issued template token contains the expected claims before deploying this verifier. Local development uses the same settings in the backend environment.
 
 ## Backend verification and roles
 
