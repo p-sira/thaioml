@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import matter from 'gray-matter';
-import { mediaPath, mediaInventory, removeUnusedMedia, publicationMedia, publicMediaPath, validateArticleMedia } from '@/lib/article-media';
+import { mediaPath, mediaInventory, removeUnusedMedia, publicationMedia, publicMediaPath, validateArticleMedia, articleImagePath, parseArticleImagePath, imageDisplaySizes } from '@/lib/article-media';
 import { inspectImage, verifiedImage, attachmentImage } from '@/lib/image-bytes';
 import { buildPublishedMediaIndex } from '@/lib/published-media';
 
@@ -34,6 +34,21 @@ describe('Article media ownership and publication', () => {
     expect(publicationMedia(body, slug, { [id]: 'available', [other]: 'retained' })).toEqual({ [id]: 'retained' });
     expect(() => publicationMedia(body, slug, { [id]: 'available', [other]: 'available' })).toThrow('unused uploads');
   });
+  it('validates display presets without changing asset identity or ownership', () => {
+    const inventory = { [id]: 'available' } as const;
+    const sized = imageDisplaySizes.map(size => {
+      const path = articleImagePath(src, size);
+      expect(parseArticleImagePath(path)).toEqual({ slug, id, path: src, size });
+      return body.replace(src, path);
+    }).join('\n');
+    expect(articleImagePath(src + '#size=large', 'medium')).toBe(src);
+    expect(validateArticleMedia(sized, slug, inventory)).toEqual([id]);
+    expect(publicationMedia(sized, slug, inventory)).toEqual({ [id]: 'retained' });
+    expect(() => removeUnusedMedia(sized, slug, inventory, id)).toThrow('Remove the image');
+    for (const suffix of ['#size=huge', '#size=small#size=large', '?size=small']) {
+      expect(() => validateArticleMedia(body.replace(src, src + suffix), slug, inventory)).toThrow('Import images');
+    }
+  });
   it('validates file signatures, type and immutable content IDs, excluding active formats', async () => {
     expect(inspectImage(png)).toMatchObject({ id, type: 'image/png' });
     expect(() => verifiedImage(png, other)).toThrow('do not match');
@@ -53,7 +68,7 @@ describe('Article media ownership and publication', () => {
       const file = path.join(publicDir, publicMediaPath(slug, id));
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, png);
-      writeFileSync(path.join(dir, slug + '.md'), matter.stringify(body, { review_status: 'published', media_inventory: { [id]: 'retained', [other]: 'retained' } }));
+      writeFileSync(path.join(dir, slug + '.md'), matter.stringify(body.replace(src, articleImagePath(src, 'large')), { review_status: 'published', media_inventory: { [id]: 'retained', [other]: 'retained' } }));
       writeFileSync(path.join(dir, 'draft.md'), matter.stringify(`![Alt](${mediaPath('draft', other)} "Caption")`, { review_status: 'drafting', media_inventory: { [other]: 'available' } }));
       expect(buildPublishedMediaIndex(dir, publicDir)).toEqual([src]);
       writeFileSync(file, Buffer.from('invalid'));

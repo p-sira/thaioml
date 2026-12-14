@@ -13,7 +13,7 @@ import ContributorRedirect from '@/components/ContributorRedirect';
 import CookiePreferences from '@/components/CookiePreferences';
 import { currentTermsVersion } from '@/lib/legal-terms';
 import { articlePreviewAttributes } from '@/lib/article-preview';
-import { parseMediaPath, publicMediaPath } from '@/lib/article-media';
+import { parseArticleImagePath, publicMediaPath } from '@/lib/article-media';
 import { articleSocialMetadata } from '@/lib/social-metadata';
 import type { ComponentPropsWithoutRef } from 'react';
 
@@ -50,12 +50,12 @@ export default async function Page(props: {
   function ArticleImage(props: ComponentPropsWithoutRef<'img'>) {
     const { src, alt, title } = props;
     if (typeof src !== 'string') return null;
-    const managed = parseMediaPath(src);
+    const managed = parseArticleImagePath(src);
     // Use a native image: Next's optimizer cannot access authenticated
     // draft media. Published media is deployed as ordinary static assets.
     /* eslint-disable @next/next/no-img-element */
     if (!managed) return <img {...props} loading="lazy" alt={alt ?? ''} />;
-    return <span className="article-media" role="group" aria-label={alt}>
+    return <span className="article-media" data-image-size={managed.size} role="group" aria-label={alt}>
       <img src={publicMediaPath(managed.slug, managed.id)} alt={alt ?? ''} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
       {title && <span className="article-media-caption">{title}</span>}
     </span>;

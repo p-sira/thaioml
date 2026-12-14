@@ -6,6 +6,18 @@ import remarkRehype from 'remark-rehype';
 import { rehypeArticleSections } from '@/lib/rehype-article-sections';
 import ArticlePreview from '@/components/cms/ArticlePreview';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
+import { mediaPath } from '@/lib/article-media';
+
+it('renders managed image display presets with unchanged private asset URLs and captions', () => {
+  const src = mediaPath('test', 'a'.repeat(64) + '.png');
+  render(<ArticlePreview body={`- ![Small figure](${src}#size=small "First caption")\n- ![Default figure](${src} "Second caption")`} metadata={{}} filePath="editorial/test.md" />);
+  for (const [alt, size, caption] of [['Small figure', 'small', 'First caption'], ['Default figure', 'medium', 'Second caption']]) {
+    const image = screen.getByRole('img', { name: alt });
+    expect(image).toHaveAttribute('src', src);
+    expect(image.parentElement).toHaveAttribute('data-image-size', size);
+    expect(image.parentElement).toHaveTextContent(caption);
+  }
+});
 
 it('groups article sections by heading level without wrapping the title or unrelated documentation', () => {
   const processor = unified().use(remarkParse).use(remarkRehype).use(rehypeArticleSections);

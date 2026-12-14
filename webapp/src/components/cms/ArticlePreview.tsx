@@ -16,7 +16,7 @@ import { rehypeArticleSections } from '@/lib/rehype-article-sections';
 import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
 import { articlePreviewAttributes } from '@/lib/article-preview';
-import { articleSlug, parseMediaPath } from '@/lib/article-media';
+import { articleSlug, parseArticleImagePath } from '@/lib/article-media';
 import type { TerminologyIndex } from '@/lib/terminology';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import ArticleListItem from '@/components/ArticleListItem';
@@ -80,9 +80,10 @@ export default function ArticlePreview({ body, metadata, filePath }: {
     if (!destination) return null;
     // Keep the authenticated media route so private draft images are visible.
     /* eslint-disable @next/next/no-img-element */
-    const image = <img src={destination} alt={alt ?? ''} loading="lazy" decoding="async" referrerPolicy="no-referrer" />;
-    if (!parseMediaPath(destination)) return image;
-    return <span className="article-media" role="group" aria-label={alt}>{image}{title && <span className="article-media-caption">{title}</span>}</span>;
+    const managed = parseArticleImagePath(destination);
+    const image = <img src={managed?.path ?? destination} alt={alt ?? ''} loading="lazy" decoding="async" referrerPolicy="no-referrer" />;
+    if (!managed) return image;
+    return <span className="article-media" data-image-size={managed.size} role="group" aria-label={alt}>{image}{title && <span className="article-media-caption">{title}</span>}</span>;
     /* eslint-enable @next/next/no-img-element */
   }
   function Table(props: ComponentPropsWithoutRef<'table'>) {

@@ -95,6 +95,7 @@ comments:
 - **Type 2:** **Insulin resistance** and insufficient compensatory secretion raise plasma glucose. [@niddk-overview]
   - ![Simplified pathway from pancreatic insulin secretion to cellular glucose uptake](./insulin-action.svg)
   - *Original schematic; receptor signaling and tissue-specific effects are omitted.*
+  <!-- A Studio-managed raster would use ![Descriptive alt text](/api/media/diabetes-mellitus/SHA256.png#size=large "Caption; creator; source; license"). This internal example uses the local SVG above; the hash is a placeholder. -->
 
 ## Presentation
 

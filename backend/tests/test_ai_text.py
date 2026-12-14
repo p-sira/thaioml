@@ -37,6 +37,11 @@ def test_media_exclusion_not_dependent_on_license_or_caption_spelling():
     assert article_ai_text(body) == ""
 
 
+@pytest.mark.parametrize("size", ["small", "medium", "large", "full"])
+def test_sized_figures_are_excluded(size):
+    assert article_ai_text(FIGURE.replace(IMAGE_PATH, f"{IMAGE_PATH}#size={size}")) == ""
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -44,6 +49,7 @@ def test_media_exclusion_not_dependent_on_license_or_caption_spelling():
         "![Photo][ref]\n[ref]: https://example.org/photo.jpg",
         f'![Caption]({IMAGE_PATH}\n "Multiline caption")',
         f"![Missing caption]({IMAGE_PATH})",
+        FIGURE.replace(IMAGE_PATH, f"{IMAGE_PATH}#size=invalid"),
         '<img src="https://example.org/photo.jpg">',
         '<picture><source srcset="example.jpg"></picture>',
         IMAGE_PATH,

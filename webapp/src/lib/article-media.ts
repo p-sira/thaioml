@@ -5,6 +5,15 @@ export const mediaIdPattern = /^[a-f0-9]{64}\.(png|jpg|webp|gif)$/;
 export const mediaSlugPattern = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 export const maxImageBytes = 5 * 1024 * 1024;
 export const acceptedImageTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+export const imageDisplaySizes = ['small', 'medium', 'large', 'full'] as const;
+export type ImageDisplaySize = typeof imageDisplaySizes[number];
+export const defaultImageDisplaySize: ImageDisplaySize = 'medium';
+export const imageDisplaySizeLabels: Record<ImageDisplaySize, string> = {
+  small: 'Small (240 px)', medium: 'Medium (400 px)', large: 'Large (640 px)', full: 'Full width',
+};
+export function isImageDisplaySize(value: unknown): value is ImageDisplaySize {
+  return imageDisplaySizes.some(size => size === value);
+}
 export type MediaState = 'available' | 'retained';
 export type MediaInventory = Record<string, MediaState>;
 
@@ -31,6 +40,18 @@ export function parseMediaPath(src: string) {
   return match && mediaSlugPattern.test(match[1]) && mediaIdPattern.test(match[2])
     ? { slug: match[1], id: match[2] } : null;
 }
+/** A Markdown image can have a display preset; storage and delivery use the bare path. */
+export function parseArticleImagePath(src: string) {
+  const [path, fragment, ...extra] = src.split('#');
+  const media = parseMediaPath(path);
+  const size = fragment === undefined ? defaultImageDisplaySize : fragment.startsWith('size=') ? fragment.slice(5) : undefined;
+  return media && !extra.length && isImageDisplaySize(size) ? { ...media, path, size } : null;
+}
+export function articleImagePath(src: string, size: ImageDisplaySize) {
+  const media = parseArticleImagePath(src);
+  if (!media || !isImageDisplaySize(size)) throw new ArticleInputError('Invalid image display size or path.');
+  return size === defaultImageDisplaySize ? media.path : `${media.path}#size=${size}`;
+}
 export function mediaInventory(value: unknown): MediaInventory {
   if (value === undefined) return {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ArticleInputError('Invalid media inventory.');
@@ -51,7 +72,7 @@ export function referencedMedia(body: string, slug: string, strict = true): stri
       }
       if (token.type === 'image') {
         const src = token.attrGet('src') || '';
-        const media = parseMediaPath(src);
+        const media = parseArticleImagePath(src);
         if (!media) {
           if (strict || src.includes('/api/media/')) throw new ArticleInputError('Import images through Studio before embedding them.');
         } else {

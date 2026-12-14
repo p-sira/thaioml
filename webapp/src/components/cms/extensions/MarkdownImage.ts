@@ -1,7 +1,7 @@
 import { Node, createDocument, type Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { MarkdownNodeSpec, MarkdownStorage } from 'tiptap-markdown';
-import { parseMediaPath } from '@/lib/article-media';
+import { parseArticleImagePath } from '@/lib/article-media';
 
 const markdown: MarkdownNodeSpec = {
   serialize(state, node) {
@@ -27,8 +27,11 @@ export const MarkdownImage = Node.create({
   parseHTML() { return [{ tag: 'img[src]' }, { tag: 'span[data-media-src]' }]; },
   renderHTML({ node }) {
     const { src, alt, title } = node.attrs;
-    if (!parseMediaPath(src)) return ['span', { 'data-media-src': src, alt, title, class: 'editor-image-placeholder' }, 'Unmanaged image: ' + alt];
-    return ['img', { src, alt, title, loading: 'lazy', referrerpolicy: 'no-referrer', class: 'editor-media-image' }];
+    const media = parseArticleImagePath(src);
+    if (!media) return ['span', { 'data-media-src': src, alt, title, class: 'editor-image-placeholder' }, 'Unmanaged image: ' + alt];
+    const image = ['img', { src: media.path, alt, loading: 'lazy', referrerpolicy: 'no-referrer' }] as const;
+    return ['span', { 'data-media-src': src, 'data-image-size': media.size, alt, title, class: 'article-media editor-media-image' },
+      image, ...(title ? [['span', { class: 'article-media-caption' }, title] as const] : [])];
   },
   addStorage() { return { markdown }; },
 });
@@ -43,5 +46,5 @@ export function validateMarkdownImageRoundTrip(editor: Editor, body: string) {
   const current = imageSnapshot(editor.state.doc);
   const storage = editor.storage as unknown as { markdown: MarkdownStorage & { parser: { parse(content: string): string } } };
   const parsed = createDocument(storage.markdown.parser.parse(body), editor.schema);
-  if (JSON.stringify(current) !== JSON.stringify(imageSnapshot(parsed))) throw new Error('An image cannot be saved without changing its source, alternative text, or caption.');
+  if (JSON.stringify(current) !== JSON.stringify(imageSnapshot(parsed))) throw new Error('An image cannot be saved without changing its source, display size, alternative text, or caption.');
 }

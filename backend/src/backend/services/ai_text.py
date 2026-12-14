@@ -9,6 +9,7 @@ import re
 _MANAGED_IMAGE = re.compile(
     r"!\[(?:\\[^\r\n]|[^\]\\\r\n])*\]"
     r"\(/api/media/[A-Za-z0-9][A-Za-z0-9_-]*/[a-f0-9]{64}\.(?:png|jpg|webp|gif)"
+    r"(?:#size=(?:small|medium|large|full))?"
     r'[ \t]+"(?:\\[^\r\n]|[^"\\\r\n])*"[ \t]*\)'
 )
 _UNSUPPORTED_MEDIA = re.compile(
