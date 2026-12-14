@@ -17,10 +17,10 @@ Authors (Contributors) are the primary creators of content on ThaiOML.
 - **Editorial Workflow:** We operate on a multi-stage editorial workflow:
   1. **Pitch:** Start by creating a new article and filling out the Title and **Abstract** (a short list of the proposed content). Set the `review_status` to `pitch`. You do not need to write the full article yet.
   2. **Approval & Drafting:** An editor reviews the pitch, sets the status to `accepted`, and arranges independent review as appropriate. Write the article under `drafting`.
-  3. **Review:** Once the draft is complete and the editor has credited the active author, the active author may submit the draft as `in_review`. A completed independent student or qualified review advances the article to `approved`. An editor or administrator may also approve the saved revision without a reviewer. See the [Reviewer Guideline](./reviewer-guideline.md).
+  3. **Review:** Once the draft is complete and the editor has credited the active author, the active author may submit the draft as `in_review`. A completed independent student or qualified review advances the article to `approved`. An editor or administrator may also approve the saved revision without a reviewer. See the [Reviewer Guideline](/guidelines/reviewer-guideline).
   4. **Revision:** Substantive changes, including changes to references or clinically significant terminology links, invalidate current review credit and require renewed approval. Prior review records remain in the history of the article.
 - **AI Assistance & Authorship:** IOW and other AI tools may generate complete drafts. Disclose AI assistance and keep these drafts at `review_status: drafting` with human authorship unassigned until a contributor verifies the content, makes any needed revisions, and accepts responsibility. Credit that contributor as an author before submission for review. AI tools cannot receive human author or reviewer credit. The same approval and publication requirements apply.
-- **Licensing & Copyright:** By submitting an article, you agree to the [ThaiOML Contributor License Agreement (CLA)](./license-and-cla.md) in the studio. You retain the copyright to your original work, but you grant the ThaiOML Project (and its legal successors or assignees) an irrevocable, non-exclusive right to distribute, modify, and sublicense your contribution (including for commercial use at our discretion). All public content is published under the **CC-BY-NC 4.0** license.
+- **Licensing & Copyright:** By submitting an article, you agree to the [ThaiOML Contributor License Agreement (CLA)](/guidelines/license-and-cla) in the studio. You retain the copyright to your original work, but you grant the ThaiOML Project (and its legal successors or assignees) an irrevocable, non-exclusive right to distribute, modify, and sublicense your contribution (including for commercial use at our discretion). All public content is published under the **CC-BY-NC 4.0** license.
 
 ## Recommended Content Style
 
@@ -39,7 +39,7 @@ Write information-dense but skimable teaching notes for medical students in dire
 
 ### Anatomy articles
 
-Follow the [Anatomy Article Guideline](./anatomy-article-guideline.md) for structure-specific sections, depth, and subdivision coverage.
+Follow the [Anatomy Article Guideline](/guidelines/anatomy-article-guideline) for structure-specific sections, depth, and subdivision coverage.
 
 ### Emphasis and tables
 

@@ -4,7 +4,7 @@ title: License & Contributor Agreement
 
 # ThaiOML License & Contributor Agreement
 
-[🇹🇭 อ่านฉบับภาษาไทย (Read in Thai)](./license-and-cla-th.md)
+[🇹🇭 อ่านฉบับภาษาไทย (Read in Thai)](/guidelines/license-and-cla-th)
 
 ThaiOML is built on the principle of open medical knowledge. To ensure the knowledge remains accessible while protecting the volunteer efforts of our contributors from commercial exploitation, we employ a dual-licensing and Contributor License Agreement (CLA) model.
 
