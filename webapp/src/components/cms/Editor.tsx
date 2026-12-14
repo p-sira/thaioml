@@ -492,7 +492,7 @@ export default function Editor({
     filePath, savedSha, body, frontmatter, comments, Boolean(editor) && hasUnsavedChanges,
   );
 
-  if (!editor) return null;
+  if (!editor) return <p role="status" className="p-4 text-sm text-foreground-muted">Loading article editor…</p>;
 
   function restoreBrowserDraft(draft: BrowserDraft) {
     if (isSaving || diffMode || hasUnsavedChanges || draft.baseSha !== savedSha || !editor) return;

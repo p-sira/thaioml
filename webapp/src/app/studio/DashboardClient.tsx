@@ -38,6 +38,8 @@ const isPublished = (article: EditorialArticle) => article.path.startsWith('arti
 const revisionPath = (article: EditorialArticle) => article.path.replace('articles/', 'editorial/');
 const articleHref = (article: EditorialArticle) => `${studioArticleHref(revisionPath(article))}${isPublished(article) ? '?revise=1' : ''}`;
 
+// Article editors use document navigation so opening one replaces the dashboard
+// even when a mobile browser delays a client-side route transition or repaint.
 function ArticleCard({ article, currentUser }: { article: EditorialArticle; currentUser: string }) {
   const { data } = article;
   const published = isPublished(article);
@@ -48,9 +50,9 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
       <div>
         <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
           <h2 className="min-w-0 font-semibold text-foreground-strong">
-            <Link href={articleHref(article)} prefetch={false} className="text-accent hover:underline focus-visible:underline">
+            <a href={articleHref(article)} className="text-accent hover:underline focus-visible:underline">
               {data.title || 'Untitled'}
-            </Link>
+            </a>
           </h2>
           <span className="text-xs px-2 py-1 bg-surface text-foreground-muted rounded-full font-medium max-w-full">
             Status: {data.review_status || 'unknown'}
@@ -95,14 +97,13 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
       </div>
 
       <div className="mt-auto pt-3 border-t border-border">
-        <Link
+        <a
           href={articleHref(article)}
-          prefetch={false}
           className="flex items-center justify-center gap-2 text-sm font-medium text-accent hover:opacity-80 bg-surface py-2 rounded-md transition w-full"
         >
           <Edit2 className="w-4 h-4" />
           {published ? 'Revise' : 'View / Edit'}
-        </Link>
+        </a>
       </div>
     </article>
   );
@@ -292,9 +293,9 @@ export default function DashboardClient({ articles, publishedArticles, published
         <h2 id="recent-studio-articles" className="text-sm font-semibold text-foreground-strong">Recently opened</h2>
         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
           {recentArticles.map(article => <li key={article.path}>
-            <Link href={articleHref(article)} prefetch={false} className="text-accent hover:underline wrap-anywhere">
+            <a href={articleHref(article)} className="text-accent hover:underline wrap-anywhere">
               {article.data.title || article.path.split('/').pop()}
-            </Link>
+            </a>
           </li>)}
         </ul>
       </section>}
