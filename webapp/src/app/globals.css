@@ -464,6 +464,8 @@ body {
   display: block;
   max-width: min(100%, var(--article-image-width, 100%));
   height: auto;
+  margin-inline: auto;
+  text-align: center;
 }
 .article-media { width: fit-content; }
 :is(.article-media, .editor-media-image)[data-image-size="small"] { --article-image-width: 240px; }
@@ -473,7 +475,7 @@ body {
   display: block;
   max-width: 100%;
   height: auto;
-  margin: 0.75rem 0 0.25rem;
+  margin: 0.75rem auto 0.25rem;
 }
 .article-media-caption {
   display: block;
@@ -484,12 +486,12 @@ body {
 .article-media-trigger {
   display: block;
   max-width: 100%;
+  margin-inline: auto;
   cursor: zoom-in;
-  text-align: start;
 }
 .article-media-details {
   display: block;
-  margin-top: 0.25rem;
+  margin: 0.25rem auto 0;
   font-size: 0.75rem;
   color: var(--md-default-fg-color--light);
   text-decoration: underline;
