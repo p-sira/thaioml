@@ -2,6 +2,24 @@
 set -eu
 
 git diff --cached --check
+
+# Shared code and configuration may affect either application. Only skip suites
+# for changes confined to an application or internal documentation.
+set --
+if ! git diff --cached --quiet --no-renames -- . \
+    ':(exclude)backend/' ':(exclude)webapp/' ':(exclude)reference/' \
+    ':(exclude).agents/' ':(exclude)AGENTS.md'; then
+  set -- backend webapp
+else
+  if ! git diff --cached --quiet --no-renames -- backend/; then
+    set -- "$@" backend
+  fi
+  if ! git diff --cached --quiet --no-renames -- webapp/ ':(exclude)webapp/AGENTS.md'; then
+    set -- "$@" webapp
+  fi
+fi
+[ "$#" -gt 0 ] || exit 0
+
 # Tests create their own Git repositories; do not pass this commit's index to them.
 unset $(git rev-parse --local-env-vars)
-exec ./scripts/test-ci.sh
+exec ./scripts/test-ci.sh "$@"

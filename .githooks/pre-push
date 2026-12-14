@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+# Run the full CI suite locally before publishing commits.
+unset $(git rev-parse --local-env-vars)
+exec ./scripts/test-ci.sh </dev/null
