@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+/** @jest-environment-options {"url":"https://www.thaioml.org/"} */
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import posthog from 'posthog-js';
 import { CookieBanner } from '@/components/CookieBanner';
 import PrivacySettings from '@/app/settings/PrivacySettings';
+import { analyticsConsentCookie, clearBrowserCookie, setBrowserCookie } from '@/lib/browserCookies';
 
 jest.mock('posthog-js', () => ({
   __esModule: true,
@@ -20,12 +22,12 @@ const originalEnv = process.env;
 beforeEach(() => {
   jest.clearAllMocks();
   process.env = { ...originalEnv, NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: 'test-project-token' };
-  document.cookie = 'cookie_consent=; path=/; max-age=0';
+  clearBrowserCookie(analyticsConsentCookie);
 });
 
 afterEach(() => {
   process.env = originalEnv;
-  document.cookie = 'cookie_consent=; path=/; max-age=0';
+  clearBrowserCookie(analyticsConsentCookie);
 });
 
 test.each([null, 'denied', 'granted'])('pageview initialization respects consent %s', async consent => {
@@ -69,7 +71,7 @@ test('accepting the banner starts analytics and revoking consent stops capture',
     $session_entry_url: 'https://example.invalid/search/',
   });
   expect(event.$set_once.$initial_current_url).toBe('https://example.invalid/search/');
-  document.cookie = 'cookie_consent=; path=/; max-age=0';
+  clearBrowserCookie(analyticsConsentCookie);
   expect(filterEvent(event)).toBeNull();
   document.cookie = 'cookie_consent=granted; path=/';
   render(<PrivacySettings />);
@@ -90,4 +92,29 @@ test('declining the banner leaves analytics off on a first visit', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
   expect(posthog.capture).not.toHaveBeenCalled();
   expect(document.cookie).toContain('cookie_consent=denied');
+});
+
+test.each([['Accept', 'granted'], ['Decline', 'denied']])('%s persists across page loads and replaces a stale host cookie', (button, consent) => {
+  document.cookie = 'cookie_consent=invalid; path=/';
+  const page = render(<CookieBanner />);
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  expect(document.cookie.split('; ').filter(cookie => cookie.startsWith('cookie_consent='))).toEqual([`cookie_consent=${consent}`]);
+  page.unmount();
+  render(<CookieBanner />);
+  expect(screen.queryByRole('complementary', { name: 'Cookie consent' })).toBeNull();
+});
+
+test('a restored page rechecks consent recorded after it mounted', () => {
+  render(<CookieBanner />);
+  expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
+  setBrowserCookie(analyticsConsentCookie, 'denied', 180 * 86400);
+  act(() => window.dispatchEvent(new Event('pageshow')));
+  expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
+});
+
+test('saving privacy preferences dismisses an already visible banner', () => {
+  render(<><CookieBanner /><PrivacySettings /></>);
+  expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Save Preferences' }));
+  expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
 });

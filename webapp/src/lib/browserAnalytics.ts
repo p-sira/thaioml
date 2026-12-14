@@ -4,6 +4,7 @@ import posthog from 'posthog-js'
 import { analyticsConsentCookie, getBrowserCookie, setBrowserCookie } from './browserCookies'
 
 const consentMaxAge = 60 * 60 * 24 * 180
+export const analyticsConsentChangeEvent = 'analytics-consent-change'
 let initialized = false
 
 export function getAnalyticsConsent() {
@@ -59,6 +60,7 @@ export function initializeAnalytics() {
 export function setAnalyticsConsent(consent: 'granted' | 'denied') {
   const previous = getAnalyticsConsent()
   setBrowserCookie(analyticsConsentCookie, consent, consentMaxAge)
+  window.dispatchEvent(new Event(analyticsConsentChangeEvent))
   if (getAnalyticsConsent() === 'granted') {
     if (initialized) {
       posthog.opt_in_capturing({ captureEventName: false })

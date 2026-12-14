@@ -11,13 +11,19 @@ function cookieDomain() {
 
 export function getBrowserCookie(name: string) {
   const prefix = `${encodeURIComponent(name)}=`
-  const cookie = document.cookie.split('; ').find((item) => item.startsWith(prefix))
+  const cookie = document.cookie.split(';').map((item) => item.trimStart()).find((item) => item.startsWith(prefix))
   return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : null
 }
 
 export function setBrowserCookie(name: string, value: string, maxAge: number) {
   const secure = window.location.protocol === 'https:' ? '; Secure' : ''
-  document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; SameSite=Lax${cookieDomain()}${secure}`
+  const domain = cookieDomain()
+  const cookieName = encodeURIComponent(name)
+  // Remove legacy host-only consent cookies that can shadow the shared cookie.
+  if (name === analyticsConsentCookie && domain) {
+    document.cookie = `${cookieName}=; path=/; max-age=0; SameSite=Lax${secure}`
+  }
+  document.cookie = `${cookieName}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; SameSite=Lax${domain}${secure}`
 }
 
 export function clearBrowserCookie(name: string) {

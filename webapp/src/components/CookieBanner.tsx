@@ -1,15 +1,23 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { getAnalyticsConsent, setAnalyticsConsent } from '@/lib/browserAnalytics'
+import { analyticsConsentChangeEvent, getAnalyticsConsent, setAnalyticsConsent } from '@/lib/browserAnalytics'
 
 export function CookieBanner() {
   const [show, setShow] = useState(false)
 
   useEffect(() => {
-    if (!getAnalyticsConsent()) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setShow(true)
+    function syncConsent() {
+      setShow(!getAnalyticsConsent())
+    }
+    syncConsent()
+    window.addEventListener(analyticsConsentChangeEvent, syncConsent)
+    window.addEventListener('pageshow', syncConsent)
+    document.addEventListener('visibilitychange', syncConsent)
+    return () => {
+      window.removeEventListener(analyticsConsentChangeEvent, syncConsent)
+      window.removeEventListener('pageshow', syncConsent)
+      document.removeEventListener('visibilitychange', syncConsent)
     }
   }, [])
 
