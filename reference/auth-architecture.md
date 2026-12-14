@@ -49,7 +49,7 @@ Use `require_role(...)` on protected routes. Do not decode tokens without signat
 
 ## User references
 
-- Public profile URLs, editorial assignments, completed credits, and review records use the exact, case-sensitive Clerk user ID. Users can change their usernames without changing those references.
+- Persistent profile links, editorial assignments, completed credits, and review records use the exact, case-sensitive Clerk user ID. After checking profile visibility, `/user/{id}` temporarily redirects to `/user/{username}` when the account has an unambiguous URL-safe username. Accounts without one retain their ID URL. Username URLs resolve live through Clerk; ID-shaped usernames are reserved for persistent references. Users can change their usernames without changing those references.
 - Studio looks up new contributors through Clerk and records display labels in article frontmatter for static rendering. The labels have no authorization role.
 
 ### Public profiles and verified credentials

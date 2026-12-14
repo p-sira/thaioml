@@ -1,4 +1,13 @@
 import { z } from 'zod'
+import { editorialUserId } from './editorial-access'
+
+export const profileUsername = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/
+
+export function profileIdentifier(user: { id: string; username: string | null }): string {
+  // Reserve Clerk ID-shaped identifiers for stable account references.
+  return user.username && profileUsername.test(user.username) && !editorialUserId.test(user.username)
+    ? user.username : user.id
+}
 
 const text = (max: number) => z.string().trim().max(max)
 const entries = (max: number, item: z.ZodType<string>) => z.array(item).max(max).transform(values => [...new Set(values)])

@@ -1,13 +1,13 @@
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { Building2, Mail, ExternalLink, Pencil } from 'lucide-react';
 import { editorialUserId, isEditorialRole } from '@/lib/editorial-access';
 import { getUserRoles } from '@/lib/auth';
 import { isPublicProfile, publishedContributionCount } from '@/lib/profile-visibility';
-import { readProfileCredentials, readPublicProfile } from '@/lib/user-profile';
+import { profileIdentifier, profileUsername, readProfileCredentials, readPublicProfile } from '@/lib/user-profile';
 import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { buttonStyles } from '@/components/ui/Button';
 import CredentialSettings from '@/components/profile/CredentialSettings';
@@ -18,17 +18,25 @@ import { profileSocialMetadata } from '@/lib/social-metadata';
 
 export const dynamic = 'force-dynamic';
 
-const getProfile = cache(async (userId: string) => {
-  if (!editorialUserId.test(userId)) notFound();
+const getProfile = cache(async (identifier: string) => {
+  const isId = editorialUserId.test(identifier);
+  if (!isId && !profileUsername.test(identifier)) notFound();
 
-  const total = publishedContributionCount(userId);
-  const user = await (await clerkClient()).users.getUser(userId).catch((error: unknown) => {
-    if (error && typeof error === 'object' && 'status' in error && error.status === 404) notFound();
-    throw error;
-  });
-  if (!user || user.id !== userId) notFound();
+  const { users } = await clerkClient();
+  const user = isId
+    ? await users.getUser(identifier).catch((error: unknown) => {
+      if (error && typeof error === 'object' && 'status' in error && error.status === 404) notFound();
+      throw error;
+    })
+    : (await users.getUserList({ username: [identifier], limit: 1 })).data.find(
+      candidate => candidate.username?.toLowerCase() === identifier.toLowerCase(),
+    );
+  if (!user || (isId && user.id !== identifier)) notFound();
   const isPublic = isPublicProfile(user);
-  if (!isPublic && (await currentUser())?.id !== userId) notFound();
+  if (!isPublic && (await currentUser())?.id !== user.id) notFound();
+  const canonicalIdentifier = profileIdentifier(user);
+  if (identifier !== canonicalIdentifier) redirect(`/user/${encodeURIComponent(canonicalIdentifier)}`);
+  const total = publishedContributionCount(user.id);
   const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username || 'Unknown';
   const profile = readPublicProfile(user.privateMetadata);
   return { user, name, profile, total, isPublic };
@@ -40,7 +48,7 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
   const { userId } = await params;
   const { user, name, profile, total, isPublic } = await getProfile(userId);
   if (!isPublic) return { title: 'Private profile | ThaiOML', robots: { index: false, follow: false } };
-  return profileSocialMetadata({ userId: user.id, name, bio: profile.bio, total: getUserRoles(user).some(isEditorialRole) ? total : 0, imageUrl: user.hasImage ? user.imageUrl : undefined });
+  return profileSocialMetadata({ userId: profileIdentifier(user), name, bio: profile.bio, total: getUserRoles(user).some(isEditorialRole) ? total : 0, imageUrl: user.hasImage ? user.imageUrl : undefined });
 }
 
 export default async function UserProfilePage({ params }: ProfilePageProps) {

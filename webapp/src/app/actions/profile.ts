@@ -4,11 +4,13 @@ import { auth, clerkClient, currentUser } from '@clerk/nextjs/server'
 import { revalidatePath } from 'next/cache'
 import { getUserRoles } from '@/lib/auth'
 import { canManageEditorialUsers } from '@/lib/editorial-roles'
-import { credentialsSchema, publicProfileSchema } from '@/lib/user-profile'
+import { credentialsSchema, profileIdentifier, publicProfileSchema } from '@/lib/user-profile'
 import { publishedContributionCount } from '@/lib/profile-visibility'
 
 function refreshProfile(user: { id: string; username: string | null }) {
   revalidatePath(`/user/${encodeURIComponent(user.id)}`)
+  const identifier = profileIdentifier(user)
+  if (identifier !== user.id) revalidatePath(`/user/${encodeURIComponent(identifier)}`)
 }
 
 export async function savePublicProfile(input: unknown) {
@@ -34,10 +36,10 @@ export async function setProfileVisibility(isPublic: unknown) {
   if (publishedContributionCount(userId) > 0) return { error: 'Profiles with published article credits remain public for attribution.' }
 
   const client = await clerkClient()
-  await client.users.updateUserMetadata(userId, {
+  const user = await client.users.updateUserMetadata(userId, {
     privateMetadata: { thaiomlProfilePublic: isPublic },
   })
-  revalidatePath(`/user/${encodeURIComponent(userId)}`)
+  refreshProfile(user)
   revalidatePath('/settings')
   return { error: null }
 }

@@ -5,13 +5,17 @@ import UserProfilePage, { generateMetadata } from '@/app/user/[userId]/page';
 
 jest.mock('server-only', () => ({}), { virtual: true });
 jest.mock('@clerk/nextjs/server', () => ({ clerkClient: jest.fn(), currentUser: jest.fn() }));
-jest.mock('next/navigation', () => ({ notFound: jest.fn(() => { throw new Error('Not found'); }) }));
+jest.mock('next/navigation', () => ({
+  notFound: jest.fn(() => { throw new Error('Not found'); }),
+  redirect: jest.fn((path: string) => { throw new Error(`Redirect: ${path}`); }),
+}));
 jest.mock('@/components/profile/CredentialSettings', () => () => null);
 jest.mock('@/app/user/[userId]/ProfileContributions', () => function ProfileContributions() { return <section aria-label="Article contributions" />; });
 jest.mock('../.source/contributions.json', () => ({ user_example: 3 }));
 
-const props = { params: Promise.resolve({ userId: 'user_example' }) };
-const privateProps = { params: Promise.resolve({ userId: 'user_reader' }) };
+const route = (userId: string) => ({ params: Promise.resolve({ userId }) });
+const props = route('example');
+const privateProps = route('reader');
 const user = {
   id: 'user_example', firstName: 'Example', lastName: 'Author', username: 'example',
   imageUrl: 'https://img.clerk.com/example', hasImage: true,
@@ -24,16 +28,23 @@ const user = {
 } as unknown as User;
 
 const getUser = jest.fn();
+const getUserList = jest.fn();
+function mockUser(value: Pick<User, 'id' | 'username' | 'publicMetadata' | 'privateMetadata'>) {
+  getUser.mockResolvedValue(value);
+  getUserList.mockResolvedValue({ data: [value] });
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
-  getUser.mockResolvedValue(user);
-  jest.mocked(clerkClient).mockResolvedValue({ users: { getUser } } as unknown as Awaited<ReturnType<typeof clerkClient>>);
+  mockUser(user);
+  jest.mocked(clerkClient).mockResolvedValue({ users: { getUser, getUserList } } as unknown as Awaited<ReturnType<typeof clerkClient>>);
   jest.mocked(currentUser).mockResolvedValue(null);
 });
 
 it('exposes only public preview fields without requiring a viewer session', async () => {
   const metadata = await generateMetadata(props);
+  expect(metadata.alternates?.canonical?.toString()).toBe('https://thaioml.org/user/example');
+  expect(getUserList).toHaveBeenCalledWith({ username: ['example'], limit: 1 });
   expect(metadata.openGraph).toMatchObject({
     title: 'Example Author | ThaiOML',
     description: 'Contributed to 3 published articles on ThaiOML. Medical student.',
@@ -57,23 +68,45 @@ it('shows sharing on a profile to anonymous visitors', async () => {
 it('rejects invalid and missing profile identifiers', async () => {
   await expect(generateMetadata({ params: Promise.resolve({ userId: '../private' }) })).rejects.toThrow('Not found');
   expect(getUser).not.toHaveBeenCalled();
+  expect(getUserList).not.toHaveBeenCalled();
   getUser.mockRejectedValue({ status: 404 });
+  await expect(generateMetadata(route('user_example'))).rejects.toThrow('Not found');
+  await expect(generateMetadata(route('unknown'))).rejects.toThrow('Not found');
+  getUserList.mockResolvedValue({ data: [] });
   await expect(generateMetadata(props)).rejects.toThrow('Not found');
 });
 
+it('redirects persistent IDs and alternate username casing to the current username', async () => {
+  await expect(UserProfilePage(route('user_example'))).rejects.toThrow('Redirect: /user/example');
+  await expect(generateMetadata(route('user_example'))).rejects.toThrow('Redirect: /user/example');
+  expect(getUser).toHaveBeenCalledWith('user_example');
+  await expect(generateMetadata(route('EXAMPLE'))).rejects.toThrow('Redirect: /user/example');
+  mockUser({ ...user, username: 'renamed' });
+  await expect(UserProfilePage(route('user_example'))).rejects.toThrow('Redirect: /user/renamed');
+});
+
+it('keeps the persistent route for accounts without an unambiguous username', async () => {
+  for (const username of [null, 'user_other']) {
+    mockUser({ ...user, username });
+    expect((await generateMetadata(route('user_example'))).alternates?.canonical?.toString()).toBe('https://thaioml.org/user/user_example');
+  }
+});
+
 it('hides an uncredited profile and its metadata from anonymous and other signed-in visitors', async () => {
-  getUser.mockResolvedValue({ ...user, id: 'user_reader', publicMetadata: {} });
+  mockUser({ ...user, id: 'user_reader', username: 'reader', publicMetadata: {} });
   await expect(UserProfilePage(privateProps)).rejects.toThrow('Not found');
   await expect(generateMetadata(privateProps)).rejects.toThrow('Not found');
+  await expect(UserProfilePage(route('user_reader'))).rejects.toThrow('Not found');
   jest.mocked(currentUser).mockResolvedValue(user);
   await expect(UserProfilePage(privateProps)).rejects.toThrow('Not found');
   await expect(generateMetadata(privateProps)).rejects.toThrow('Not found');
 });
 
 it('allows the owner to view a private profile without public sharing or personal social metadata', async () => {
-  const reader = { ...user, id: 'user_reader', publicMetadata: {} } as User;
-  getUser.mockResolvedValue(reader);
+  const reader = { ...user, id: 'user_reader', username: 'reader', publicMetadata: {} } as User;
+  mockUser(reader);
   jest.mocked(currentUser).mockResolvedValue(reader);
+  await expect(UserProfilePage(route('user_reader'))).rejects.toThrow('Redirect: /user/reader');
   render(await UserProfilePage(privateProps));
   expect(screen.getByText(/Private profile\. Only you/)).toBeVisible();
   expect(screen.getByRole('link', { name: 'Edit profile' })).toBeVisible();
@@ -84,7 +117,7 @@ it('allows the owner to view a private profile without public sharing or persona
 });
 
 it('preserves public attribution after a credited contributor loses their editorial role', async () => {
-  getUser.mockResolvedValue({ ...user, publicMetadata: {} });
+  mockUser({ ...user, publicMetadata: {} });
   render(await UserProfilePage(props));
   expect(screen.getByRole('button', { name: 'Share profile' })).toBeVisible();
   expect(screen.queryByRole('region', { name: 'Article contributions' })).not.toBeInTheDocument();
@@ -92,13 +125,13 @@ it('preserves public attribution after a credited contributor loses their editor
 });
 
 it('allows voluntary public visibility and hides contributions for ordinary readers', async () => {
-  getUser.mockResolvedValue({ ...user, id: 'user_reader', publicMetadata: {}, privateMetadata: { ...user.privateMetadata, thaiomlProfilePublic: true } });
+  mockUser({ ...user, id: 'user_reader', username: 'reader', publicMetadata: {}, privateMetadata: { ...user.privateMetadata, thaiomlProfilePublic: true } });
   render(await UserProfilePage(privateProps));
   expect(screen.getByRole('button', { name: 'Share profile' })).toBeVisible();
   expect(screen.queryByRole('region', { name: 'Article contributions' })).not.toBeInTheDocument();
   expect((await generateMetadata(privateProps)).openGraph?.title).toBe('Example Author | ThaiOML');
-  getUser.mockResolvedValue({ ...user, id: 'user_reader', privateMetadata: { thaiomlProfilePublic: false } });
+  mockUser({ ...user, id: 'user_reader', username: 'reader', privateMetadata: { thaiomlProfilePublic: false } });
   await expect(generateMetadata(privateProps)).rejects.toThrow('Not found');
-  getUser.mockResolvedValue({ ...user, id: 'user_reader', privateMetadata: { thaiomlProfilePublic: 'true' } });
+  mockUser({ ...user, id: 'user_reader', username: 'reader', privateMetadata: { thaiomlProfilePublic: 'true' } });
   await expect(generateMetadata(privateProps)).rejects.toThrow('Not found');
 });
