@@ -1,7 +1,7 @@
 import os
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from posthog import Posthog
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -20,6 +20,18 @@ posthog = Posthog(
     host=os.environ.get("POSTHOG_HOST", "https://app.posthog.com"),
     disabled=not os.environ.get("POSTHOG_API_KEY"),
 )
+
+
+def capture_terminology_event(
+    request: Request, subject: str, event: str, properties: dict
+) -> None:
+    if request.headers.get("X-Analytics-Consent") != "granted":
+        return
+    try:
+        posthog.capture(event, distinct_id=subject, properties=properties)
+    except Exception:  # noqa: BLE001
+        # Terminology results are independent of analytics delivery.
+        pass
 
 
 @router.get("/")
@@ -49,6 +61,7 @@ class SnomedSuggestResponse(BaseModel):
 )
 def snomed_suggest(
     request: SnomedSuggestRequest,
+    http_request: Request,
     db: Annotated[Session, Depends(get_db)],
     user_data: Annotated[
         dict, Depends(require_role(["org:author", "org:admin", "author", "admin"]))
@@ -57,15 +70,11 @@ def snomed_suggest(
     try:
         candidates, match_type = suggest_snomed_term(request.query, db)
         selected = candidates[0] if len(candidates) == 1 else None
-        posthog.capture(
-            distinct_id=user_data.get("sub", "anonymous"),
-            event="title_check_performed",
-            properties={
-                "query": request.query,
-                "found_concept_id": selected.id if selected else None,
-                "candidate_count": len(candidates),
-                "match_type": match_type,
-            },
+        capture_terminology_event(
+            http_request,
+            user_data["sub"],
+            "title_check_performed",
+            {"candidate_count": len(candidates), "match_type": match_type},
         )
         return SnomedSuggestResponse(
             candidates=candidates,
@@ -94,6 +103,7 @@ class AutoLinkResponse(BaseModel):
 @router.post("/auto-link", response_model=AutoLinkResponse)
 def auto_link(
     request: AutoLinkRequest,
+    http_request: Request,
     db: Annotated[Session, Depends(get_db)],
     user_data: Annotated[
         dict, Depends(require_role(["org:author", "org:admin", "author", "admin"]))
@@ -103,10 +113,11 @@ def auto_link(
         modified_body, links = auto_link_terms(
             request.body, db, title=request.title, snomed_id=request.snomed_id
         )
-        posthog.capture(
-            distinct_id=user_data.get("sub", "anonymous"),
-            event="auto_link_used",
-            properties={"num_links_found": len(links)},
+        capture_terminology_event(
+            http_request,
+            user_data["sub"],
+            "auto_link_used",
+            {"num_links_found": len(links)},
         )
         return AutoLinkResponse(links=links, body=modified_body)
     except ValueError as e:

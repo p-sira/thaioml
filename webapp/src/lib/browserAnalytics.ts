@@ -1,16 +1,15 @@
 'use client'
 
 import posthog from 'posthog-js'
-import { getBrowserCookie, setBrowserCookie } from './browserCookies'
+import { analyticsConsentCookie, getBrowserCookie, setBrowserCookie } from './browserCookies'
 
-const consentCookie = 'cookie_consent'
 const consentMaxAge = 60 * 60 * 24 * 180
 let initialized = false
 
 export function getAnalyticsConsent() {
   if (typeof document === 'undefined') return null
   try {
-    const value = getBrowserCookie(consentCookie)
+    const value = getBrowserCookie(analyticsConsentCookie)
     return value === 'granted' || value === 'denied' ? value : null
   } catch {
     return null
@@ -59,7 +58,7 @@ export function initializeAnalytics() {
 
 export function setAnalyticsConsent(consent: 'granted' | 'denied') {
   const previous = getAnalyticsConsent()
-  setBrowserCookie(consentCookie, consent, consentMaxAge)
+  setBrowserCookie(analyticsConsentCookie, consent, consentMaxAge)
   if (getAnalyticsConsent() === 'granted') {
     if (initialized) {
       posthog.opt_in_capturing({ captureEventName: false })

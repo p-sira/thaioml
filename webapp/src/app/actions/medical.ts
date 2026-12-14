@@ -1,7 +1,9 @@
 'use server';
 
 import { auth } from '@clerk/nextjs/server';
+import { cookies } from 'next/headers';
 import { backendConfigurationError, getBackendUrl } from '@/lib/backend-url';
+import { analyticsConsentCookie } from '@/lib/browserCookies';
 import { conceptId } from '@/lib/terminology';
 
 export interface SnomedCandidate {
@@ -20,10 +22,14 @@ const getHeaders = async () => {
   const authObj = await auth();
   const token = await authObj.getToken({ template: 'jwt-ask-library' });
   if (!token) throw new Error("Not authenticated");
-  return {
+  const headers = new Headers({
     'Content-Type': 'application/json',
-    'Authorization': `Bearer ${token}`
-  };
+    'Authorization': `Bearer ${token}`,
+  });
+  if ((await cookies()).get(analyticsConsentCookie)?.value === 'granted') {
+    headers.set('X-Analytics-Consent', 'granted');
+  }
+  return headers;
 };
 
 export async function getSnomedSuggestion(query: string): Promise<SnomedSuggestion | { error: string }> {

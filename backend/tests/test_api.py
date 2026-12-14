@@ -90,3 +90,42 @@ def test_auto_link_endpoint(mock_auto_link, client):
     mock_auto_link.assert_called_once_with(
         "Patient has Hypertension.", "mocked_db_session", title=None, snomed_id=None
     )
+
+
+@pytest.mark.parametrize("consent", [None, "denied", "granted"])
+@patch("backend.api.routes.posthog.capture")
+@patch("backend.api.routes.suggest_snomed_term", return_value=([], "none"))
+def test_snomed_analytics_requires_consent_and_omits_query(
+    _suggest, capture, consent, client
+):
+    response = client.post(
+        "/snomed-suggest",
+        json={"query": "Example medical input"},
+        headers={"X-Analytics-Consent": consent} if consent else {},
+    )
+    assert response.status_code == 200
+    if consent == "granted":
+        capture.assert_called_once_with(
+            "title_check_performed",
+            distinct_id="test_user_id",
+            properties={"candidate_count": 0, "match_type": "none"},
+        )
+    else:
+        capture.assert_not_called()
+
+
+@patch("backend.api.routes.posthog.capture", side_effect=RuntimeError)
+@patch("backend.api.routes.auto_link_terms", return_value=("Linked text", {}))
+def test_auto_link_survives_analytics_failure(_link, capture, client):
+    response = client.post(
+        "/auto-link",
+        json={"body": "Article text"},
+        headers={"X-Analytics-Consent": "granted"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"body": "Linked text", "links": {}}
+    capture.assert_called_once_with(
+        "auto_link_used",
+        distinct_id="test_user_id",
+        properties={"num_links_found": 0},
+    )

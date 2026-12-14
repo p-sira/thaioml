@@ -1,3 +1,5 @@
+export const analyticsConsentCookie = 'cookie_consent'
+
 const PRODUCTION_HOST = 'thaioml.org'
 
 function cookieDomain() {

@@ -21,7 +21,8 @@ ThaiOML uses PostHog for client and server telemetry. Telemetry must not interru
 
 - `backend/src/backend/api/routes.py` initializes the Python PostHog client from `POSTHOG_API_KEY` and `POSTHOG_HOST`.
 - The client is disabled when the API key is absent.
-- Authenticated events use the verified Clerk `sub` as `distinct_id`.
+- The terminology proxy forwards `X-Analytics-Consent: granted` from the current browser consent cookie. FastAPI skips captures when consent is absent or denied.
+- Authenticated events use the verified Clerk `sub` as `distinct_id`. Terminology events include counts and match type only.
 - Server telemetry failures must not change the endpoint's functional result.
 
 ## Event taxonomy
