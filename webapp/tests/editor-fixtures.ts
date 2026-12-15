@@ -10,6 +10,7 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/app/actions/github', () => ({
   saveMarkdownFile: jest.fn(async (_path: string, content: string) => ({ success: true, content, sha: 'saved-sha' })),
   moveMarkdownFile: jest.fn(),
+  rejectArticleRevision: jest.fn(),
   loadArticleComparison: jest.fn(),
   listArticleRevisions: jest.fn(),
   loadArticleRevision: jest.fn(),

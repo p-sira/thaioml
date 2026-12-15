@@ -3,7 +3,7 @@ import { auth, clerkClient, currentUser } from '@clerk/nextjs/server';
 import { Octokit } from 'octokit';
 import matter from 'gray-matter';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
-import { getMarkdownFile, getArticleComparison, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia } from '@/lib/studio-github';
+import { getMarkdownFile, getArticleComparison, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia, rejectArticleRevision } from '@/lib/studio-github';
 import { articleRevisionFingerprint } from '@/lib/editorial-review';
 import { moveMarkdownFile as publishAction, removeArticleMedia as removeMediaAction, saveMarkdownFile as saveAction, listArticleRevisions, loadArticleRevision } from '@/app/actions/github';
 import { GET } from '@/app/api/studio/articles/route';
@@ -962,6 +962,33 @@ describe('Editorial server actions', () => {
     expect(updateRef).toHaveBeenCalledTimes(2);
     expect(updateRef).toHaveBeenLastCalledWith(expect.objectContaining({ repo: 'private-drafts', ref: 'heads/editorial', force: false }));
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a saved revision atomically with its private images and leaves the published article untouched', async () => {
+    signIn('sira', ['editor']);
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(draft);
+      if (path === articlePath) return stored(proposedStatus(draft, 'published'), 'public-sha');
+      if (path === 'media/editorial/bacteria') return { data: [{ type: 'file', name: imageId }] };
+      throw { status: 404 };
+    });
+    await rejectArticleRevision(draftPath, 'saved-sha', 'public-sha');
+    expect(createTree).toHaveBeenNthCalledWith(1, expect.objectContaining({ tree: [
+      { path: draftPath, mode: '100644', type: 'blob', sha: null },
+      { path: imageFile, mode: '100644', type: 'blob', sha: null },
+    ] }));
+    expect(createCommit).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Reject revision') }));
+    expect(updateRef).toHaveBeenCalledTimes(1);
+    expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
+  });
+
+  it('prevents authors, stale drafts and unpublished articles from being rejected', async () => {
+    signIn('sira', ['author']);
+    await expect(rejectArticleRevision(draftPath, 'saved-sha', 'public-sha')).rejects.toThrow('Only an editor');
+    signIn('sira', ['editor']);
+    await expect(rejectArticleRevision(draftPath, 'old-sha', 'public-sha')).rejects.toThrow('Reload');
+    await expect(rejectArticleRevision(draftPath, 'saved-sha', 'public-sha')).rejects.toThrow('published article');
+    expect(updateRef).not.toHaveBeenCalled();
   });
 
   it('retains the approved draft if the atomic publication fails', async () => {

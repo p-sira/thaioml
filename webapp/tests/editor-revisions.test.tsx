@@ -295,6 +295,23 @@ describe('Editor revision and recovery', () => {
     expect(browserDraftKeys()).toHaveLength(0);
   });
 
+  it('requires confirmation before rejecting a saved revision and preserves it on conflict', async () => {
+    const source = stringifyArticleDocument('Proposed content.\n', { title: 'Draft', review_status: 'in_review' });
+    jest.mocked(githubActions.rejectArticleRevision).mockResolvedValueOnce({ success: false, code: 'article_changed', error: 'Article changed.' });
+    render(<Editor initialContent={source} initialSha="draft-sha" initialPublishedSha="published-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject revision' }));
+    let dialog = screen.getByRole('alertdialog', { name: 'Reject revision?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(githubActions.rejectArticleRevision).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reject revision' }));
+    dialog = screen.getByRole('alertdialog', { name: 'Reject revision?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reject revision' }));
+    await screen.findByRole('button', { name: 'Review changes' });
+    expect(githubActions.rejectArticleRevision).toHaveBeenCalledWith('editorial/test.md', 'draft-sha', 'published-sha');
+    expect(screen.getByRole('button', { name: 'Reject revision' })).toBeDisabled();
+  });
+
   it('keeps the original published revision across publish attempts and shows the latest publication on conflict', async () => {
     const source = stringifyArticleDocument('Original draft content.\n', { title: 'Draft', review_status: 'approved', active_author: 'user_sira', ai_assistance: 'none' });
     jest.mocked(githubActions.moveMarkdownFile)

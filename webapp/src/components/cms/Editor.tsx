@@ -28,7 +28,7 @@ import { notifyStudioDashboardChanged } from '@/lib/studio-dashboard-events';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
 import { parseArticleDocument, stringifyArticleDocument, type ArticleDocument } from '@/lib/article-document';
 import { stripArticleTitle } from '@/lib/article-title';
-import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia, loadArticleComparison, loadArticleRevision } from '@/app/actions/github';
+import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia, rejectArticleRevision, loadArticleComparison, loadArticleRevision } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import SnomedCandidateList from './SnomedCandidateList';
 import { SlashCommand, updateSlashCommandStorage } from './extensions/SlashCommand';
@@ -347,7 +347,8 @@ export default function Editor({
     if (referenceFocusRequest) referenceIdInput.current?.focus();
   }, [referenceFocusRequest]);
 
-  const [messageDialog, setMessageDialog] = useState<{ title: string; message: string; published?: boolean } | null>(null);
+  const [messageDialog, setMessageDialog] = useState<{ title: string; message: string; closeEditor?: boolean } | null>(null);
+  const [rejectConfirmation, setRejectConfirmation] = useState(false);
 
   // Link modal state
   const [linkDialogState, setLinkDialogState] = useState<{
@@ -699,6 +700,8 @@ export default function Editor({
   const canRecordReview = isStaged && Boolean(savedSha) && !hasUnsavedChanges && !isSaving && !saveConflict && !isLinking && !isSuggesting
     && Boolean(selectedReviewer) && reviewConfirmed && activeAuthorCredited
     && ['in_review', 'approved'].includes(frontmatter.review_status);
+  const canRejectRevision = isEditor && isStaged && Boolean(savedSha && publishedSha) && !hasUnsavedChanges
+    && !isSaving && !saveConflict && !isLinking && !isSuggesting;
 
   const toggleMarkdownMode = () => {
     setSaveError('');
@@ -1092,7 +1095,7 @@ export default function Editor({
       notifyStudioDashboardChanged(normalizedUser.id);
       if (publishing) {
         diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: stripArticleTitle(canonical.content, canonical.data.title), title: canonical.data.title, mediaRevision: result.mediaRevision }) };
-        setMessageDialog({ title: 'Article published', message: 'Article published to the content repository. The public library will update after the next successful deployment.', published: true });
+        setMessageDialog({ title: 'Article published', message: 'Article published to the content repository. The public library will update after the next successful deployment.', closeEditor: true });
       } else {
         const review = latestArticleReview(canonical.data.review_history);
         if (reviewRequest && review && JSON.stringify(review) !== JSON.stringify(latestArticleReview(savedDocument.data.review_history))) {
@@ -1113,6 +1116,33 @@ export default function Editor({
       setIsSaving(false);
     }
   };
+
+  async function handleRejectRevision() {
+    setRejectConfirmation(false);
+    if (!canRejectRevision || !savedSha || !publishedSha) return;
+    setIsSaving(true);
+    setSaveError('');
+    setSaveSuccess(false);
+    try {
+      const result = await rejectArticleRevision(filePath, savedSha, publishedSha).catch(() => {
+        throw new Error('Studio could not confirm whether the revision was rejected. Check the article in Studio before retrying.');
+      });
+      if (!result.success) {
+        if ('code' in result && (result.code === 'article_changed' || result.code === 'publication_changed')) {
+          setSaveConflict(result.code);
+          return;
+        }
+        throw new Error(result.error);
+      }
+      browserDrafts.saved();
+      notifyStudioDashboardChanged(normalizedUser.id);
+      setMessageDialog({ title: 'Revision rejected', message: 'The proposed revision has been removed. The published article remains unchanged.', closeEditor: true });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Unable to reject the revision.');
+    } finally {
+      setIsSaving(false);
+    }
+  }
 
   async function uploadMedia(form: FormData) {
     if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody) throw new Error('Save the draft before uploading images.');
@@ -2391,6 +2421,10 @@ export default function Editor({
                     <button type="button" disabled={!canRecordReview} onClick={() => handleSave({ kind: effectiveReviewKind, reviewer: selectedReviewer, confirmed: true })} className="w-full rounded-md bg-foreground text-background px-3 py-2 text-sm font-semibold disabled:opacity-50">Record review</button>
                   </div>
                 )}
+                {isEditor && isStaged && publishedSha && <div className="space-y-2">
+                  <button type="button" disabled={!canRejectRevision} onClick={() => setRejectConfirmation(true)} className="w-full rounded-md border border-red-600 px-3 py-2 text-sm font-semibold text-red-600 disabled:opacity-50">Reject revision</button>
+                  <p className="text-xs text-foreground-muted">{hasUnsavedChanges ? 'Save or undo your unsaved edits before rejecting the revision.' : 'Remove the proposed revision and keep the published article.'}</p>
+                </div>}
                 <details className="rounded-md border border-border p-3">
                   <summary className="cursor-pointer font-semibold text-foreground">Review history ({Array.isArray(frontmatter.review_history) ? frontmatter.review_history.length : 0})</summary>
                   <ul className="mt-2 space-y-2">
@@ -2424,9 +2458,10 @@ export default function Editor({
             </fieldset>
           )}
       </aside>
+      {rejectConfirmation && <MessageDialog title="Reject revision?" message="This removes the saved proposed revision and its private image uploads from Studio. The published article is unchanged. The rejected revision remains in Git history." confirmLabel="Reject revision" onClose={() => setRejectConfirmation(false)} onConfirm={handleRejectRevision} />}
       {messageDialog && <MessageDialog title={messageDialog.title} message={messageDialog.message} onClose={() => {
         setMessageDialog(null);
-        if (messageDialog.published) {
+        if (messageDialog.closeEditor) {
           window.close();
           // Directly opened tabs may not be script-closable.
           if (!window.closed) router.push('/studio');

@@ -4,6 +4,7 @@ import {
   saveMarkdownFile as saveDraft,
   moveMarkdownFile as publishDraft,
   removeArticleMedia as removeMedia,
+  rejectArticleRevision as rejectRevision,
   getArticleComparison,
   listArticleRevisions as listRevisions,
   loadArticleRevision as loadRevision,
@@ -72,6 +73,10 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
 
 export async function removeArticleMedia(filePath: string, expectedSha: string, id: string) {
   return runMutation('prepare image removal', report => removeMedia(filePath, expectedSha, id, report));
+}
+
+export async function rejectArticleRevision(filePath: string, expectedSha: string, expectedPublishedSha: string) {
+  return runMutation('verify your Studio session', report => rejectRevision(filePath, expectedSha, expectedPublishedSha, report));
 }
 
 export async function loadArticleComparison(filePath: string, base: ArticleComparisonBase) {

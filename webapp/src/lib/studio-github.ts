@@ -365,6 +365,31 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   }, report);
 }
 
+export async function rejectArticleRevision(filePath: string, expectedSha: string, expectedPublishedSha: string, report: (stage: string) => void = () => {}) {
+  assertArticlePath(filePath);
+  if (!expectedSha || !expectedPublishedSha) throw new ArticleInputError('Only a saved revision of a published article may be rejected.');
+  return retryEditorialWrite('reject revision', async ({ user, actor, octokit, repository, head }) => {
+    report('read the saved article');
+    const draft = await readFile(octokit, repository, filePath, head);
+    if (!draft) throw new ArticleRevisionChangedError();
+    const { data } = readArticleFrontmatter(draft.content);
+    if (!canEditEditorialMetadata(data, actor)) throw new ArticleInputError('Only an editor responsible for this article may reject its revision.', 403);
+    assertExpectedRevision(draft.sha, expectedSha);
+    const published = await readFile(octokit, repository, filePath.replace(/^editorial\//, 'articles/'), head);
+    if (!published || readArticleFrontmatter(published.content).data.review_status !== 'published') {
+      throw new ArticleInputError('Only a saved revision of a published article may be rejected.');
+    }
+    if (published.sha !== expectedPublishedSha) throw new ArticleRevisionChangedError('publication');
+    const slug = articleSlug(filePath);
+    const changes: GitChange[] = [{ path: filePath, bytes: null }];
+    for (const id of await listGitImages(octokit, repository, `media/editorial/${slug}`, head)) {
+      changes.push({ path: privateMediaFile(slug, id), bytes: null });
+    }
+    await commitEditorialFiles(octokit, repository, head, changes, `Reject revision of ${filePath} via ThaiOML Studio`, commitIdentity(user), report);
+    return {};
+  }, report);
+}
+
 export async function getMarkdownFile(filePath: string): Promise<{ content: string | null; sha: string | null; isStaged: boolean; forbidden: boolean; mediaRevision?: string | null; publishedSha?: string | null }> {
   const { actor } = await editorialUser();
   assertArticlePath(filePath);
