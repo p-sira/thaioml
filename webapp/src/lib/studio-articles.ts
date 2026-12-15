@@ -1,6 +1,6 @@
 import { loadEditorialBatch } from './editorial-dashboard';
 import { EDITORIAL_BATCH_SIZE } from './editorial';
-import { studioRevision } from './studio-index-protocol';
+import { dashboardBlobHeader, studioRevision } from './studio-index-protocol';
 import { MAX_EDITORIAL_QUERY_LENGTH, normalizeEditorialSearch } from './editorial-search';
 import { gitOid } from './editorial-index';
 import { editorialActor, isEditorialRole } from './editorial-access';
@@ -29,6 +29,7 @@ export async function studioArticles(request: Request, currentUser: () => Promis
     }
 
     const revision = request.headers.get('X-Studio-Revision');
+    const dashboardBlob = request.headers.get(dashboardBlobHeader);
     const rawSkip = search ? request.headers.get('X-Studio-Skip') : null;
     if ((revision !== null && !studioRevision.test(revision)) ||
       (search && offset % EDITORIAL_BATCH_SIZE !== 0) ||
@@ -39,9 +40,13 @@ export async function studioArticles(request: Request, currentUser: () => Promis
     const batch = await loadEditorialBatch(actor, tree ? { tree, offset } : null, search, params.get('paged') === '1', {
       revision, differential: request.headers.get('X-Studio-Shards') === '1', skip,
       preferSnapshot: request.headers.get('X-Studio-Snapshot') === '1',
+      ...(dashboardBlob && gitOid.test(dashboardBlob) && { dashboardBlob }),
     });
     if (batch && 'dashboard' in batch) {
-      return new Response(batch.dashboard, { headers: { ...headers, 'X-Studio-Revision': batch.revision, 'Content-Type': 'application/json' } });
+      return new Response(batch.dashboard, { headers: {
+        ...headers, 'X-Studio-Revision': batch.revision, 'Content-Type': 'application/json',
+        ...(batch.dashboardBlob && { [dashboardBlobHeader]: batch.dashboardBlob }),
+      } });
     }
     if (batch && 'liveTree' in batch) {
       const query = new URLSearchParams({ tree: batch.liveTree, offset: '0' });

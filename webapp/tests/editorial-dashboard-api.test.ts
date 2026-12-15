@@ -42,6 +42,59 @@ it.each(['editor', 'admin', 'editor_in_chief'])('streams the private dashboard f
   expect(query).toHaveBeenCalledTimes(1);
 });
 
+it('returns only current changes when the editor-in-chief has the matching snapshot', async () => {
+  const { studioArticles } = await import('@/lib/studio-articles');
+  const nextTree = 'e'.repeat(40);
+  const updated = { ...article, data: { ...article.data, title: 'Updated' } };
+  const removed = 'editorial/removed.md';
+  query.mockResolvedValueOnce(indexed).mockResolvedValueOnce({
+    ...indexed, object: { oid: nextTree },
+    manifest: { ...indexed.manifest, text: JSON.stringify({
+      ...JSON.parse(indexed.manifest.text), delta: { tree: nextTree, removed: [removed], entries: [updated] },
+    }) },
+  });
+  const snapshot = { articles: [article], collections: [], hubs: [], nextCursor: null };
+  const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(snapshot));
+  const viewer = async () => ({ id: 'user_viewer', publicMetadata: { roles: ['editor_in_chief'] } });
+  const url = 'https://example.org/api/studio/articles';
+  const initial = await studioArticles(new Request(url), viewer);
+  expect(initial.headers.get('X-Studio-Dashboard-Blob')).toBe(dashboard);
+  expect(await initial.json()).toEqual(snapshot);
+
+  const response = await studioArticles(new Request(url, { headers: {
+    'X-Studio-Dashboard-Blob': dashboard,
+    'X-Studio-Revision': initial.headers.get('X-Studio-Revision')!,
+  } }), viewer);
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(await response.json()).toEqual({ patch: { articles: [updated], collections: [], removed: [removed] } });
+  expect(query).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['editor_in_chief', undefined, dashboard, 'e'.repeat(40)],
+  ['section_editor', dashboard, dashboard, 'e'.repeat(40)],
+  ['editor_in_chief', dashboard, 'd'.repeat(40), 'e'.repeat(40)],
+  ['editor_in_chief', dashboard, dashboard, 'd'.repeat(40)],
+] as const)('skips the dashboard patch for role %s, cached blob %s, current blob %s, delta tree %s',
+  async (role, dashboardBlob, oid, deltaTree) => {
+    query.mockResolvedValueOnce(indexed).mockResolvedValueOnce({
+      ...indexed, object: { oid: 'e'.repeat(40) }, dashboard: { oid },
+      manifest: { ...indexed.manifest, text: JSON.stringify({
+        ...JSON.parse(indexed.manifest.text), delta: { tree: deltaTree, removed: [], entries: [article] },
+      }) },
+    });
+    const read = jest.spyOn(globalThis, 'fetch');
+    const actor = { userId: 'user_viewer', roles: [role] };
+    const initial = await loadEditorialBatch(actor, null, '', true);
+    if (!initial || !('revision' in initial)) throw new Error('Missing revision');
+    const result = await loadEditorialBatch(actor, null, '', false, {
+      revision: initial.revision, differential: false, skip: new Set(), dashboardBlob,
+    });
+    expect(result).not.toHaveProperty('patch');
+    expect(read).not.toHaveBeenCalled();
+  });
+
 it.each([
   { role: 'division_editor', metadata: { editorialDivisions: ['Medical Microbiology'] }, data: { editorial_division: ['microbiology'] }, other: { specialty: ['Microbiology'], editorial_section: ['Microbiology'] } },
   { role: 'section_editor', metadata: { editorialSections: ['Bacteria'] }, data: { editorial_section: '  bacteria  ' }, other: { parents: ['409822003'], editorial_division: ['Bacteria'] } },

@@ -6,6 +6,7 @@ import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename,
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
+import type { DashboardSnapshotPatch } from './studio-index-protocol';
 
 const indexedBatchQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$shard:String!,$includeShard:Boolean!,$dashboard:String!,$includeDashboard:Boolean!){
   repository(owner:$owner,name:$repo){
@@ -135,10 +136,11 @@ function streamScopedDashboards(repository: Repository, token: string, oids: str
   });
 }
 
-type CacheRequest = { revision: string | null; differential: boolean; skip: ReadonlySet<number>; preferSnapshot?: boolean };
+type CacheRequest = { revision: string | null; differential: boolean; skip: ReadonlySet<number>; preferSnapshot?: boolean; dashboardBlob?: string };
 type Layout = { tree: string | null; shards: string[] };
-type DashboardResult = (EditorialBatch | { dashboard: ReadableStream<Uint8Array> } | { unchanged: true } |
-  { layout: Layout }) & { revision: string; shard?: string; shardOffset?: number };
+type DashboardResult = (EditorialBatch | { dashboard: ReadableStream<Uint8Array>; dashboardBlob?: string } |
+  { unchanged: true } | { layout: Layout } | { patch: DashboardSnapshotPatch }) &
+  { revision: string; shard?: string; shardOffset?: number };
 
 function draftFiles(entries: TreeEntry[]) {
   return entries.filter(entry => entry.type === 'blob' && entry.mode === 0o100644 && draftFilename.test(entry.name) && gitOid.test(entry.oid));
@@ -338,6 +340,13 @@ export async function loadEditorialBatch(
     const treeOid = indexed.object?.oid ?? null;
     const manifest = parseManifest(blobText(indexed.manifest), true);
     const current = manifest && manifest.tree === treeOid && (!search || manifest.version === indexVersion);
+    const delta = manifest?.delta;
+    if (allDrafts && initial && !paged && expected?.startsWith(access + '.') && manifest?.tree && treeOid &&
+      !current && delta?.tree === treeOid && manifest.dashboard && manifest.dashboard === indexed.dashboard?.oid &&
+      manifest.dashboard === cache?.dashboardBlob) {
+      const { articles, collections } = authorizedEntries(delta.entries, actor);
+      return { revision, patch: { articles, collections, removed: delta.removed } };
+    }
     // A partial browser cache can upgrade when a rebuild finishes or a
     // previously unavailable snapshot becomes readable at the same revision.
     if (current && manifest.count && initial && !paged && (!reconcile || preferSnapshot)) {
@@ -353,7 +362,7 @@ export async function loadEditorialBatch(
       }
       if (oid && oid === indexed.dashboard?.oid) {
         const dashboard = await streamDashboard(repository, token, oid);
-        if (dashboard) return { revision, dashboard };
+        if (dashboard) return { revision, dashboard, ...(allDrafts && { dashboardBlob: oid }) };
       }
     }
     if (unchanged) return { revision, unchanged: true };

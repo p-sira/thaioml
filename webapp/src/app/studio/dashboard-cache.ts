@@ -1,5 +1,5 @@
 import { EDITORIAL_BATCH_SIZE, type EditorialBatch } from '@/lib/editorial';
-import { dashboardMetadata, gitOid, isEditorialDraftPath } from '@/lib/editorial-index';
+import { dashboardMetadata, gitOid, isEditorialDraftPath, maxIndexDeltaEntries } from '@/lib/editorial-index';
 import { MAX_EDITORIAL_QUERY_LENGTH, normalizeEditorialSearch } from '@/lib/editorial-search';
 import { studioRevision } from '@/lib/studio-index-protocol';
 
@@ -13,6 +13,8 @@ export type DashboardCache = {
   searchPages: DraftProgress['pages'];
   searches: Record<string, DraftProgress>;
   layout?: IndexLayout;
+  dashboardBlob?: string;
+  dashboardPatchPaths?: string[];
 };
 
 const storageKey = 'thaioml.studio.index';
@@ -73,6 +75,9 @@ export function readDashboardCache(viewer: string): DashboardCache | undefined {
     const cache: DashboardCache = entry.cache;
     if (entry.version === version && entry.viewer === viewer && cache && typeof cache.revision === 'string' &&
       studioRevision.test(cache.revision) && validProgress(cache.browse) && validPages(cache.searchPages) &&
+      (cache.dashboardBlob === undefined || (validOid(cache.dashboardBlob) && cache.browse.nextCursor === null)) &&
+      (cache.dashboardPatchPaths === undefined || (cache.dashboardBlob && strings(cache.dashboardPatchPaths) &&
+        cache.dashboardPatchPaths.length <= maxIndexDeltaEntries && cache.dashboardPatchPaths.every(isEditorialDraftPath))) &&
       (cache.layout === undefined || validLayout(cache.layout)) && record(cache.searches) &&
       Object.entries(cache.searches).length <= searchLimit && Object.entries(cache.searches).every(([query, progress]) =>
         query && query.length <= MAX_EDITORIAL_QUERY_LENGTH && query === normalizeEditorialSearch(query) && validProgress(progress))) return cache;

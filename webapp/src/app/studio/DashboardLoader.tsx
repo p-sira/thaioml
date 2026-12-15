@@ -6,7 +6,7 @@ import { applyEditorialCollections, EDITORIAL_BATCH_SIZE, type EditorialBatch } 
 import { isScopedEditor } from '@/lib/editorial-access';
 import { dashboardMetadata, gitOid } from '@/lib/editorial-index';
 import { normalizeEditorialSearch } from '@/lib/editorial-search';
-import { studioRevision } from '@/lib/studio-index-protocol';
+import { dashboardBlobHeader, studioRevision, type DashboardSnapshotPatch } from '@/lib/studio-index-protocol';
 import DashboardClient, { type DashboardClientProps } from './DashboardClient';
 import {
   clearDashboardCache, flattenPages, nextMissingPage, readDashboardCache, reconcilePages,
@@ -55,6 +55,21 @@ async function snapshotProgress(batches: EditorialBatch[]): Promise<DraftProgres
     pages: Object.fromEntries(grouped.map((page, i) => [i * EDITORIAL_BATCH_SIZE, { ...flattenPages([page]), shard: page.shard }])),
     nextCursor: null,
   };
+}
+
+async function patchedSnapshotProgress(previous: DraftProgress, changes: DashboardSnapshotPatch): Promise<DraftProgress> {
+  const base = flattenPages(previous.pages);
+  const updated = await draftPage({ ...changes, hubs: [], nextCursor: null });
+  const superseded = new Set([...changes.removed, ...updated.articles.map(article => article.path)]);
+  const page = {
+    articles: [...updated.articles, ...base.articles.filter(article => !superseded.has(article.path))],
+    collections: [...updated.collections, ...base.collections.filter(item => !superseded.has(item.hubPath))],
+  };
+  return { pages: { 0: page }, nextCursor: null };
+}
+
+function patchedPaths(patch: DashboardSnapshotPatch) {
+  return new Set([...patch.removed, ...patch.articles.map(article => article.path)]);
 }
 
 function batchUrl(cursor: EditorialBatch['nextCursor'], query = '', paged = false) {
@@ -127,6 +142,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       const previous = initial && !background ? readDashboardCache(viewer) : current.current;
       const cursor = initial ? null : previous?.browse.nextCursor ?? null;
       const headers = revisionHeaders(previous?.revision);
+      if (initial && previous?.dashboardBlob) headers[dashboardBlobHeader] = previous.dashboardBlob;
       if (initial && previous && [...Object.values(previous.browse.pages), ...Object.values(previous.searchPages)].some(page => page.shard)) {
         headers['X-Studio-Shards'] = '1';
       }
@@ -154,7 +170,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
         if (!effective.ok) throw new Error('Unable to load articles.');
       };
       checkResponse();
-      let batch: EditorialBatch | EditorialBatch[] | { layout: IndexLayout };
+      let batch: EditorialBatch | EditorialBatch[] | { patch: DashboardSnapshotPatch } | { layout: IndexLayout };
       try {
         batch = await response.json();
       } catch (error) {
@@ -163,6 +179,18 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
         if (signal.aborted) return;
         checkResponse();
         batch = await effective.json();
+      }
+      if ('patch' in batch && previous?.dashboardPatchPaths) {
+        const paths = patchedPaths(batch.patch);
+        // A cumulative delta can update the patched cache only if it accounts
+        // for every path that differs from the original snapshot.
+        if (!previous.dashboardPatchPaths.every(path => paths.has(path))) {
+          effective = await fetch(endpoint, { signal });
+          if (signal.aborted) return;
+          checkResponse();
+          batch = await effective.json();
+          if ('patch' in batch) throw new Error('Unexpected dashboard patch.');
+        }
       }
       if (signal.aborted) return;
       const revision = effective.headers?.get('X-Studio-Revision') ?? '';
@@ -173,6 +201,16 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
         return;
       }
       if (initial) setSearchState(undefined);
+      if ('patch' in batch) {
+        if (!initial || !previous?.dashboardBlob || !studioRevision.test(revision) ||
+          revision.split('.')[0] !== previous.revision.split('.')[0]) throw new Error('Invalid dashboard patch.');
+        const browse = await patchedSnapshotProgress(previous.browse, batch.patch);
+        if (!signal.aborted) commit({
+          revision, browse, searchPages: {}, searches: {}, dashboardBlob: previous.dashboardBlob,
+          dashboardPatchPaths: [...patchedPaths(batch.patch)],
+        });
+        return;
+      }
       if ('layout' in batch) {
         if (!initial || !previous || !validLayout(batch.layout) || !studioRevision.test(revision) ||
           revision.split('.')[0] !== previous.revision.split('.')[0]) throw new Error('Invalid index layout.');
@@ -188,9 +226,11 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
         return;
       }
       if (initial) clearDashboardCache();
-      if (Array.isArray(batch) || batch.index) {
+      const blob = effective.headers?.get(dashboardBlobHeader);
+      const dashboardBlob = blob && gitOid.test(blob) ? blob : undefined;
+      if (Array.isArray(batch) || batch.index || dashboardBlob) {
         const browse = await snapshotProgress(Array.isArray(batch) ? batch : [batch]);
-        if (!signal.aborted) commit({ revision, browse, searchPages: {}, searches: {} });
+        if (!signal.aborted) commit({ revision, browse, searchPages: {}, searches: {}, dashboardBlob });
         return;
       }
       const page = await draftPage(batch);

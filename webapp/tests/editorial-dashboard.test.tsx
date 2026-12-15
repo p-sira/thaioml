@@ -355,15 +355,68 @@ describe('Studio dashboard session cache', () => {
   const partial = { articles: [first], hubs: [], nextCursor: { tree, offset: 20 } };
   const dashboard = (user = 'user_psira') => render(<DashboardLoader currentUser={user} isAdmin={false} isEditor
     isAuthor isReviewer={false} isStudentReviewer={false} />);
-  const batch = (data: unknown, rev = revision, shard?: string, offset?: number) => ({
+  const batch = (data: unknown, rev = revision, shard?: string, offset?: number, blob?: string) => ({
     ...json(data), headers: { get: (name: string) => ({
-      'X-Studio-Revision': rev, 'X-Studio-Shard': shard, 'X-Studio-Offset': offset?.toString(),
+      'X-Studio-Revision': rev, 'X-Studio-Shard': shard, 'X-Studio-Offset': offset?.toString(), 'X-Studio-Dashboard-Blob': blob,
     })[name as 'X-Studio-Revision'] ?? null },
   });
   const unchanged = { ...batch(null), status: 204 };
   const notifySave = (user = 'user_psira') => {
     fireEvent(window, new StorageEvent('storage', { key: `thaioml.studio.changed.${user}`, newValue: 'save' }));
   };
+
+  it('filters the complete patched snapshot locally using current draft and collection data', async () => {
+    const moved = { ...first, data: { ...first.data, editorial_division: 'Before' } };
+    const retained = { ...second, data: { ...second.data, type: 'organism' } };
+    const removed = draft('removed', 'Removed topic');
+    const added = draft('added', 'New topic');
+    fetchBatch.mockResolvedValueOnce(batch({
+      articles: [moved, retained, removed], hubs: [], nextCursor: null,
+      collections: [{ hubPath: moved.path, collection: { path: ['Old collection'], type: ['organism'] }, targets: ['second'] }],
+    }, revision, undefined, undefined, firstShard)).mockResolvedValueOnce(batch({
+      patch: {
+        articles: [{ ...moved, data: { ...moved.data, editorial_division: 'After' } }, added],
+        collections: [{ hubPath: moved.path, collection: { path: ['New collection'], type: ['organism'] }, targets: ['second'] }],
+        removed: [removed.path],
+      },
+    }, newer));
+    render(<DashboardLoader currentUser="user_psira" actor={{ userId: 'user_psira', roles: ['editor_in_chief'] }}
+      isAdmin={false} isEditor isAuthor={false} isReviewer={false} isStudentReviewer={false} />);
+    await screen.findByRole('heading', { name: 'Removed topic' });
+    notifySave();
+    await screen.findByRole('heading', { name: 'New topic' });
+    expect(screen.queryByRole('heading', { name: 'Removed topic' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Old collection/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Before/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /New collection/ }));
+    expect(screen.getByRole('heading', { name: 'Second topic' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'New topic' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading more articles…')).not.toBeInTheDocument();
+    expect(fetchBatch).toHaveBeenCalledTimes(2);
+    expect(fetchBatch.mock.lastCall[1].headers).toMatchObject({ 'X-Studio-Dashboard-Blob': firstShard, 'X-Studio-Revision': revision });
+
+    fetchBatch.mockResolvedValueOnce(batch({
+      patch: {
+        articles: [{ ...retained, data: { ...retained.data, title: 'Later topic' } }],
+        removed: [added.path, moved.path, removed.path],
+      },
+    }, `${'1'.repeat(64)}.${'4'.repeat(64)}`));
+    notifySave();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Second topic' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /All articles/ }));
+    expect(screen.getByRole('heading', { name: 'Later topic' })).toBeInTheDocument();
+    expect(fetchBatch).toHaveBeenCalledTimes(3);
+
+    fetchBatch.mockResolvedValueOnce(batch({
+      patch: { articles: [added], removed: [] },
+    }, newer)).mockResolvedValueOnce(batch({ articles: [first, added], hubs: [], nextCursor: null }, newer));
+    notifySave();
+    await screen.findByRole('heading', { name: 'New topic' });
+    expect(screen.getByRole('heading', { name: 'First topic' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Later topic' })).not.toBeInTheDocument();
+    expect(fetchBatch).toHaveBeenCalledTimes(5);
+    expect(fetchBatch.mock.lastCall[1].headers).toBeUndefined();
+  });
 
   it('keeps the current dashboard visible and coalesces saves during a background check', async () => {
     let validate!: (value: unknown) => void;
