@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArticleDocument } from './article-document';
 import { explicitSnomedLinks } from './explicit-snomed-links';
-import { conceptId, terminologyLinks, terminologyTarget, type TerminologyIndex } from './terminology';
+import { articleConceptId, terminologyLinks, terminologyTarget, type TerminologyIndex } from './terminology';
 
 /** Build-only: never shipped as a filesystem dependency of public pages. */
 export function buildTerminologyIndex(contentDir: string): TerminologyIndex {
@@ -24,7 +24,7 @@ export function buildTerminologyIndex(contentDir: string): TerminologyIndex {
     const relative = path.relative(contentDir, file).replace(/\\/g, '/').replace(/\.mdx?$/, '');
     const url = `/${relative.replace(/(^|\/)index$/, '')}`.replace(/\/$/, '') || '/';
     const title = String(data.title || relative);
-    const ownId = conceptId(String(data.snomed_id ?? data.id ?? ''));
+    const ownId = articleConceptId(data);
     if (ownId && relative.startsWith('articles/')) {
       const existing = index[ownId];
       if (existing?.article && existing.article !== url) {

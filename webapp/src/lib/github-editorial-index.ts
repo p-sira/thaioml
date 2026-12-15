@@ -4,6 +4,11 @@ import { draftFilename, editorialDirectory, gitOid, indexDirectory, indexJson, i
 import { editorialBranch, githubToken, type Repository } from './github-config';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
 import { commitFiles, gitBlobSha, readGitBlob, type CommitIdentity, type GitChange, type GitTree } from './github-media';
+import { ArticleInputError } from './article-input-error';
+import { readArticleFrontmatter } from './article-frontmatter';
+import { articleConceptId } from './terminology';
+
+const textBlobBatchSize = 50;
 
 async function readTree(client: Octokit, repository: Repository, oid: string) {
   const { data } = await client.rest.git.getTree({ ...repository, tree_sha: oid });
@@ -35,25 +40,57 @@ async function indexContent(client: Octokit, repository: Repository, path: strin
   }
 }
 
+async function readTextBlobs(client: Octokit, repository: Repository, files: DraftTree['files']) {
+  const fields = files.map(({ oid }, index) => `a${index}:object(oid:"${oid}"){... on Blob{text isTruncated}}`).join('\n');
+  const blobs = await githubQuery<Record<string, GitHubTextBlob | null>>(
+    `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`, repository, githubToken(),
+  );
+  const texts = [];
+  for (const [index, file] of files.entries()) {
+    texts.push(blobText(blobs[`a${index}`]) ?? (await readGitBlob(client, repository, file.oid)).toString('utf8'));
+  }
+  return texts;
+}
+
 async function readDrafts(client: Octokit, repository: Repository, files: DraftTree['files'], changed: Map<string, string>) {
   const texts = new Map(changed);
   const missing = files.filter(file => !texts.has(file.name));
-  for (let i = 0; i < missing.length; i += 50) {
-    const batch = missing.slice(i, i + 50);
-    const fields = batch.map(({ oid }, index) => `a${index}:object(oid:"${oid}"){... on Blob{text isTruncated}}`).join('\n');
-    const blobs = await githubQuery<Record<string, GitHubTextBlob | null>>(
-      `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`, repository, githubToken(),
-    );
-    for (const [index, file] of batch.entries()) {
-      const text = blobText(blobs[`a${index}`]);
-      texts.set(file.name, text ?? (await readGitBlob(client, repository, file.oid)).toString('utf8'));
-    }
+  for (let i = 0; i < missing.length; i += textBlobBatchSize) {
+    const batch = missing.slice(i, i + textBlobBatchSize);
+    const contents = await readTextBlobs(client, repository, batch);
+    batch.forEach((file, index) => texts.set(file.name, contents[index]));
   }
   return files.map(file => {
     const text = texts.get(file.name);
     if (text === undefined) throw new Error('Missing editorial draft content.');
     return text;
   });
+}
+
+async function checkPublishedConcept(client: Octokit, repository: Repository, baseTree: string, destination: string, content: string) {
+  const concept = articleConceptId(readArticleFrontmatter(content).data);
+  if (!concept) return;
+  const directory = (await readTree(client, repository, baseTree)).find(entry => entry.path === 'articles');
+  if (!directory) return;
+  if (directory.type !== 'tree' || !directory.sha || !gitOid.test(directory.sha)) {
+    throw new Error('GitHub returned an invalid published article tree.');
+  }
+  const files = (await readTree(client, repository, directory.sha)).flatMap(({ path, sha, mode, type }) => {
+    if (!path || !draftFilename.test(path) || `articles/${path}` === destination || type !== 'blob' || mode !== '100644') return [];
+    if (!sha || !gitOid.test(sha)) throw new Error('GitHub returned an invalid published article blob.');
+    return [{ name: path, oid: sha }];
+  });
+  for (let i = 0; i < files.length; i += textBlobBatchSize) {
+    const batch = files.slice(i, i + textBlobBatchSize);
+    const contents = await readTextBlobs(client, repository, batch);
+    for (const [index, text] of contents.entries()) {
+      const { data } = readArticleFrontmatter(text);
+      if (data.review_status === 'published' && articleConceptId(data) === concept) {
+        const path = `articles/${batch[index].name}`;
+        throw new ArticleInputError(`SNOMED CT concept ${concept} is already published in ${path}. Revise the existing article or select a different concept before publishing.`);
+      }
+    }
+  }
 }
 
 async function readShards(repository: Repository, head: string, pages: number[]) {
@@ -103,6 +140,12 @@ export async function commitEditorialFiles(
   const manifest = parseManifest(file && !Array.isArray(file) && file.type === 'file' && file.encoding === 'base64'
     ? Buffer.from(file.content, 'base64').toString('utf8') : null);
   const baseTree = parent.tree.sha;
+  for (const change of changes) {
+    if (change.content !== undefined && change.path.startsWith('articles/')) {
+      report?.('check the published SNOMED CT concepts');
+      await checkPublishedConcept(client, repository, baseTree, change.path, change.content);
+    }
+  }
   return commitFiles(client, repository, editorialBranch, { head, baseTree }, changes, message, identity, async stagedTree => {
     const changed = new Map<string, string>();
     for (const change of changes) {

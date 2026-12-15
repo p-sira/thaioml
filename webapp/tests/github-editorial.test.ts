@@ -743,6 +743,57 @@ describe('Editorial server actions', () => {
     expect(updateRef).toHaveBeenLastCalledWith(expect.objectContaining({ repo: 'private-drafts', ref: 'heads/editorial', force: false }));
   });
 
+  function publishedTree(...names: string[]) {
+    getTree
+      .mockResolvedValueOnce({ data: { tree: [{ path: 'articles', type: 'tree', sha: treeOid }] } })
+      .mockResolvedValueOnce({ data: { tree: names.map(path => ({ path, type: 'blob', mode: '100644', sha: 'b'.repeat(40) })) } });
+  }
+
+  it.each([{ snomed_id: ' 195967001 ' }, { id: 195967001 }])('blocks a cross-slug duplicate from published metadata %j', async metadata => {
+    signIn('sira', ['admin']);
+    publishedTree('asthma.md');
+    fetchGitHub.mockResolvedValueOnce(githubResult({
+      a0: { text: matter.stringify('Published content', { ...metadata, review_status: 'published' }), isTruncated: false },
+    }));
+    const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', snomed_id: '195967001' });
+    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha')).resolves.toMatchObject({
+      success: false, error: expect.stringMatching(/195967001.*articles\/asthma\.md.*Revise the existing article/),
+    });
+    expect(getCommit).toHaveBeenCalledWith(expect.objectContaining({ commit_sha: 'commit' }));
+    expect(getTree).toHaveBeenNthCalledWith(1, expect.objectContaining({ tree_sha: 'parent-tree' }));
+    expect(createBlob).not.toHaveBeenCalled();
+    expect(createTree).not.toHaveBeenCalled();
+    expect(updateRef).not.toHaveBeenCalled();
+  });
+
+  it('allows a same-slug revision to retain its published concept', async () => {
+    signIn('sira', ['admin']);
+    publishedTree('bacteria.md');
+    const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', id: 195967001 });
+    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(fetchGitHub).not.toHaveBeenCalled();
+    expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
+  });
+
+  it('stops before staging when a published article blob is unavailable', async () => {
+    signIn('sira', ['admin']);
+    publishedTree('asthma.md');
+    fetchGitHub.mockResolvedValueOnce(githubResult({ a0: null }));
+    getBlob.mockRejectedValueOnce({ status: 503 });
+    const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', snomed_id: '195967001' });
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha')).resolves.toMatchObject({
+        success: false, error: expect.stringContaining('Could not check the published SNOMED CT concepts'),
+      });
+      expect(getBlob).toHaveBeenCalledWith(expect.objectContaining({ file_sha: 'b'.repeat(40) }));
+      expect(createTree).not.toHaveBeenCalled();
+      expect(updateRef).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it.each(['admin', 'editor_in_chief'])('lets %s publish directly from a saved draft with an assigned author', async role => {
     signIn('sira', [role]);
     const proposed = proposedStatus(draft, 'published');

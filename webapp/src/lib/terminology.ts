@@ -4,6 +4,10 @@ export function conceptId(value: unknown): string | undefined {
   return typeof value === 'string' && /^\d+$/.test(value.trim()) ? value.trim() : undefined;
 }
 
+export function articleConceptId(data: { snomed_id?: unknown; id?: unknown }): string | undefined {
+  return conceptId(String(data.snomed_id ?? data.id ?? ''));
+}
+
 export function snomedLinkId(url: string): string | undefined {
   const match = /^snomed:(?:\/\/)?(\d+)$/i.exec(url);
   return match?.[1];
