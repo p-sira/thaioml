@@ -2,7 +2,7 @@
 
 import { useUser } from '@clerk/nextjs';
 import { redirect } from 'next/navigation';
-import { editorialActor, editorialRoleFlags } from '@/lib/editorial-access';
+import { editorialActor, editorialRoleFlags, newEditorialArticleLabels } from '@/lib/editorial-access';
 import AccessRestricted from './AccessRestricted';
 import DashboardLoader from './DashboardLoader';
 import NewArticleForm from './NewArticleForm';
@@ -25,7 +25,7 @@ function SignedInDashboard() {
       currentUser={user.id}
       actor={actor}
       {...permissions}
-      newArticleForm={permissions.isEditor || permissions.isAuthor ? <NewArticleForm /> : undefined}
+      newArticleForm={newEditorialArticleLabels(actor) !== null ? <NewArticleForm /> : undefined}
     />
   );
 }

@@ -3,6 +3,9 @@ import { render, screen } from '@testing-library/react';
 import { currentUser, type User } from '@clerk/nextjs/server';
 import EditorRoute from '@/app/studio/[...slug]/page';
 import { getMarkdownFile } from '@/lib/studio-github';
+import { parseArticleDocument } from '@/lib/article-document';
+import { editorialActor } from '@/lib/editorial-access';
+import { prepareEditorialDocument } from '@/lib/editorial-review';
 
 jest.mock('server-only', () => ({}), { virtual: true });
 jest.mock('@clerk/nextjs/server', () => ({ currentUser: jest.fn() }));
@@ -60,4 +63,28 @@ it('opens a revision when the private draft is accessible', async () => {
   render(await openArticle(revise));
   expect(screen.getByText(/Authorized draft/)).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Revision unavailable' })).not.toBeInTheDocument();
+});
+
+it.each([
+  { roles: ['division_editor'], editorialDivisions: ['medicine'] },
+  { roles: ['section_editor'], editorialSections: ['medicine / cardiology'] },
+])('opens a pitch that scoped editors can save with those editorial labels', async metadata => {
+  const id = 'user_Editor1';
+  jest.mocked(currentUser).mockResolvedValue({ id, publicMetadata: metadata } as unknown as User);
+  jest.mocked(getMarkdownFile).mockResolvedValue({ ...unavailable, forbidden: false });
+  render(await openArticle({ title: 'New pitch', snomed_id: '38341003' }, 'new-pitch'));
+  const source = screen.getByText(/Begin writing your article here/).textContent!;
+  const proposed = parseArticleDocument(source);
+  expect(proposed.data.editorial_division).toEqual(['Medicine']);
+  if (metadata.editorialSections) expect(proposed.data.editorial_section).toEqual(['Medicine / Cardiology']);
+  await expect(prepareEditorialDocument({ previous: null, proposed,
+    actor: editorialActor(id, metadata), reviewerRoles: async () => [] })).resolves.toMatchObject({
+    data: { review_status: 'pitch', active_author: id },
+  });
+});
+
+it('requires an author role or a valid scope to start a pitch', async () => {
+  signIn('Unavailable specialty');
+  jest.mocked(getMarkdownFile).mockResolvedValue({ ...unavailable, forbidden: false });
+  await expect(openArticle({}, 'new-pitch')).rejects.toThrow('Not found');
 });

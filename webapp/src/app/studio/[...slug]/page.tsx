@@ -9,7 +9,7 @@ import { readArticleFrontmatter } from '@/lib/article-frontmatter';
 import { stringifyArticleDocument } from '@/lib/article-document';
 import { notFound } from 'next/navigation';
 import { isArticleAssignedTo } from '@/lib/editorial';
-import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor } from '@/lib/editorial-access';
+import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, newEditorialArticleLabels } from '@/lib/editorial-access';
 import publications from '../../../../.source/article-publications.json';
 import publishedArticles from '../../../../public/studio-articles.json';
 import type { ArticlePublication } from '@/lib/article-publication';
@@ -84,7 +84,8 @@ export default async function EditorRoute({
   let content = source.content;
   
   if (content === null) {
-    if (revising || (!isAuthor && !hasEditorRole)) return unavailable();
+    const labels = newEditorialArticleLabels(actor);
+    if (revising || labels === null) return unavailable();
     // Generate boilerplate for new files
     const requestedTitle = resolvedSearchParams.title;
     const requestedSnomedId = resolvedSearchParams.snomed_id;
@@ -94,6 +95,7 @@ export default async function EditorRoute({
     const snomedId = (Array.isArray(requestedSnomedId) ? requestedSnomedId[0] : requestedSnomedId) || '';
 
     content = stringifyArticleDocument('Begin writing your article here...\n', {
+      ...labels,
       title,
       snomed_id: snomedId,
       abstract: '',
@@ -112,7 +114,7 @@ export default async function EditorRoute({
   }
 
   const data = readArticleFrontmatter(content).data;
-  const isEditor = sha ? canEditEditorialMetadata(data, actor) : hasEditorRole;
+  const isEditor = canEditEditorialMetadata(data, actor);
   if (!isEditor && (sha && !isStaged || !isArticleAssignedTo({ path: filePath, data }, actor.userId, { isAuthor, isEditor, isReviewer, isStudentReviewer }))) return unavailable();
 
   const currentAuthor = {

@@ -1,4 +1,5 @@
 import { editorialFolderValues } from './editorial-folders';
+import { editorialDivisions, editorialSectionDivisions } from './editorial-taxonomy';
 
 export const editorTitles = [
   ['editor_in_chief', 'Editor-in-chief'],
@@ -58,6 +59,22 @@ export function canEditEditorialMetadata(data: { editorial_division?: unknown; e
   return isUnrestrictedEditor(actor.roles)
     || (actor.roles.includes('division_editor') && matchesLabels(data.editorial_division, actor.scope?.divisions))
     || (actor.roles.includes('section_editor') && matchesLabels(data.editorial_section, actor.scope?.sections));
+}
+
+export function newEditorialArticleLabels(actor: EditorialActor): { editorial_division?: string[]; editorial_section?: string[] } | null {
+  if (isUnrestrictedEditor(actor.roles)) return {};
+
+  if (actor.roles.includes('section_editor')) {
+    for (const [section, division] of editorialSectionDivisions) {
+      if (matchesLabels(section, actor.scope?.sections)) return { editorial_division: [division], editorial_section: [section] };
+    }
+  }
+  if (actor.roles.includes('division_editor')) {
+    for (const division of editorialDivisions.keys()) {
+      if (matchesLabels(division, actor.scope?.divisions)) return { editorial_division: [division] };
+    }
+  }
+  return actor.roles.includes('author') ? {} : null;
 }
 
 export const editorialUserId = /^user_[A-Za-z0-9]{1,100}$/;
