@@ -112,11 +112,10 @@ export function nextMissingPage(layout: IndexLayout, pages: DraftProgress['pages
   return null;
 }
 
-export function reconcilePages(previous: DraftProgress, layout: IndexLayout): DraftProgress {
-  const byShard = new Map(Object.values(previous.pages).filter(page => page.shard).map(page => [page.shard, page]));
-  const pages = Object.fromEntries(layout.shards.flatMap((oid, index) => {
+export function reconcilePages(previous: DraftProgress['pages'], layout: IndexLayout): DraftProgress['pages'] {
+  const byShard = new Map(Object.values(previous).filter(page => page.shard).map(page => [page.shard, page]));
+  return Object.fromEntries(layout.shards.flatMap((oid, index) => {
     const page = byShard.get(oid);
     return page ? [[index * EDITORIAL_BATCH_SIZE, page]] : [];
   }));
-  return { pages, nextCursor: nextMissingPage(layout, pages) };
 }

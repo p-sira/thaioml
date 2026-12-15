@@ -166,7 +166,7 @@ async function liveDraftSummaries(repository: Repository, token: string, actor: 
   return { articles, hubs };
 }
 
-async function searchShard(repository: Repository, token: string, manifest: IndexManifest, page: number) {
+async function readShard(repository: Repository, token: string, manifest: IndexManifest, page: number) {
   const oid = manifest.shards[page];
   const { shard } = await githubQuery<{ shard: GitHubTextBlob | null }>(
     `query($owner:String!,$repo:String!,$oid:GitObjectID!){repository(owner:$owner,name:$repo){shard:object(oid:$oid){... on Blob{oid text isTruncated}}}}`,
@@ -214,7 +214,8 @@ async function batchFromDelta(repository: Repository, token: string, actor: Edit
   const selected = candidates[0];
   if (selected === undefined) return result({ articles: [], hubs: [] });
   const next = candidates[1] === undefined ? undefined : deltaPages + candidates[1];
-  const shard = !search && selected === page ? indexedShard : await searchShard(repository, token, manifest, selected);
+  const shard = !search && selected === page && indexedShard !== undefined
+    ? indexedShard : await readShard(repository, token, manifest, selected);
   const entries = verifiedShard(shard, manifest, selected);
   if (entries) return result(authorizedEntries(entries.filter(entry => !changed.has(entry.path)), actor), next);
 
@@ -284,7 +285,7 @@ async function searchWithoutCurrentIndex(
   if (selected === undefined) return empty;
   const oldFiles = indexedFiles.slice(selected * EDITORIAL_BATCH_SIZE, (selected + 1) * EDITORIAL_BATCH_SIZE);
   const next = candidates[1] === undefined ? undefined : deltaPages + candidates[1];
-  const shard = selected === invalidPage ? null : await searchShard(repository, token, manifest, selected);
+  const shard = selected === invalidPage ? null : await readShard(repository, token, manifest, selected);
   const entries = verifiedShard(shard, manifest, selected);
   if (!entries || entries.some((entry, i) => entry.path !== `${editorialDirectory}/${oldFiles[i].name}`)) {
     // An unavailable or inconsistent shard is never an authorization source.
@@ -312,6 +313,7 @@ export async function loadEditorialBatch(
     .update(JSON.stringify([result.object?.oid, result.manifest?.oid])).digest('hex');
   const initial = !cursor && !search;
   const expected = cache?.revision;
+  const reconcile = initial && cache?.differential && expected?.startsWith(access + '.');
   const requiresMatch = !initial && !(cursor?.offset === 0 && !search && !paged);
 
   // A pinned offset of zero resumes a first-page index miss.
@@ -323,7 +325,7 @@ export async function loadEditorialBatch(
       ? assignedDashboardPath(userId, mask) : null;
     const snapshotPath = allDrafts ? dashboardPath : assignedPath;
     const indexed = await githubQuery<TreeResult>(indexedBatchQuery, repository, token, {
-      ...variables, shard: `${ref}:${shardPath(page)}`, includeShard: !search,
+      ...variables, shard: `${ref}:${shardPath(page)}`, includeShard: !search && !reconcile,
       dashboard: `${ref}:${snapshotPath ?? dashboardPath}`, includeDashboard: !cursor && !search && !paged && snapshotPath !== null,
     });
     assertPrivateBranch(indexed);
@@ -334,7 +336,7 @@ export async function loadEditorialBatch(
     const treeOid = indexed.object?.oid ?? null;
     const manifest = parseManifest(blobText(indexed.manifest), true);
     if (manifest && manifest.tree === treeOid && (!search || manifest.version === indexVersion)) {
-      if (initial && cache?.differential && expected?.startsWith(access + '.') && manifest.version === indexVersion) {
+      if (reconcile && manifest.version === indexVersion) {
         return { revision, layout: { tree: treeOid, shards: manifest.shards } };
       }
       if (offset >= manifest.count) return { revision, articles: [], hubs: [], nextCursor: null };
@@ -358,7 +360,8 @@ export async function loadEditorialBatch(
       const selectedPage = candidates ? candidates[0] : page;
       if (selectedPage === undefined) return { revision, articles: [], hubs: [], nextCursor: null };
       const oid = manifest.shards[selectedPage];
-      const shard = !search && selectedPage === page ? indexed.shard : await searchShard(repository, token, manifest, selectedPage);
+      const shard = !search && selectedPage === page && !reconcile
+        ? indexed.shard : await readShard(repository, token, manifest, selectedPage);
       const selectedOffset = selectedPage * EDITORIAL_BATCH_SIZE;
       const entries = verifiedShard(shard, manifest, selectedPage);
       if (entries && treeOid) {

@@ -61,6 +61,23 @@ it('precomputes unique assigned articles for each matching role combination', ()
   expect(assignedDashboards.user_bob[1]).toBeUndefined();
 });
 
+it('keeps dashboard snapshots when a draft save leaves its indexed summaries unchanged', async () => {
+  const tree: DraftTree = { oid: 'a'.repeat(40), files: [{ name: 'topic.md', oid: 'b'.repeat(40) }] };
+  const frontmatter = '---\ntitle: Topic\nactive_author: user_alice\neditorial_section: Bacteria\n---\n';
+  const changes = await buildEditorialIndex(tree, async () => [frontmatter + 'Original body']);
+  const manifest = parseManifest(changes[1].content)!;
+  const entries = parseShard(changes[0].content!, 1)!;
+  const { dashboard, assignedDashboards, scopedDashboards } = buildEditorialDashboards(entries, manifest.shards);
+  const previous = {
+    tree, manifest: { ...manifest, dashboard, assignedDashboards, scopedDashboards, dashboardFormat: 1 as const },
+    readShards: async () => new Map<number, string>(),
+  };
+  const nextTree = { oid: 'c'.repeat(40), files: [{ ...tree.files[0], oid: 'd'.repeat(40) }] };
+  const updated = await buildEditorialIndex(nextTree, async () => [frontmatter + 'Revised body'], previous);
+  expect(updated[0]).toEqual(changes[0]);
+  expect(parseManifest(updated[1].content)).toEqual({ ...previous.manifest, tree: nextTree.oid });
+});
+
 it('defers a large rebuild before requesting any draft bodies', async () => {
   const tree: DraftTree = {
     oid: 'a'.repeat(40),

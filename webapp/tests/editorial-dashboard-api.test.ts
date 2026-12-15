@@ -308,6 +308,7 @@ it('validates a matching private revision without streaming the snapshot again',
   expect((await studioArticles(request, async () => null)).status).toBe(401);
   expect((await studioArticles(request, async () => ({ id: 'user_viewer', publicMetadata: {} }))).status).toBe(403);
   expect(query).toHaveBeenCalledTimes(2);
+  expect(query.mock.calls[1][3]).toMatchObject({ includeShard: false });
 });
 
 it.each(['edit', 'publication', 'rebuild'])('returns current shard hashes after %s with unchanged access', async change => {
@@ -326,6 +327,32 @@ it.each(['edit', 'publication', 'rebuild'])('returns current shard hashes after 
   });
   expect(result).toMatchObject({ layout: { tree: nextTree, shards }, revision: expect.any(String) });
   expect(result).not.toMatchObject({ revision: first.revision });
+  expect(query.mock.calls[1][3]).toMatchObject({ includeShard: false });
+});
+
+it('fetches the immutable shard when a warm dashboard falls back to a publication delta', async () => {
+  const actor = editorialActor('user_viewer', { roles: ['editor'] });
+  const removed = { ...article, path: 'editorial/published.md' };
+  const manifest = { ...JSON.parse(indexed.manifest.text), count: 2 };
+  const priorShard = { ...indexed.shard, text: JSON.stringify([removed, article]) };
+  query.mockResolvedValueOnce({ ...indexed, shard: priorShard,
+    manifest: { ...indexed.manifest, text: JSON.stringify(manifest) },
+  });
+  const first = await loadEditorialBatch(actor, null, '', true);
+  if (!first || !('revision' in first)) throw new Error('Missing revision');
+  const nextTree = 'e'.repeat(40);
+  query.mockResolvedValueOnce({
+    ...indexed, object: { oid: nextTree }, shard: undefined,
+    manifest: {
+      ...indexed.manifest, oid: '9'.repeat(40),
+      text: JSON.stringify({ ...manifest, delta: { tree: nextTree, removed: [removed.path], entries: [] } }),
+    },
+  }).mockResolvedValueOnce({ shard: priorShard });
+  expect(await loadEditorialBatch(actor, null, '', false, {
+    revision: first.revision, differential: true, skip: new Set(),
+  })).toMatchObject({ articles: [article], nextCursor: null });
+  expect(query.mock.calls[1][3]).toMatchObject({ includeShard: false });
+  expect(query.mock.calls[2][3]).toEqual({ oid: shard });
 });
 
 it.each([

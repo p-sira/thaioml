@@ -181,7 +181,10 @@ export async function buildEditorialIndex(
   for (let page = shards.length; page < (previous?.manifest.shards.length ?? 0); page++) {
     changes.push({ path: shardPath(page), content: null });
   }
-  const current = reusable?.tree.oid === tree.oid ? reusable?.manifest : undefined;
+  // Snapshots depend on the ordered summaries, including their assignments
+  // and collection memberships. A draft body edit can leave all of them intact.
+  const current = reusable && shards.length === reusable.manifest.shards.length &&
+    shards.every((oid, page) => oid === reusable.manifest.shards[page]) ? reusable.manifest : undefined;
   changes.push({ path: manifestPath, content: indexJson({
     version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts, search,
     dashboard: current?.dashboard, assignedDashboards: current?.assignedDashboards, scopedDashboards: current?.scopedDashboards,

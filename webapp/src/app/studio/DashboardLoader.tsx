@@ -84,63 +84,73 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const [searchState, setSearchState] = useState<{ query: string; loading: boolean; error: boolean }>();
   const browseRequest = useRef<AbortController | null>(null);
   const searchRequest = useRef<AbortController | null>(null);
+  const pendingRefresh = useRef(false);
   const viewer = props.currentUser;
   const scoped = Boolean(props.actor && isScopedEditor(props.actor.roles));
 
-  const commit = useCallback((next: DashboardCache) => {
+  const commit = useCallback((next: DashboardCache, persist = true) => {
     current.current = next;
     setCache(next);
-    if (studioRevision.test(next.revision)) saveDashboardCache(viewer, next);
+    if (persist && studioRevision.test(next.revision)) saveDashboardCache(viewer, next);
   }, [viewer]);
 
-  const loadBrowse = useCallback(async function loadBrowse(initial: boolean, refill?: { before: number; remaining: number }) {
+  const loadBrowse = useCallback(async function loadBrowse(mode: 'initial' | 'more' | 'background', refill?: { before: number; remaining: number }) {
     if (browseRequest.current) return;
     const controller = new AbortController();
     const { signal } = controller;
     browseRequest.current = controller;
-    if (initial) {
+    const initial = mode !== 'more';
+    const background = mode === 'background' && current.current !== undefined;
+    const clearDrafts = () => {
       searchRequest.current?.abort();
       searchRequest.current = null;
       current.current = undefined;
       setCache(undefined);
       setSearchState(undefined);
-    }
-    setLoading(true);
+    };
+    if (initial && !background) clearDrafts();
+    if (!background) setLoading(true);
     setError(false);
     let refresh = false;
     let resume: typeof refill;
     try {
-      const previous = initial ? readDashboardCache(viewer) : current.current;
+      const previous = initial && !background ? readDashboardCache(viewer) : current.current;
       const cursor = initial ? null : previous?.browse.nextCursor ?? null;
       const headers = revisionHeaders(previous?.revision);
-      if (initial && previous && Object.values(previous.browse.pages).some(page => page.shard)) headers['X-Studio-Shards'] = '1';
+      if (initial && previous && [...Object.values(previous.browse.pages), ...Object.values(previous.searchPages)].some(page => page.shard)) {
+        headers['X-Studio-Shards'] = '1';
+      }
       const response = await fetch(batchUrl(cursor, '', Boolean(cursor && previous?.layout)), {
         signal, ...(Object.keys(headers).length ? { headers } : {}),
       });
       if (signal.aborted) return;
       if (response.status === 204 && initial && previous && response.headers.get('X-Studio-Revision') === previous.revision) {
-        commit(previous);
+        if (!background) commit(previous, false);
         return;
-      }
-      if (response.status === 401 || response.status === 403) {
-        clearDashboardCache();
-        searchRequest.current?.abort();
-        current.current = undefined;
-        setCache(undefined);
       }
       if (response.status === 409 && !initial) {
         refresh = true;
         return;
       }
-      if (!response.ok) throw new Error('Unable to load articles.');
       let effective = response;
+      const checkResponse = () => {
+        const revision = effective.headers?.get('X-Studio-Revision');
+        if (effective.status === 401 || effective.status === 403 ||
+          (background && revision && revision.split('.')[0] !== previous?.revision.split('.')[0])) {
+          clearDashboardCache();
+          clearDrafts();
+        }
+        if (!effective.ok) throw new Error('Unable to load articles.');
+      };
+      checkResponse();
       let batch: EditorialBatch | EditorialBatch[] | { layout: IndexLayout };
       try {
         batch = await response.json();
       } catch (error) {
         if (signal.aborted || !initial || !scoped) throw error;
         effective = await fetch(batchUrl(null, '', true), { signal });
-        if (!effective.ok) throw error;
+        if (signal.aborted) return;
+        checkResponse();
         batch = await effective.json();
       }
       if (signal.aborted) return;
@@ -149,13 +159,18 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
         refresh = true;
         return;
       }
+      if (initial) setSearchState(undefined);
       if ('layout' in batch) {
         if (!initial || !previous || !validLayout(batch.layout) || !studioRevision.test(revision) ||
           revision.split('.')[0] !== previous.revision.split('.')[0]) throw new Error('Invalid index layout.');
-        const browse = reconcilePages(previous.browse, batch.layout);
-        commit({ revision, browse, searchPages: {}, searches: {}, layout: batch.layout });
+        // Search can finish while the background revision check is in flight.
+        const latest = current.current ?? previous;
+        const pages = reconcilePages(latest.browse.pages, batch.layout);
+        const browse = { pages, nextCursor: nextMissingPage(batch.layout, pages) };
+        const searchPages = reconcilePages(latest.searchPages, batch.layout);
+        commit({ revision, browse, searchPages, searches: {}, layout: batch.layout });
         // Refresh a few gaps in the previously loaded range without advancing ordinary browsing.
-        const before = previous.browse.nextCursor?.offset ?? batch.layout.shards.length * EDITORIAL_BATCH_SIZE;
+        const before = latest.browse.nextCursor?.offset ?? batch.layout.shards.length * EDITORIAL_BATCH_SIZE;
         if (browse.nextCursor && browse.nextCursor.offset < before) resume = { before, remaining: 4 };
         return;
       }
@@ -183,27 +198,34 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     } finally {
       if (browseRequest.current === controller) {
         browseRequest.current = null;
-        if (refresh) void loadBrowse(true);
-        else if (resume) void loadBrowse(false, resume);
+        if (refresh || (!resume && pendingRefresh.current)) {
+          pendingRefresh.current = false;
+          void loadBrowse('background');
+        } else if (resume) void loadBrowse('more', resume);
         else if (!signal.aborted) setLoading(false);
       }
     }
   }, [commit, scoped, viewer]);
 
+  const refreshInBackground = useCallback(() => {
+    if (browseRequest.current) pendingRefresh.current = true;
+    else void loadBrowse('background');
+  }, [loadBrowse]);
+
   useEffect(() => {
     let mounted = true;
     // Let a discarded Strict Mode effect clean up before opening a request.
-    queueMicrotask(() => { if (mounted) void loadBrowse(true); });
-    const refresh = () => {
-      browseRequest.current?.abort();
-      browseRequest.current = null;
-      void loadBrowse(true);
-    };
+    queueMicrotask(() => { if (mounted) void loadBrowse('initial'); });
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) refresh();
+      if (event.persisted) {
+        browseRequest.current?.abort();
+        browseRequest.current = null;
+        pendingRefresh.current = false;
+        void loadBrowse('initial');
+      }
     };
     const onStorage = (event: StorageEvent) => {
-      if (event.key === studioDashboardChangeKey(viewer)) refresh();
+      if (event.key === studioDashboardChangeKey(viewer) && event.newValue) refreshInBackground();
     };
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('storage', onStorage);
@@ -213,10 +235,11 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       window.removeEventListener('storage', onStorage);
       browseRequest.current?.abort();
       browseRequest.current = null;
+      pendingRefresh.current = false;
       searchRequest.current?.abort();
       searchRequest.current = null;
     };
-  }, [loadBrowse, viewer]);
+  }, [loadBrowse, refreshInBackground, viewer]);
 
   const search = cache?.browse.nextCursor ? normalizeEditorialSearch(query) : '';
   const revision = cache?.revision;
@@ -236,12 +259,18 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       const response = await fetch(batchUrl(previous?.nextCursor ?? null, search), {
         signal, ...(Object.keys(headers).length ? { headers } : {}),
       });
-      if (signal.aborted) return;
-      if ([401, 403, 409].includes(response.status)) {
-        if (response.status !== 409) clearDashboardCache();
+      if (signal.aborted || current.current?.revision !== before.revision) return;
+      if (response.status === 409) {
+        setSearchState({ query: search, loading: false, error: false });
+        refreshInBackground();
+        return;
+      }
+      if (response.status === 401 || response.status === 403) {
+        clearDashboardCache();
         browseRequest.current?.abort();
         browseRequest.current = null;
-        void loadBrowse(true);
+        pendingRefresh.current = false;
+        void loadBrowse('initial');
         return;
       }
       if (!response.ok) throw new Error('Unable to search articles.');
@@ -269,7 +298,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     } finally {
       if (searchRequest.current === controller) searchRequest.current = null;
     }
-  }, [commit, loadBrowse]);
+  }, [commit, loadBrowse, refreshInBackground]);
 
   useEffect(() => {
     if (!search) return;
@@ -318,5 +347,5 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       loading: queryState?.loading ?? !matched,
       error: queryState?.error ?? false,
       loadMore: () => void loadSearch(search),
-    } : { hasMore, loading, error, loadMore: () => { if (browse?.nextCursor) void loadBrowse(false); } }} />;
+    } : { hasMore, loading, error, loadMore: () => { if (browse?.nextCursor) void loadBrowse('more'); } }} />;
 }

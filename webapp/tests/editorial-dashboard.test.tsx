@@ -335,6 +335,50 @@ describe('Studio dashboard session cache', () => {
     })[name as 'X-Studio-Revision'] ?? null },
   });
   const unchanged = { ...batch(null), status: 204 };
+  const notifySave = (user = 'user_psira') => {
+    fireEvent(window, new StorageEvent('storage', { key: `thaioml.studio.changed.${user}`, newValue: 'save' }));
+  };
+
+  it('keeps the current dashboard visible and coalesces saves during a background check', async () => {
+    let validate!: (value: unknown) => void;
+    fetchBatch.mockResolvedValueOnce(batch({ articles: [first, second], hubs: [], nextCursor: null }, revision, firstShard))
+      .mockImplementationOnce(() => new Promise(resolve => { validate = resolve; }))
+      .mockResolvedValueOnce(batch({ articles: [second], hubs: [], nextCursor: null }, newer, changedShard));
+    dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    const search = screen.getByPlaceholderText('Search articles...');
+    fireEvent.change(search, { target: { value: 'topic' } });
+
+    notifySave('user_other');
+    expect(fetchBatch).toHaveBeenCalledTimes(1);
+    notifySave();
+    expect(fetchBatch.mock.lastCall[1].headers).toMatchObject({ 'X-Studio-Revision': revision, 'X-Studio-Shards': '1' });
+    const { signal } = fetchBatch.mock.lastCall[1];
+    notifySave();
+    notifySave();
+    expect(fetchBatch).toHaveBeenCalledTimes(2);
+    expect(signal.aborted).toBe(false);
+    expect(screen.getByRole('heading', { name: 'First topic' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
+    expect(screen.queryByText('Loading more articles…')).toBeNull();
+
+    validate(unchanged);
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'First topic' })).toBeNull());
+    expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
+    expect(search).toHaveValue('topic');
+    expect(fetchBatch).toHaveBeenCalledTimes(3);
+  });
+
+  it('clears visible and cached drafts if background validation returns forbidden', async () => {
+    fetchBatch.mockResolvedValueOnce(batch({ articles: [first], hubs: [], nextCursor: null }, revision, firstShard))
+      .mockResolvedValueOnce({ status: 403, ok: false });
+    dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    notifySave();
+    await screen.findByText('Unable to load articles.');
+    expect(screen.queryByRole('heading', { name: 'First topic' })).toBeNull();
+    expect(window.sessionStorage.getItem('thaioml.studio.index')).toBeNull();
+  });
 
   it('validates a partial cache before displaying it and resumes from the saved cursor', async () => {
     fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard));
@@ -364,18 +408,19 @@ describe('Studio dashboard session cache', () => {
     expect(fetchBatch).toHaveBeenCalledTimes(4);
   });
 
-  it('updates a changed snapshot shard and retains the unchanged shard', async () => {
+  it.each(['return visit', 'cross-tab save'])('updates only the changed snapshot shard after a %s', async reason => {
     fetchBatch.mockResolvedValueOnce(batch({
       articles: [first, second], hubs: [], nextCursor: null,
       index: { pages: [0, 1], shards: [firstShard, secondShard] },
     }));
     const view = dashboard();
     await screen.findByRole('heading', { name: 'Second topic' });
-    view.unmount();
+    if (reason === 'return visit') view.unmount();
 
     fetchBatch.mockResolvedValueOnce(batch({ layout: { tree, shards: [changedShard, secondShard] } }, newer))
       .mockResolvedValueOnce(batch({ articles: [draft('first', 'Updated topic')], hubs: [], nextCursor: { tree, offset: 20 } }, newer, changedShard));
-    dashboard();
+    if (reason === 'return visit') dashboard();
+    else notifySave();
     await screen.findByRole('heading', { name: 'Updated topic' });
     expect(screen.queryByRole('heading', { name: 'First topic' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
@@ -407,6 +452,23 @@ describe('Studio dashboard session cache', () => {
     fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'second' } });
     await waitFor(() => expect(fetchBatch.mock.lastCall[1].headers).toMatchObject({ 'X-Studio-Skip': '0,1' }));
     expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
+  });
+
+  it('reuses verified search shards across a changed revision', async () => {
+    fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard))
+      .mockResolvedValueOnce(batch({ articles: [second], hubs: [], nextCursor: null }, revision, secondShard, 20));
+    const view = dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'second topic' } });
+    await screen.findByRole('heading', { name: 'Second topic' });
+    view.unmount();
+
+    fetchBatch.mockResolvedValueOnce(batch({ layout: { tree, shards: [firstShard, secondShard, changedShard] } }, newer))
+      .mockResolvedValueOnce(batch({ articles: [], hubs: [], nextCursor: null }, newer));
+    dashboard();
+    await screen.findByRole('heading', { name: 'Second topic' });
+    await waitFor(() => expect(fetchBatch.mock.lastCall[1].headers).toMatchObject({ 'X-Studio-Skip': '0,1' }));
+    expect(fetchBatch).toHaveBeenCalledTimes(4);
   });
 
   it('discards the last account’s cache when switching accounts', async () => {
