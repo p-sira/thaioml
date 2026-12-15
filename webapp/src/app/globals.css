@@ -122,6 +122,8 @@ select.article-status option:disabled {
 
 /* Shared content link styling for the library and Studio. */
 .prose a,
+.article-preview-treatment a,
+.article-preview-title a,
 .ProseMirror .editor-mapped-term {
   color: var(--md-link-fg-color);
   font-weight: inherit;
@@ -135,6 +137,10 @@ select.article-status option:disabled {
 
 .prose a:hover,
 .prose a:focus-visible,
+.article-preview-treatment a:hover,
+.article-preview-treatment a:focus-visible,
+.article-preview-title a:hover,
+.article-preview-title a:focus-visible,
 .ProseMirror .editor-mapped-term:hover {
   text-decoration-color: var(--md-link-fg-color);
 }
@@ -443,6 +449,9 @@ select.article-status option:disabled {
 .article-preview-abstract + .article-preview-title {
   margin-top: 0.625rem;
 }
+.article-preview-treatment + .article-preview-title {
+  margin-top: 0.625rem;
+}
 .article-preview-actions {
   display: flex;
   flex-wrap: wrap;
@@ -481,6 +490,8 @@ select.article-status option:disabled {
   }
 }
 .article-treatment-details:focus-visible,
+.article-preview-treatment a:focus-visible,
+.article-preview-title a:focus-visible,
 .article-preview-actions a:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;

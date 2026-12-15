@@ -34,6 +34,17 @@ export const remarkThaiOMLLinker: Plugin<[TerminologyIndex, string?], Root> = (i
       else if (/^snomed:/i.test(current.url)) throw new Error(`Invalid SNOMED link: ${current.url}.`);
     });
     visit(tree, 'linkReference', current => annotate(current, definitionLabels.get(current.identifier)));
+    // Resolve terminology in the plain-text treatment order using exactly the
+    // same mappings as the teaching text. Pass positions, not authored HTML.
+    visit(tree, 'emphasis', current => {
+      const properties = current.data?.hProperties;
+      const details = properties?.['data-treatment-details'];
+      if (typeof details !== 'string' || !matcher) return;
+      const links = [...matcher(details)].map(({ start, phrase, id }) => ({
+        start, length: phrase.length, href: destination(id),
+      }));
+      if (links.length) properties!['data-treatment-links'] = JSON.stringify(links);
+    });
     visit(tree, (current, position, parent) => {
       if (['link', 'linkReference', 'heading', 'code', 'inlineCode', 'image', 'html'].includes(current.type) || current.data && 'citationGenerated' in current.data) return SKIP;
       if (current.type !== 'text' || !parent || position === undefined || !matcher) return;

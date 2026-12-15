@@ -10,12 +10,57 @@ function treatmentLinks(reference: Element) {
   return [...reference.querySelectorAll<HTMLAnchorElement>('a[href]:not([data-reference-preview])')];
 }
 
+function navigationLink(href: string, value: string, target?: string) {
+  const link = document.createElement('a');
+  link.href = href;
+  if (!['http:', 'https:', 'mailto:', 'tel:'].includes(link.protocol)) return;
+  link.textContent = value;
+  if (target) link.target = target;
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
+function treatmentOrder(reference: Element, originals: HTMLAnchorElement[]) {
+  const details = reference.getAttribute('data-treatment-details') ?? '';
+  const order = document.createElement('p');
+  order.className = 'article-preview-treatment';
+  const runs: { start: number; length: number; link: HTMLAnchorElement }[] = [];
+  const add = (start: number, length: number, href: string, target?: string) => {
+    if (!Number.isInteger(start) || !Number.isInteger(length) || start < 0 || length <= 0 ||
+        start + length > details.length || runs.some(run => start < run.start + run.length && run.start < start + length)) return;
+    const link = navigationLink(href, details.slice(start, start + length), target);
+    if (link) runs.push({ start, length, link });
+  };
+  try {
+    const mapped = JSON.parse(reference.getAttribute('data-treatment-links') ?? '[]');
+    if (Array.isArray(mapped)) for (const run of mapped) {
+      if (run && typeof run.href === 'string') add(run.start, run.length, run.href);
+    }
+  } catch { /* Unavailable metadata leaves the authored order readable. */ }
+  // An occurrence can also have an explicit Markdown link with no auto-link
+  // mapping. Its visible wording is a safe, local fallback.
+  for (const original of originals) {
+    const phrase = original.textContent?.trim();
+    if (!phrase) continue;
+    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'giu');
+    for (const match of details.matchAll(pattern)) add(match.index, match[0].length, original.href, original.target);
+  }
+  let end = 0;
+  for (const { start, length, link } of runs.sort((a, b) => a.start - b.start)) {
+    order.append(details.slice(end, start), link);
+    end = start + length;
+  }
+  order.append(details.slice(end));
+  return order;
+}
+
 function treatmentContent(reference: Element, container: HTMLElement) {
   const content = document.createElement('div');
-  const heading = (value: string) => {
+  const heading = (value: string | HTMLAnchorElement) => {
     const title = document.createElement('strong');
     title.className = 'article-preview-title';
-    title.textContent = value;
+    title.append(value);
     content.append(title);
   };
   const paragraph = (value: string, className: string) => {
@@ -24,14 +69,22 @@ function treatmentContent(reference: Element, container: HTMLElement) {
     p.textContent = value;
     content.append(p);
   };
-  for (const link of treatmentLinks(reference)) {
-    const title = link.getAttribute('data-terminology-label') ?? link.getAttribute('data-article-title');
-    if (title) heading(title);
-    const abstract = link.getAttribute('data-article-abstract');
+  const originals = treatmentLinks(reference);
+  heading('Treatment details');
+  const order = treatmentOrder(reference, originals);
+  content.append(order);
+  const linkedDestinations = new Set([...order.querySelectorAll('a')].map(link => link.href));
+  const shownConcepts = new Set<string>();
+  for (const original of originals) {
+    if (shownConcepts.has(original.href)) continue;
+    shownConcepts.add(original.href);
+    const title = original.getAttribute('data-terminology-label') ?? original.getAttribute('data-article-title') ?? original.textContent ?? '';
+    const abstract = original.getAttribute('data-article-abstract');
+    if (title && (abstract || !linkedDestinations.has(original.href))) {
+      heading(linkedDestinations.has(original.href) ? title : navigationLink(original.href, title, original.target) ?? title);
+    }
     if (abstract) paragraph(abstract, 'article-preview-abstract');
   }
-  heading('Treatment details');
-  paragraph(reference.getAttribute('data-treatment-details') ?? '', 'article-preview-treatment');
   const actions = document.createElement('div');
   actions.className = 'article-preview-actions';
   const ids = reference.getAttribute('data-treatment-refs')?.split(' ') ?? [];
@@ -46,17 +99,6 @@ function treatmentContent(reference: Element, container: HTMLElement) {
     link.textContent = `Reference ${number}`;
     actions.append(link);
   });
-  for (const original of treatmentLinks(reference)) {
-    // Only navigate to a URL already produced by the article renderer, using
-    // normal anchors rather than executing any authored attribute as code.
-    if (!['http:', 'https:', 'mailto:', 'tel:'].includes(original.protocol)) continue;
-    const link = document.createElement('a');
-    link.href = original.href;
-    link.textContent = `Open ${original.getAttribute('data-article-title') ?? original.getAttribute('data-terminology-label') ?? original.textContent ?? 'article'}`;
-    if (original.target) link.target = original.target;
-    link.rel = 'noopener noreferrer';
-    actions.append(link);
-  }
   if (actions.childElementCount) content.append(actions);
   return content;
 }
@@ -79,7 +121,7 @@ export default function ArticleAbstractPreviews({ children, className }: {
     let treatmentOrigin: HTMLElement | undefined;
     const focusTreatment = (instance: Instance) => {
       focusRequested = undefined;
-      const target = instance.popper.querySelector<HTMLElement>('.article-preview-actions a');
+      const target = instance.popper.querySelector<HTMLElement>('.article-preview-treatment a, .article-preview-title a, .article-preview-actions a');
       target?.focus();
     };
     const options: Partial<Props> = {

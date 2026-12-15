@@ -1,9 +1,14 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Exercise the native anchors produced by the MDX renderer. */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import ArticlePreview from '@/components/cms/ArticlePreview';
 import { articlePreviewAttributes, articlePreviewPath } from '@/lib/article-preview';
+
+// The published corpus is not present in a clean CI checkout.
+jest.mock('../public/studio-articles.json', () => [
+  { path: 'articles/target.md', data: { title: 'Target article', abstract: 'A concise summary of the target article.' } },
+]);
 
 describe('Article abstract previews', () => {
   const current = '/articles/current';
@@ -122,7 +127,7 @@ describe('Article abstract previews', () => {
 
   it('combines a linked treatment with its abstract, preserves navigation in the popup and modified clicks', async () => {
     const view = render(<ArticleAbstractPreviews>
-      <span data-treatment-details="Details" data-treatment-refs="study" data-treatment-reference-numbers="1">
+      <span data-treatment-details="Treatment once daily" data-treatment-refs="study" data-treatment-reference-numbers="1">
         <a href="/articles/target" target="_blank" {...articlePreviewAttributes('/articles/target', current, lookup)}>Treatment</a>
       </span>
       <ol><li id="reference-study">Study source</li></ol>
@@ -134,9 +139,12 @@ describe('Article abstract previews', () => {
     expect(fireEvent.click(marker)).toBe(false);
     const popup = await screen.findByRole('dialog');
     expect(popup).toHaveTextContent(abstract);
-    expect(popup).toHaveTextContent('Details');
+    expect(popup).toHaveTextContent('Treatment once daily');
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Target article' })).toHaveAttribute('href', expect.stringContaining('/articles/target'));
+    const orderLink = within(popup).getByRole('link', { name: 'Treatment' });
+    expect(orderLink).toHaveAttribute('href', expect.stringContaining('/articles/target'));
+    expect(orderLink).toHaveAttribute('target', '_blank');
+    expect(popup).not.toHaveTextContent('Open Target article');
     expect(fireEvent.click(marker, { ctrlKey: true })).toBe(true);
     view.unmount();
   });
@@ -144,18 +152,20 @@ describe('Article abstract previews', () => {
   it('preserves formatted selected Markdown and automatic terminology links in Studio Preview', async () => {
     const view = render(<ArticlePreview
       filePath="editorial/test.md"
-      body={'- Use <span data-treatment-details="First line&#10;&lt;b&gt;Plain&lt;/b&gt;" data-treatment-refs="study">**Salbutamol**</span>.'}
-      metadata={{ references: [{ id: 'study', text: 'Study source' }], snomed_links: { Salbutamol: { target: '372897005 | Salbutamol', matchCase: false } } }}
+      body={'- Use <span data-treatment-details="Salbutamol&#10;Ipratropium&#10;&lt;b&gt;Plain&lt;/b&gt;" data-treatment-refs="study">**Salbutamol**</span>.'}
+      metadata={{ references: [{ id: 'study', text: 'Study source' }], snomed_links: { Salbutamol: { target: '372897005 | Salbutamol', matchCase: false }, ipratropium: { target: '372898000 | Ipratropium', matchCase: false } } }}
     />);
     const link = screen.getByRole('link', { name: 'Salbutamol' });
     expect(link.closest('strong')).toBeTruthy();
-    expect(link.closest('[data-treatment-details]')).toHaveAttribute('data-treatment-details', 'First line\n<b>Plain</b>');
+    expect(link.closest('[data-treatment-details]')).toHaveAttribute('data-treatment-details', 'Salbutamol\nIpratropium\n<b>Plain</b>');
     fireEvent.mouseOver(link);
     const popup = await screen.findByRole('dialog');
     expect(popup).toHaveTextContent('<b>Plain</b>');
     expect(popup.querySelector('b')).toBeNull();
     expect(screen.getByRole('link', { name: 'Reference 1' })).toHaveAttribute('href', '#reference-study');
-    expect(screen.getByRole('link', { name: 'Open Salbutamol' })).toHaveAttribute('href', expect.stringContaining(link.getAttribute('href')!));
+    expect(within(popup).getByRole('link', { name: 'Salbutamol' })).toHaveAttribute('href', expect.stringContaining(link.getAttribute('href')!));
+    expect(within(popup).getByRole('link', { name: 'Ipratropium' })).toHaveAttribute('href', '/stub/372898000');
+    expect(popup.querySelector('.article-preview-treatment')?.textContent).toBe('Salbutamol\nIpratropium\n<b>Plain</b>');
     view.unmount();
   });
 
@@ -171,14 +181,15 @@ describe('Article abstract previews', () => {
   it('unifies an authored link and its treatment annotation on focus', async () => {
     const view = render(<ArticlePreview
       filePath="editorial/test.md"
-      body={'[<span data-treatment-details="Details" data-treatment-refs="study">Treatment</span>](/articles/abacavir-387005008)'}
+      body={'[<span data-treatment-details="Details" data-treatment-refs="study">Treatment</span>](/articles/target)'}
       metadata={{ references: [{ id: 'study', text: 'Study source' }] }}
     />);
     const link = screen.getByRole('link', { name: 'Treatment' });
     expect(link.closest('[data-treatment-details]')).not.toHaveAttribute('tabindex');
     act(() => link.focus());
     const popup = await screen.findByRole('dialog');
-    expect(popup).toHaveTextContent(link.getAttribute('data-article-abstract')!);
+    expect(link).toHaveAttribute('data-article-abstract', abstract);
+    expect(popup).toHaveTextContent(abstract);
     expect(popup).toHaveTextContent('Details');
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     view.unmount();
@@ -186,7 +197,7 @@ describe('Article abstract previews', () => {
 
   it.each(['inline', 'reference'])('gives each occurrence in an authored %s link its own popup and retains unmarked navigation', async kind => {
     const label = 'Unmarked **<span data-treatment-details="First details" data-treatment-refs="a">First drug</span> and <span data-treatment-details="Second details" data-treatment-refs="b">Second drug</span>** tail';
-    const destination = '/articles/abacavir-387005008';
+    const destination = '/articles/target';
     const body = kind === 'inline' ? `[${label}](${destination})` : `[${label}][article]\n\n[article]: ${destination}`;
     const view = render(<ArticlePreview filePath="editorial/test.md" body={body}
       metadata={{ references: [{ id: 'a', text: 'First study' }, { id: 'b', text: 'Second study' }] }} />);
@@ -221,7 +232,8 @@ describe('Article abstract previews', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     act(() => plain.focus());
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip).toHaveTextContent(plain.getAttribute('data-article-abstract')!);
+    expect(plain).toHaveAttribute('data-article-abstract', abstract);
+    expect(tooltip).toHaveTextContent(abstract);
     expect(fireEvent.click(plain)).toBe(true);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     view.unmount();
