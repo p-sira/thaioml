@@ -1,11 +1,12 @@
 import json
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from backend.core.config import settings
 from backend.models.snomed import SnomedConcept, SnomedDescription
@@ -26,52 +27,78 @@ def _strip_semantic_tag(text: str) -> str:
 
 
 def _search_snomed_term(
-    term: str, db: Session, exact: bool = False
+    term: str,
+    db: Session,
+    match: Literal["exact", "prefix", "fuzzy", "translated"] = "exact",
+    *,
+    limit: int | None = None,
 ) -> list[SnomedCandidate]:
     """Search the installed RF2 release, with one result per verified concept."""
     term = term.strip()
     if not term:
         return []
 
-    fsn = aliased(SnomedDescription)
     description = SnomedDescription
-    stmt = (
-        select(description.concept_id, func.min(fsn.term).label("fsn"))
-        .join(SnomedConcept, SnomedConcept.concept_id == description.concept_id)
-        .join(fsn, fsn.concept_id == description.concept_id)
-        .where(
-            description.active.is_(True),
-            SnomedConcept.active.is_(True),
-            fsn.active.is_(True),
-            fsn.type_id == FSN_TYPE_ID,
-        )
-        .group_by(description.concept_id)
-    )
-    if exact:
+    matches = select(description.concept_id).where(description.active.is_(True))
+    score = None
+    if match in ("exact", "prefix"):
         normalized = func.lower(description.term)
-        # Escape literal LIKE metacharacters in the query. Only FSNs may
-        # match after stripping the final semantic tag.
+        lowercase = term.lower()
         escaped = (
-            term.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            lowercase.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         )
-        stmt = stmt.where(
-            or_(
-                normalized == term.lower(),
-                (description.type_id == FSN_TYPE_ID)
-                & normalized.like(escaped + " (%)", escape="\\")
-                & (
-                    func.regexp_replace(normalized, r"\s*\([^)]*\)$", "")
-                    == term.lower()
-                ),
+    if match == "exact":
+        # Both branches can seek into the same index. Check the semantic tag
+        # only for FSNs whose prefix matches literally.
+        matches = matches.where(normalized == lowercase).union_all(
+            matches.where(
+                description.type_id == FSN_TYPE_ID,
+                normalized.like(escaped + " (%)", escape="\\"),
+                func.regexp_replace(normalized, r"\s*\([^)]*\)$", "") == lowercase,
             )
-        ).order_by(description.concept_id)
-    else:
-        distance = description.term.op("<->")(term)
-        stmt = (
-            stmt.where(distance < 0.3)
-            .order_by(func.min(distance), description.concept_id)
-            .limit(10)
         )
+    elif match == "prefix":
+        score = func.length(description.term)
+        matches = matches.where(normalized.like(escaped + "%", escape="\\"))
+    else:
+        score = description.term.op("<->")(term)
+        # The picker uses the GIN operator. Translated terms retain their
+        # strict distance cutoff for title verification.
+        matches = matches.where(
+            description.term.bool_op("%")(term) if match == "fuzzy" else score < 0.3
+        )
+    if score is not None:
+        matches = matches.add_columns(score.label("score"))
+    matches = matches.subquery()
+    concepts = select(matches.c.concept_id).group_by(matches.c.concept_id)
+    if score is not None:
+        concepts = concepts.add_columns(func.min(matches.c.score).label("score"))
+    concepts = concepts.subquery()
+
+    # Resolve names by concept ID after finding matches. A join can scan the
+    # full descriptions table to find active FSNs even for a selective query.
+    name = (
+        select(func.min(description.term))
+        .where(
+            description.concept_id == concepts.c.concept_id,
+            description.active.is_(True),
+            description.type_id == FSN_TYPE_ID,
+        )
+        .scalar_subquery()
+    )
+    active = (
+        select(SnomedConcept.active)
+        .where(SnomedConcept.concept_id == concepts.c.concept_id)
+        .scalar_subquery()
+    )
+    stmt = select(concepts.c.concept_id, name).where(
+        active.is_(True), name.is_not(None)
+    )
+    if score is not None:
+        stmt = stmt.order_by(concepts.c.score)
+    stmt = stmt.order_by(concepts.c.concept_id)
+    if limit is not None:
+        stmt = stmt.limit(limit)
 
     return [
         SnomedCandidate(str(concept_id), _strip_semantic_tag(name), name)
@@ -79,17 +106,35 @@ def _search_snomed_term(
     ]
 
 
+def search_snomed_picker(query: str, db: Session) -> list[SnomedCandidate]:
+    query = query.strip()
+    matches = _search_snomed_term(query, db, limit=10)
+    if matches or sum(char.isalnum() for char in query) < 3:
+        return matches
+    return _search_snomed_term(query, db, "prefix", limit=10) or _search_snomed_term(
+        query, db, "fuzzy", limit=10
+    )
+
+
 def suggest_snomed_term(query: str, db: Session) -> tuple[list[SnomedCandidate], str]:
     query = query.strip()
     if not query:
         raise ValueError("No SNOMED term supplied.")
 
-    # 1. Direct search of all distinct, active RF2 concepts.
-    match = _search_snomed_term(query, db, exact=True)
+    match = _search_snomed_term(query, db)
     if match:
         return match, "direct"
 
-    # 2. AI Translation
+    candidates = translate_snomed_term(query, db)
+    if candidates:
+        return candidates, "llm"
+    raise ValueError(f"No active SNOMED concept found for term: {query}")
+
+
+def translate_snomed_term(query: str, db: Session) -> list[SnomedCandidate]:
+    query = query.strip()
+    if not query:
+        return []
     if not settings.openrouter_api_key_lookup:
         raise ValueError("OpenRouter API key missing.")
 
@@ -116,15 +161,12 @@ Respond ONLY with the exact English terms, each enclosed in <term> tags. For exa
     for name in dict.fromkeys(name.strip().strip("'\"") for name in names):
         if not name:
             continue
-        matches = _search_snomed_term(name, db, exact=True)
+        matches = _search_snomed_term(name, db)
         if not matches:
-            matches = _search_snomed_term(name, db, exact=False)
+            matches = _search_snomed_term(name, db, "translated", limit=10)
         for candidate in matches:
             candidates.setdefault(candidate.id, candidate)
-    if candidates:
-        return list(candidates.values()), "llm"
-
-    raise ValueError(f"No active SNOMED concept found for term: {query}")
+    return list(candidates.values())
 
 
 def auto_link_terms(
@@ -192,9 +234,7 @@ Text:
 
         key = canon.lower()
         if key not in resolved_terms:
-            resolved_terms[key] = (
-                _search_snomed_term(canon, db, exact=True) if canon else []
-            )
+            resolved_terms[key] = _search_snomed_term(canon, db) if canon else []
         matches = resolved_terms[key]
         candidate = matches[0] if len(matches) == 1 else None
         # One unresolved, ambiguous or self-concept occurrence invalidates

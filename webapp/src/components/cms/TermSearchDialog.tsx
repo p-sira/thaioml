@@ -22,7 +22,8 @@ export default function TermSearchDialog({ onInsert, onClose, mapping }: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [useCurrent, setUseCurrent] = useState(Boolean(mapping?.current));
   const result = candidates.find(candidate => candidate.id === selectedId) ?? (useCurrent ? mapping?.current : undefined);
-  const [busy, setBusy] = useState(false);
+  const [searchMode, setSearchMode] = useState<'database' | 'translate' | null>(null);
+  const busy = searchMode !== null;
   const [error, setError] = useState('');
 
   function changeQuery(value: string) {
@@ -33,16 +34,15 @@ export default function TermSearchDialog({ onInsert, onClose, mapping }: {
     setError('');
   }
 
-  async function search(event: React.FormEvent) {
-    event.preventDefault();
+  async function search(mode: 'database' | 'translate') {
     if (busy || !query.trim()) return;
-    setBusy(true);
+    setSearchMode(mode);
     setUseCurrent(false);
     setCandidates([]);
     setSelectedId(null);
     setError('');
     try {
-      const data = await getSnomedSuggestion(query.trim());
+      const data = await getSnomedSuggestion(query.trim(), mode);
       if ('error' in data) {
         setError(data.error);
       } else if (!data.candidates.length) {
@@ -54,7 +54,7 @@ export default function TermSearchDialog({ onInsert, onClose, mapping }: {
     } catch {
       setError('SNOMED CT search failed. Try another term or try again later.');
     } finally {
-      setBusy(false);
+      setSearchMode(null);
     }
   }
 
@@ -76,14 +76,19 @@ export default function TermSearchDialog({ onInsert, onClose, mapping }: {
           <p className="text-xs text-foreground-muted">{mapping.matchCase ? 'Matches only the specified capitalization.' : 'Matches the phrase regardless of capitalization.'} Existing links are preserved.</p>
           {mapping.error && <p role="alert" className="text-red-600 dark:text-red-400">{mapping.error}</p>}
         </div>}
-        <form onSubmit={search} className="space-y-2">
+        <form onSubmit={event => {
+          event.preventDefault();
+          void search('database');
+        }} className="space-y-2">
           <label htmlFor="term-search-input" className="block text-xs font-medium">Medical term</label>
           <div className="flex gap-2">
             <input id="term-search-input" data-dialog-focus={!mapping?.onChange ? true : undefined} value={query} disabled={busy}
               onChange={event => changeQuery(event.target.value)}
               className="min-w-0 flex-1 rounded border border-border bg-background p-2" />
-            <button type="submit" disabled={busy || !query.trim()} className="rounded bg-foreground text-background px-3 disabled:opacity-50">{busy ? 'Searching…' : 'Search'}</button>
+            <button type="submit" disabled={busy || !query.trim()} className="rounded bg-foreground text-background px-3 disabled:opacity-50">{searchMode === 'database' ? 'Searching…' : 'Search'}</button>
           </div>
+          <button type="button" disabled={busy || !query.trim()} onClick={() => void search('translate')}
+            className="text-sm underline disabled:opacity-50">{searchMode === 'translate' ? 'Translating and searching…' : 'Translate and search'}</button>
         </form>
         {useCurrent && mapping?.current && <p className="text-xs text-foreground-muted">Current concept: {mapping.current.term || 'SNOMED CT'} ({mapping.current.id})</p>}
         {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}

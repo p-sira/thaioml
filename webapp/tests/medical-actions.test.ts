@@ -37,3 +37,21 @@ test.each([undefined, 'denied', 'granted'])('forwards terminology consent for co
     expect(headers.has('Cookie')).toBe(false);
   }
 });
+
+test.each(['database', 'translate'] as const)('sends picker mode %s to the terminology search endpoint', async mode => {
+  process.env.BACKEND_URL = 'https://backend.example.invalid';
+  jest.mocked(auth).mockResolvedValue({
+    getToken: jest.fn().mockResolvedValue('synthetic-token'),
+  } as unknown as Awaited<ReturnType<typeof auth>>);
+  jest.mocked(cookies).mockResolvedValue({
+    get: () => undefined,
+  } as unknown as Awaited<ReturnType<typeof cookies>>);
+  const fetcher = jest.spyOn(globalThis, 'fetch')
+    .mockResolvedValue(Response.json({ candidates: [] }));
+
+  await getSnomedSuggestion('Example', mode);
+
+  expect(fetcher).toHaveBeenCalledWith('https://backend.example.invalid/snomed-search', expect.objectContaining({
+    body: JSON.stringify({ query: 'Example', translate: mode === 'translate' }),
+  }));
+});

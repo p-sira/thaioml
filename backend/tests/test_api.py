@@ -74,6 +74,30 @@ def test_ambiguous_snomed_suggestion_has_no_implicit_selection(mock_suggest, cli
     assert response.json() == {"candidates": candidates}
 
 
+@pytest.mark.parametrize(
+    ("translate", "service"),
+    [(False, "search_snomed_picker"), (True, "translate_snomed_term")],
+)
+def test_picker_modes_return_empty_results_without_running_title_check(
+    client, translate, service
+):
+    with (
+        patch(f"backend.api.routes.{service}", return_value=[]) as search,
+        patch("backend.api.routes.suggest_snomed_term") as check_title,
+        patch("backend.api.routes.posthog.capture") as capture,
+    ):
+        response = client.post(
+            "/snomed-search",
+            json={"query": "เบาหวาน", "translate": translate},
+            headers={"X-Analytics-Consent": "granted"},
+        )
+    assert response.status_code == 200
+    assert response.json() == {"candidates": []}
+    search.assert_called_once_with("เบาหวาน", "mocked_db_session")
+    check_title.assert_not_called()
+    capture.assert_not_called()
+
+
 @patch("backend.api.routes.auto_link_terms")
 def test_auto_link_endpoint(mock_auto_link, client):
     mock_auto_link.return_value = (

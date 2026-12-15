@@ -12,11 +12,14 @@ from backend.core.db import get_db
 from backend.services.snomed import (
     SnomedCandidate,
     auto_link_terms,
+    search_snomed_picker,
     suggest_snomed_term,
+    translate_snomed_term,
 )
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+require_terminology_role = require_role(["org:author", "org:admin", "author", "admin"])
 posthog = Posthog(
     project_api_key=os.environ.get("POSTHOG_API_KEY", "disabled"),
     host=os.environ.get("POSTHOG_HOST", "https://app.posthog.com"),
@@ -49,10 +52,28 @@ class SnomedSuggestRequest(BaseModel):
     query: str
 
 
+class SnomedSearchRequest(SnomedSuggestRequest):
+    translate: bool = False
+
+
 class SnomedSuggestResponse(BaseModel):
     candidates: list[SnomedCandidate]
     id: str | None = None
     term: str | None = None
+
+
+@router.post(
+    "/snomed-search",
+    response_model=SnomedSuggestResponse,
+    response_model_exclude_none=True,
+    dependencies=[Depends(require_terminology_role)],
+)
+def snomed_search(
+    request: SnomedSearchRequest,
+    db: Annotated[Session, Depends(get_db)],
+):
+    search = translate_snomed_term if request.translate else search_snomed_picker
+    return SnomedSuggestResponse(candidates=search(request.query, db))
 
 
 @router.post(
@@ -64,9 +85,7 @@ def snomed_suggest(
     request: SnomedSuggestRequest,
     http_request: Request,
     db: Annotated[Session, Depends(get_db)],
-    user_data: Annotated[
-        dict, Depends(require_role(["org:author", "org:admin", "author", "admin"]))
-    ],
+    user_data: Annotated[dict, Depends(require_terminology_role)],
 ):
     try:
         candidates, match_type = suggest_snomed_term(request.query, db)

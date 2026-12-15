@@ -32,15 +32,16 @@ const getHeaders = async () => {
   return headers;
 };
 
-export async function getSnomedSuggestion(query: string): Promise<SnomedSuggestion | { error: string }> {
+export async function getSnomedSuggestion(query: string, mode?: 'database' | 'translate'): Promise<SnomedSuggestion | { error: string }> {
   try {
     const headers = await getHeaders();
     const backendUrl = getBackendUrl();
     if (!backendUrl) return { error: backendConfigurationError };
-    const res = await fetch(`${backendUrl}/snomed-suggest`, {
+    const path = mode ? 'snomed-search' : 'snomed-suggest';
+    const res = await fetch(`${backendUrl}/${path}`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ query }),
+      body: JSON.stringify(mode ? { query, translate: mode === 'translate' } : { query }),
     });
 
     if (!res.ok) {

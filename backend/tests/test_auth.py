@@ -46,8 +46,9 @@ def clerk(monkeypatch):
     auth.clerk_keys.cache_clear()
 
 
-def test_missing_bearer_is_unauthorized(client):
-    assert client.post("/snomed-suggest", json={"query": "Example"}).status_code == 401
+@pytest.mark.parametrize("path", ["/snomed-suggest", "/snomed-search"])
+def test_missing_bearer_is_unauthorized(client, path):
+    assert client.post(path, json={"query": "Example"}).status_code == 401
 
 
 def test_malformed_bearer_is_unauthorized(client, clerk):

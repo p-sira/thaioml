@@ -11,6 +11,7 @@ from backend.services.snomed import (
     FSN_TYPE_ID,
     SnomedCandidate,
     _search_snomed_term,
+    search_snomed_picker,
     suggest_snomed_term,
 )
 
@@ -74,7 +75,7 @@ def terminology():
 
 
 def test_exact_search_returns_distinct_active_concepts_with_active_fsn(terminology):
-    assert _search_snomed_term("DM", terminology, exact=True) == [
+    assert _search_snomed_term("DM", terminology) == [
         SnomedCandidate("1", "Diabetes mellitus", "Diabetes mellitus (disorder)"),
         SnomedCandidate("2", "Dermatomyositis", "Dermatomyositis (disorder)"),
     ]
@@ -86,16 +87,27 @@ def test_exact_search_supports_full_and_stripped_fsn_and_literal_metacharacters(
     candidate = SnomedCandidate(
         "1", "Diabetes mellitus", "Diabetes mellitus (disorder)"
     )
-    assert _search_snomed_term("diabetes mellitus", terminology, exact=True) == [
+    assert _search_snomed_term("diabetes mellitus", terminology) == [candidate]
+    assert _search_snomed_term("Diabetes mellitus (disorder)", terminology) == [
         candidate
     ]
-    assert _search_snomed_term(
-        "Diabetes mellitus (disorder)", terminology, exact=True
-    ) == [candidate]
-    assert _search_snomed_term("D_M", terminology, exact=True) == [
+    assert _search_snomed_term("D_M", terminology) == [
         SnomedCandidate("7", "D_M", "D_M (disorder)")
     ]
-    assert not _search_snomed_term("D%", terminology, exact=True)
+    assert not _search_snomed_term("D%", terminology)
+
+
+def test_picker_prefers_exact_then_literal_prefix_without_translation(terminology):
+    with patch("backend.services.snomed.ChatOpenAI") as model:
+        assert [result.id for result in search_snomed_picker("DM", terminology)] == [
+            "1",
+            "2",
+        ]
+        assert [result.id for result in search_snomed_picker("Diab", terminology)] == [
+            "1"
+        ]
+        assert not _search_snomed_term("DM%", terminology, "prefix")
+    model.assert_not_called()
 
 
 def test_direct_ambiguous_search_does_not_use_llm(terminology):
@@ -122,4 +134,8 @@ def test_translation_preserves_multiple_meanings_and_prefers_exact_lookup():
         candidates, match_type = suggest_snomed_term("translated DM", MagicMock())
     assert candidates == [first, second]
     assert match_type == "llm"
-    assert all(call.kwargs["exact"] for call in search.call_args_list)
+    assert [call.args[0] for call in search.call_args_list] == [
+        "translated DM",
+        "Diabetes mellitus",
+        "Dermatomyositis",
+    ]

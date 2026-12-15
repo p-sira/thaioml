@@ -19,7 +19,7 @@ def run_extraction(body, terms, lookup=None, **kwargs):
             content=json.dumps(terms)
         )
         search.side_effect = lookup or (
-            lambda term, db, exact: [SnomedCandidate("123", term, term)]
+            lambda term, db: [SnomedCandidate("123", term, term)]
         )
         result = auto_link_terms(body, MagicMock(), **kwargs)
         prompt = model.return_value.invoke.call_args.args[0]
@@ -58,7 +58,7 @@ def test_self_links_unknown_and_ambiguous_terms_are_excluded():
     (body, links), _, _ = run_extraction(
         "DM Self Unknown",
         terms,
-        lambda term, db, exact: matches.get(term, []),
+        lambda term, db: matches.get(term, []),
         snomed_id="789",
     )
     assert body == "DM Self Unknown"
@@ -89,7 +89,7 @@ def test_conflicting_occurrence_invalidates_otherwise_resolved_phrase(
     (_, links), _, _ = run_extraction(
         "DM and DM",
         terms,
-        lambda term, db, exact: matches.get(term, []),
+        lambda term, db: matches.get(term, []),
         snomed_id="789",
     )
     assert links == {}
