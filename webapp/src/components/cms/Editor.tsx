@@ -1439,13 +1439,13 @@ export default function Editor({
               type="button"
               onClick={handleTriggerAddComment}
               disabled={isSaving || frontmatter.review_status === 'pitch'}
-              className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border border-amber-500/30 transition flex items-center gap-1.5 shadow-2xs"
+              className="px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 text-foreground-muted hover:text-foreground hover:bg-background"
               title="Add Comment on Selection (Ctrl+Alt+M)"
             >
               <MessageSquarePlus className="w-4 h-4" />
-              <span>Comment</span>
+              <span className="sr-only">Comment</span>
               {openCommentsCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-700 text-white dark:bg-amber-300 dark:text-amber-950 text-[10px] font-bold">
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-border text-foreground text-[10px] font-bold">
                   {openCommentsCount}
                 </span>
               )}
@@ -1464,7 +1464,7 @@ export default function Editor({
               title={hasUnsavedChanges ? 'Save your open edits before importing' : 'Import a complete article Markdown document'}
             >
               <FileInput className="w-4 h-4" />
-              <span>Import Markdown</span>
+              <span className="sr-only">Import Markdown</span>
             </button>}
             {!previewMode && !diffMode && <button
               type="button"
@@ -1475,7 +1475,7 @@ export default function Editor({
               title="Toggle raw Markdown mode"
             >
               <Code className="w-4 h-4" />
-              <span>Markdown</span>
+              <span className="sr-only">Markdown</span>
             </button>}
             {!rawMode && !previewMode && <button
               type="button"
@@ -1486,7 +1486,7 @@ export default function Editor({
               title="Compare the article body with saved, reviewed or published versions"
             >
               <GitCompare className="w-4 h-4" />
-              <span>Show changes</span>
+              <span className="sr-only">Show changes</span>
             </button>}
             {!diffMode && <button
               type="button"
@@ -1497,7 +1497,7 @@ export default function Editor({
               title={previewMode ? 'Return to editor' : 'Preview article'}
             >
               <Eye className="w-4 h-4" />
-              <span>{previewMode ? 'Back to editor' : 'Preview'}</span>
+              <span className="sr-only">{previewMode ? 'Back to editor' : 'Preview'}</span>
             </button>}
             {/* Sidebar toggle button */}
             {richMode && <button
@@ -1512,7 +1512,7 @@ export default function Editor({
               title={isSidebarOpen ? 'Collapse article details' : 'Expand article details'}
             >
               {isSidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRight className="w-4 h-4" />}
-              <span>Details</span>
+              <span className="sr-only">Details</span>
             </button>}
 
             {/* Save Button */}
@@ -1520,6 +1520,7 @@ export default function Editor({
               type="button"
               onClick={() => handleSave()}
               disabled={isSaving || isLinking || isSuggesting || diffMode}
+              title={isSaving ? 'Saving...' : showSaved ? 'Saved!' : 'Save to GitHub'}
               className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
                 showSaved
                   ? 'bg-emerald-600 text-white'
@@ -1529,17 +1530,17 @@ export default function Editor({
               {isSaving ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Saving...
+                  <span className="sr-only">Saving...</span>
                 </>
               ) : showSaved ? (
                 <>
                   <Check className="w-3.5 h-3.5" />
-                  Saved!
+                  <span className="sr-only">Saved!</span>
                 </>
               ) : (
                 <>
                   <Save className="w-3.5 h-3.5" />
-                  Save to GitHub
+                  <span className="sr-only">Save to GitHub</span>
                 </>
               )}
             </button>
@@ -1686,11 +1687,11 @@ export default function Editor({
               type="button"
               onClick={handleTriggerAddComment}
               disabled={isSaving}
-              className="px-2 py-1 rounded bg-amber-700 text-white font-medium hover:bg-amber-800 dark:bg-amber-300 dark:text-amber-950 dark:hover:bg-amber-400 transition flex items-center gap-1 shadow-2xs"
+              className="p-1.5 rounded transition hover:bg-border/60 text-foreground-muted hover:text-foreground disabled:opacity-50"
               title="Add Comment (Ctrl+Alt+M)"
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />
-              <span>Comment</span>
+              <span className="sr-only">Comment</span>
             </button>
           </BubbleMenu>
         )}
