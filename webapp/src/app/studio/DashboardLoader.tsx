@@ -78,7 +78,8 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const [publishedArticles, setPublishedArticles] = useState<EditorialBatch['articles']>([]);
   const [publishedLoading, setPublishedLoading] = useState(props.isEditor);
   const [publishedError, setPublishedError] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [browseStatus, setBrowseStatus] = useState<'loading' | 'refreshing' | 'idle'>('loading');
+  const loading = browseStatus === 'loading';
   const [error, setError] = useState(false);
   const [query, setQuery] = useState('');
   const [searchState, setSearchState] = useState<{ query: string; loading: boolean; error: boolean }>();
@@ -89,6 +90,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const pendingRefresh = useRef(false);
   const viewer = props.currentUser;
   const scoped = Boolean(props.actor && isScopedEditor(props.actor.roles));
+  const assignmentOnly = !props.isEditor && !props.isAdmin;
 
   const commit = useCallback((next: DashboardCache, persist = true) => {
     if (rejectedSearchRevision.current !== undefined && rejectedSearchRevision.current !== next.revision) {
@@ -101,7 +103,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   }, [viewer]);
 
   const loadBrowse = useCallback(async function loadBrowse(mode: 'initial' | 'more' | 'background', refill?: { before: number; remaining: number }) {
-    if (browseRequest.current) return;
+    if (browseRequest.current || (mode === 'more' && !current.current?.browse.nextCursor)) return;
     const controller = new AbortController();
     const { signal } = controller;
     browseRequest.current = controller;
@@ -117,7 +119,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       setSearchRecovery(undefined);
     };
     if (initial && !background) clearDrafts();
-    if (!background) setLoading(true);
+    setBrowseStatus(status => background && status !== 'loading' ? 'refreshing' : 'loading');
     setError(false);
     let refresh = false;
     let resume: typeof refill;
@@ -215,7 +217,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
         } else if (resume) void loadBrowse('more', resume);
         else if (!signal.aborted) {
           if (background && rejectedSearchRevision.current !== undefined) setSearchRecovery('failed');
-          setLoading(false);
+          setBrowseStatus('idle');
         }
       }
     }
@@ -254,6 +256,13 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       searchRequest.current = null;
     };
   }, [loadBrowse, refreshInBackground, viewer]);
+
+  const nextBrowseCursor = cache?.browse.nextCursor;
+  useEffect(() => {
+    if (!assignmentOnly || !nextBrowseCursor || browseStatus !== 'idle' || error) return;
+    const timer = setTimeout(() => void loadBrowse('more'), 0);
+    return () => clearTimeout(timer);
+  }, [assignmentOnly, nextBrowseCursor, browseStatus, error, loadBrowse]);
 
   const search = cache?.browse.nextCursor ? normalizeEditorialSearch(query) : '';
   const revision = cache?.revision;

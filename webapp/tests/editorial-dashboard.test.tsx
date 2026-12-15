@@ -75,6 +75,32 @@ describe('Editorial dashboard', () => {
     expect(screen.queryByRole('link', { name: 'Revise' })).not.toBeInTheDocument();
   });
 
+  it('continues loading assignment fallback pages when Studio is hidden', async () => {
+    const tree = 'a'.repeat(40);
+    const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    let finishPage!: (result: unknown) => void;
+    const second = { ...draft, path: 'editorial/asthma.md', data: { ...draft.data, title: 'Asthma' } };
+    fetchBatch.mockResolvedValueOnce(json({ articles: [draft], hubs: [], nextCursor: { tree, offset: 20 } }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishPage = resolve; }))
+      .mockResolvedValueOnce(json({ articles: [second], hubs: [], nextCursor: null }));
+    try {
+      render(<DashboardLoader currentUser="user_psira" isAdmin={false} isEditor={false} isAuthor isReviewer={false} isStudentReviewer={false} />);
+      await screen.findByRole('heading', { name: 'Glaucoma' });
+      await waitFor(() => expect(fetchBatch).toHaveBeenCalledTimes(2));
+      expect(fetchBatch.mock.lastCall[0]).toBe(`/api/studio/articles?tree=${tree}&offset=20`);
+      visibility.mockReturnValue('hidden');
+      fireEvent(document, new Event('visibilitychange'));
+      expect(fetchBatch).toHaveBeenCalledTimes(2);
+      finishPage(json({ articles: [], hubs: [], nextCursor: { tree, offset: 40 } }));
+      await screen.findByRole('heading', { name: 'Asthma' });
+      expect(fetchBatch.mock.lastCall[0]).toBe(`/api/studio/articles?tree=${tree}&offset=40`);
+      expect(fetchBatch).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole('button', { name: 'My Active Articles 2' })).toBeVisible();
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
   it('revalidates the dashboard after a save in another article tab', async () => {
     fetchBatch.mockResolvedValueOnce(json({ articles: [draft], hubs: [], nextCursor: null }))
       .mockResolvedValueOnce(json({ articles: [], hubs: [], nextCursor: null }));
@@ -327,7 +353,7 @@ describe('Studio dashboard session cache', () => {
   const first = draft('first', 'First topic');
   const second = draft('second', 'Second topic');
   const partial = { articles: [first], hubs: [], nextCursor: { tree, offset: 20 } };
-  const dashboard = (user = 'user_psira') => render(<DashboardLoader currentUser={user} isAdmin={false} isEditor={false}
+  const dashboard = (user = 'user_psira') => render(<DashboardLoader currentUser={user} isAdmin={false} isEditor
     isAuthor isReviewer={false} isStudentReviewer={false} />);
   const batch = (data: unknown, rev = revision, shard?: string, offset?: number) => ({
     ...json(data), headers: { get: (name: string) => ({
