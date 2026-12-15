@@ -102,41 +102,48 @@ const markdown: MarkdownNodeSpec = {
       state.closeBlock(table);
       return;
     }
-    const buffer = state as typeof state & { out: string; inTable: boolean };
-    const previous = buffer.inTable;
-    buffer.inTable = true;
-    try {
-      const map = TableMap.get(table);
-      const alignments = columnAlignments(table, map);
-      const headed = hasHeader(table);
-      const writeDelimiter = () => {
-        const columns = alignments.map(align => align ? separators[align] : '---');
-        state.write('| ' + columns.join(' | ') + ' |');
-        state.ensureNewLine();
-      };
-      if (!headed) writeDelimiter();
-      for (let row = 0; row < map.height; row++) {
-        state.write('|');
-        for (let col = 0; col < map.width;) {
-          const pos = map.map[row * map.width + col];
-          const cell = table.nodeAt(pos)!;
-          const rect = map.findCell(pos);
-          state.write(' ');
-          if (rect.top < row) state.write('^^');
-          else {
-            const start = buffer.out.length;
-            state.renderInline(cell.firstChild!, false);
-            const content = buffer.out.slice(start).replace(/\|/g, '\\|');
-            buffer.out = buffer.out.slice(0, start) + (content === '^^' ? '\\^\\^' : content);
-          }
-          state.write(' ' + '|'.repeat(rect.right - rect.left));
-          col = rect.right;
+    // tiptap-markdown tracks pending emphasis delimiters by output offset.
+    // Escaping table pipes changes those offsets, so sharing its inline state
+    // with later cells can rewrite already serialized cell content.
+    type CellState = typeof state & {
+      out: string;
+      inTable: boolean;
+      nodes: unknown;
+      marks: unknown;
+    };
+    const buffer = state as CellState;
+    const InlineState = state.constructor as new (nodes: unknown, marks: unknown, options: typeof state.options) => CellState;
+    const map = TableMap.get(table);
+    const alignments = columnAlignments(table, map);
+    const headed = hasHeader(table);
+    const writeDelimiter = () => {
+      const columns = alignments.map(align => align ? separators[align] : '---');
+      state.write('| ' + columns.join(' | ') + ' |');
+      state.ensureNewLine();
+    };
+    if (!headed) writeDelimiter();
+    for (let row = 0; row < map.height; row++) {
+      state.write('|');
+      for (let col = 0; col < map.width;) {
+        const pos = map.map[row * map.width + col];
+        const cell = table.nodeAt(pos)!;
+        const rect = map.findCell(pos);
+        state.write(' ');
+        if (rect.top < row) state.write('^^');
+        else {
+          const inline = new InlineState(buffer.nodes, buffer.marks, { ...state.options });
+          inline.inTable = true;
+          // Give delimiter normalization the same leading space as in a row.
+          inline.write(' ');
+          inline.renderInline(cell.firstChild!, false);
+          const content = inline.out.slice(1).replace(/\|/g, '\\|');
+          state.write(content === '^^' ? '\\^\\^' : content);
         }
-        state.ensureNewLine();
-        if (headed && row === 0) writeDelimiter();
+        state.write(' ' + '|'.repeat(rect.right - rect.left));
+        col = rect.right;
       }
-    } finally {
-      buffer.inTable = previous;
+      state.ensureNewLine();
+      if (headed && row === 0) writeDelimiter();
     }
     state.closeBlock(table);
   },
@@ -176,8 +183,28 @@ export function mergeMarkdownCells(editor: Editor) {
   }).run();
 }
 
+// CommonMark cannot put opening or closing emphasis delimiters against
+// whitespace. A linked or code-formatted run can split otherwise continuous
+// bold/italic text, moving only the adjacent space outside the emphasis.
+// Compare the exact text and all other marks, including on whitespace.
+function comparableCellContent(cell: ProseMirrorNode) {
+  const paragraph = cell.firstChild!;
+  const children: ProseMirrorNode[] = [];
+  paragraph.forEach(node => {
+    const marks = node.marks.filter(mark => !['bold', 'italic'].includes(mark.type.name));
+    if (!node.isText || marks.length === node.marks.length) {
+      children.push(node);
+      return;
+    }
+    for (const part of node.text!.split(/(\s+)/).filter(Boolean)) {
+      children.push(node.type.schema.text(part, /^\s+$/.test(part) ? marks : node.marks));
+    }
+  });
+  return Fragment.from(paragraph.copy(Fragment.fromArray(children))).toJSON();
+}
+
 // Newly inserted cells may have null alignment; the first row is authoritative.
-export function tableSnapshot(doc: ProseMirrorNode) {
+export function tableSnapshot(doc: ProseMirrorNode, normalizeEmphasisWhitespace = false) {
   return tables(doc).map(table => {
     const rows: unknown[][] = [];
     const map = TableMap.get(table);
@@ -189,7 +216,7 @@ export function tableSnapshot(doc: ProseMirrorNode) {
         alignment: alignments[map.findCell(rowOffset + cellOffset + 1).left],
         colspan: cell.attrs.colspan,
         rowspan: cell.attrs.rowspan,
-        content: cell.content.toJSON(),
+        content: normalizeEmphasisWhitespace ? comparableCellContent(cell) : cell.content.toJSON(),
       }));
       rows.push(cells);
     });
@@ -200,11 +227,11 @@ export function tableSnapshot(doc: ProseMirrorNode) {
 export function validateMarkdownTableRoundTrip(editor: Editor, body: string) {
   const issue = markdownTableIssue(editor.state.doc);
   if (issue) throw new Error(issue);
-  const current = tableSnapshot(editor.state.doc);
+  const current = tableSnapshot(editor.state.doc, true);
   if (!current.length) return;
   const storage = editor.storage as unknown as { markdown: MarkdownStorage & { parser: { parse(content: string): string } } };
   const parsed = createDocument(storage.markdown.parser.parse(body), editor.schema);
-  if (markdownTableIssue(parsed) || JSON.stringify(current) !== JSON.stringify(tableSnapshot(parsed))) {
+  if (markdownTableIssue(parsed) || JSON.stringify(current) !== JSON.stringify(tableSnapshot(parsed, true))) {
     throw new Error('The table cannot be saved without changing its structure or cell content. Simplify the table and try again.');
   }
 }

@@ -10,7 +10,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import MarkdownIt from 'markdown-it';
 import multiMarkdownTable from 'markdown-it-multimd-table';
-import Editor from '@/components/cms/Editor';
+import Editor, { articleEditorExtensions } from '@/components/cms/Editor';
 import { Citation } from '@/components/cms/extensions/Citation';
 import { CommentMark } from '@/components/cms/extensions/CommentMark';
 import { HighlightMark } from '@/components/cms/extensions/HighlightMark';
@@ -83,6 +83,69 @@ describe('Studio Markdown tables', () => {
       editor.destroy();
     }
   });
+
+  it.each([
+    'a \\| b',
+    'Plain text; `code`',
+  ])('round-trips whole-cell bold formatting: %s', content => {
+    const editor = makeEditor('| A | B |\n| --- | --- |\n| ' + content + ' | Next **bold** word |\n| More | Text |');
+    try {
+      const from = firstCell(editor);
+      const to = editor.state.doc.resolve(from).end();
+      editor.commands.setTextSelection({ from, to });
+      editor.commands.setBold();
+      validateMarkdownTableRoundTrip(editor, markdown(editor));
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('saves whole-cell bold formatting around a SNOMED link without requiring draft recovery', async () => {
+    const body = '| Organism | Features |\n| --- | --- |\n| [Group D](snomed:55547008) non-enterococcus; formerly S. bovis group | Next **bold** word |';
+    const initial = stringifyArticleDocument(body, { title: 'Tables', review_status: 'drafting' });
+    const { container } = render(<Editor initialContent={initial} filePath="editorial/table.md" isEditor />);
+    await waitFor(() => expect(container.querySelector('.ProseMirror table')).toBeInTheDocument());
+    const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
+    const from = firstCell(editor);
+    const to = editor.state.doc.resolve(from).end();
+    act(() => { editor.commands.setTextSelection({ from, to }); editor.commands.setBold(); });
+    const serialized = markdown(editor);
+    // Genuine loss of emphasis, a link, or text must still be rejected.
+    expect(() => validateMarkdownTableRoundTrip(editor, serialized.replace('**non-enterococcus; formerly S. bovis group**', 'non-enterococcus; formerly S. bovis group'))).toThrow(/without changing/);
+    expect(() => validateMarkdownTableRoundTrip(editor, serialized.replace('55547008', '123'))).toThrow(/without changing/);
+    expect(() => validateMarkdownTableRoundTrip(editor, serialized.replace('formerly ', ''))).toThrow(/without changing/);
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
+    const saved = matter(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content;
+    expect(saved).toContain('[**Group D**](snomed:55547008) **non-enterococcus; formerly S. bovis group**');
+    expect(saved).toContain('Next **bold** word');
+  });
+
+  const boldAudit = process.env.THAIOML_BOLD_AUDIT_FILE;
+  (boldAudit ? it : it.skip)('audits whole-cell bold formatting in the reported article', () => {
+    const body = matter(readFileSync(boldAudit!, 'utf8')).content.split('```thaioml-references')[0];
+    const editor = new TiptapEditor({ extensions: articleEditorExtensions(), content: body });
+    try {
+      const cells: { from: number; to: number; text: string }[] = [];
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+          cells.push({ from: pos + 2, to: pos + node.nodeSize - 2, text: node.textContent });
+        }
+      });
+      const failures: string[] = [];
+      for (const { from, to, text } of cells) {
+        editor.commands.setContent(body);
+        editor.commands.setTextSelection({ from, to });
+        editor.commands.setBold();
+        try { validateMarkdownTableRoundTrip(editor, markdown(editor)); }
+        catch { failures.push(text); }
+      }
+      console.log({ cells: cells.length, failures });
+      expect(failures).toEqual([]);
+    } finally {
+      editor.destroy();
+    }
+  }, 120_000);
 
   it('supports structural operations without dropping cell content', () => {
     const editor = makeEditor(source);
