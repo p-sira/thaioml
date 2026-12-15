@@ -135,7 +135,7 @@ function streamScopedDashboards(repository: Repository, token: string, oids: str
   });
 }
 
-type CacheRequest = { revision: string | null; differential: boolean; skip: ReadonlySet<number> };
+type CacheRequest = { revision: string | null; differential: boolean; skip: ReadonlySet<number>; preferSnapshot?: boolean };
 type Layout = { tree: string | null; shards: string[] };
 type DashboardResult = (EditorialBatch | { dashboard: ReadableStream<Uint8Array> } | { unchanged: true } |
   { layout: Layout }) & { revision: string; shard?: string; shardOffset?: number };
@@ -314,6 +314,7 @@ export async function loadEditorialBatch(
   const initial = !cursor && !search;
   const expected = cache?.revision;
   const reconcile = initial && cache?.differential && expected?.startsWith(access + '.');
+  const preferSnapshot = initial && !paged && cache?.preferSnapshot;
   const requiresMatch = !initial && !(cursor?.offset === 0 && !search && !paged);
 
   // A pinned offset of zero resumes a first-page index miss.
@@ -332,30 +333,35 @@ export async function loadEditorialBatch(
     if (cursor && cursor.tree !== indexed.object?.oid) return null;
     const revision = revisionFor(indexed);
     if (requiresMatch && expected && expected !== revision) return null;
-    if (initial && expected === revision) return { revision, unchanged: true };
+    const unchanged = initial && expected === revision;
+    if (unchanged && !preferSnapshot) return { revision, unchanged: true };
     const treeOid = indexed.object?.oid ?? null;
     const manifest = parseManifest(blobText(indexed.manifest), true);
-    if (manifest && manifest.tree === treeOid && (!search || manifest.version === indexVersion)) {
+    const current = manifest && manifest.tree === treeOid && (!search || manifest.version === indexVersion);
+    // A partial browser cache can upgrade when a rebuild finishes or a
+    // previously unavailable snapshot becomes readable at the same revision.
+    if (current && manifest.count && initial && !paged && (!reconcile || preferSnapshot)) {
+      if (!allDrafts && isScopedEditor(actor.roles)) {
+        const oids = scopedSnapshotOids(manifest, actor, mask);
+        if (oids) return { revision, dashboard: streamScopedDashboards(repository, token, oids) };
+      }
+      let oid = allDrafts ? manifest.dashboard : undefined;
+      if (!allDrafts && assignedPath && manifest.assignedDashboards) {
+        const snapshots = Object.hasOwn(manifest.assignedDashboards, userId) ? manifest.assignedDashboards[userId] : undefined;
+        oid = snapshots?.[mask];
+        if (!oid && !indexed.dashboard?.oid) return { revision, articles: [], collections: [], hubs: [], nextCursor: null };
+      }
+      if (oid && oid === indexed.dashboard?.oid) {
+        const dashboard = await streamDashboard(repository, token, oid);
+        if (dashboard) return { revision, dashboard };
+      }
+    }
+    if (unchanged) return { revision, unchanged: true };
+    if (current) {
       if (reconcile && manifest.version === indexVersion) {
         return { revision, layout: { tree: treeOid, shards: manifest.shards } };
       }
       if (offset >= manifest.count) return { revision, articles: [], hubs: [], nextCursor: null };
-      if (!cursor && !search && !paged) {
-        if (!allDrafts && isScopedEditor(actor.roles)) {
-          const oids = scopedSnapshotOids(manifest, actor, mask);
-          if (oids) return { revision, dashboard: streamScopedDashboards(repository, token, oids) };
-        }
-        let oid = allDrafts ? manifest.dashboard : undefined;
-        if (!allDrafts && assignedPath && manifest.assignedDashboards) {
-          const snapshots = Object.hasOwn(manifest.assignedDashboards, userId) ? manifest.assignedDashboards[userId] : undefined;
-          oid = snapshots?.[mask];
-          if (!oid && !indexed.dashboard?.oid) return { revision, articles: [], collections: [], hubs: [], nextCursor: null };
-        }
-        if (oid && oid === indexed.dashboard?.oid) {
-          const dashboard = await streamDashboard(repository, token, oid);
-          if (dashboard) return { revision, dashboard };
-        }
-      }
       const candidates = search ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, page, cache?.skip) : null;
       const selectedPage = candidates ? candidates[0] : page;
       if (selectedPage === undefined) return { revision, articles: [], hubs: [], nextCursor: null };

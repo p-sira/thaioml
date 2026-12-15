@@ -38,6 +38,7 @@ export async function studioArticles(request: Request, currentUser: () => Promis
     const skip = new Set(rawSkip?.split(',').map(Number).filter(Number.isSafeInteger));
     const batch = await loadEditorialBatch(actor, tree ? { tree, offset } : null, search, params.get('paged') === '1', {
       revision, differential: request.headers.get('X-Studio-Shards') === '1', skip,
+      preferSnapshot: request.headers.get('X-Studio-Snapshot') === '1',
     });
     if (batch && 'dashboard' in batch) {
       return new Response(batch.dashboard, { headers: { ...headers, 'X-Studio-Revision': batch.revision, 'Content-Type': 'application/json' } });

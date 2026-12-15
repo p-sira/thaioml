@@ -311,6 +311,34 @@ it('validates a matching private revision without streaming the snapshot again',
   expect(query.mock.calls[1][3]).toMatchObject({ includeShard: false });
 });
 
+it.each([true, false])('upgrades a partial dashboard when the snapshot is available (same revision: %s)', async sameRevision => {
+  const { studioArticles } = await import('@/lib/studio-articles');
+  const currentUser = async () => ({ id: 'user_viewer', publicMetadata: { roles: ['editor'] } });
+  const url = 'https://example.com/api/studio/articles';
+  const manifest = { version: indexVersion, tree, count: 21, shards: [shard, 'a'.repeat(40)] };
+  const entries = Array.from({ length: 21 }, (_, i) => ({ ...article, path: `editorial/topic-${i}.md` }));
+  query.mockResolvedValueOnce({
+    ...indexed, shard: { ...indexed.shard, text: JSON.stringify(entries.slice(0, 20)) },
+    manifest: {
+      ...indexed.manifest, text: JSON.stringify({ ...manifest, dashboard: sameRevision ? dashboard : undefined }),
+      oid: sameRevision ? indexed.manifest.oid : '9'.repeat(40),
+    },
+  }).mockResolvedValueOnce({
+    ...indexed, manifest: { ...indexed.manifest, text: JSON.stringify({ ...manifest, dashboard }) },
+  });
+  const snapshot = { articles: entries, collections: [], hubs: [], nextCursor: null };
+  const read = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(snapshot));
+  const partial = await studioArticles(new Request(`${url}?paged=1`), currentUser);
+  expect((await partial.json()).nextCursor).toEqual({ tree, offset: 20 });
+  const revision = partial.headers.get('X-Studio-Revision')!;
+  const restored = await studioArticles(new Request(url, { headers: {
+    'X-Studio-Revision': revision, 'X-Studio-Shards': '1', 'X-Studio-Snapshot': '1',
+  } }), currentUser);
+  expect(restored.status).toBe(200);
+  expect(await restored.json()).toEqual(snapshot);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 it.each(['edit', 'publication', 'rebuild'])('returns current shard hashes after %s with unchanged access', async change => {
   const actor = editorialActor('user_viewer', { roles: ['author'] });
   query.mockResolvedValueOnce(indexed);

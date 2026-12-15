@@ -120,6 +120,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       if (initial && previous && [...Object.values(previous.browse.pages), ...Object.values(previous.searchPages)].some(page => page.shard)) {
         headers['X-Studio-Shards'] = '1';
       }
+      if (initial && previous?.browse.nextCursor) headers['X-Studio-Snapshot'] = '1';
       const response = await fetch(batchUrl(cursor, '', Boolean(cursor && previous?.layout)), {
         signal, ...(Object.keys(headers).length ? { headers } : {}),
       });

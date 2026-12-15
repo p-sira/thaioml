@@ -408,6 +408,24 @@ describe('Studio dashboard session cache', () => {
     expect(fetchBatch).toHaveBeenCalledTimes(4);
   });
 
+  it('replaces a cached partial index with a complete snapshot on revalidation', async () => {
+    fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard))
+      .mockResolvedValueOnce(batch({
+        articles: [first, second], hubs: [], nextCursor: null,
+        index: { pages: [0, 1], shards: [firstShard, secondShard] },
+      }, newer));
+    dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    expect(screen.getByText('Totals appear after all articles load.')).toBeVisible();
+    notifySave();
+    await screen.findByRole('heading', { name: 'Second topic' });
+    expect(screen.getByRole('button', { name: 'My Active Articles 2' })).toBeVisible();
+    expect(fetchBatch.mock.lastCall).toEqual(['/api/studio/articles', expect.objectContaining({
+      headers: { 'X-Studio-Revision': revision, 'X-Studio-Shards': '1', 'X-Studio-Snapshot': '1' },
+    })]);
+    expect(fetchBatch).toHaveBeenCalledTimes(2);
+  });
+
   it.each(['return visit', 'cross-tab save'])('updates only the changed snapshot shard after a %s', async reason => {
     fetchBatch.mockResolvedValueOnce(batch({
       articles: [first, second], hubs: [], nextCursor: null,
