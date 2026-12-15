@@ -60,3 +60,23 @@ it('renders the stored caption as plain text and updates it without duplicating 
     expect(imageSnapshot(editor.state.doc)).toEqual([{ src, alt: 'Figure', title: '<b>Revised caption</b>; source; license' }]);
   } finally { editor.destroy(); }
 });
+
+it('decorates figure-only paragraphs without changing their Markdown boundaries', () => {
+  const figure = (alt: string, size = 'small') => `![${alt}](${src}#size=${size} "Caption ${alt}")`;
+  const body = [figure('A'), figure('B'), 'Prose ' + figure('C'), figure('D', 'full'), '![External](https://example.org/image.png)'].join('\n\n');
+  const editor = new Editor({ extensions: [StarterKit, Markdown, MarkdownImage], content: body });
+  try {
+    const paragraphs = [...editor.view.dom.querySelectorAll('p')];
+    expect(paragraphs.map(p => p.classList.contains('editor-figure-paragraph'))).toEqual([true, true, false, true, false]);
+    expect(paragraphs[3].classList.contains('editor-figure-full')).toBe(true);
+    const storage = editor.storage as unknown as { markdown: MarkdownStorage };
+    const serialized = storage.markdown.getMarkdown();
+    expect(serialized.trim()).toBe(body);
+    expect(() => validateMarkdownImageRoundTrip(editor, serialized)).not.toThrow();
+    editor.commands.setTextSelection(1);
+    editor.commands.insertContent('Text ');
+    expect(editor.view.dom.querySelector('p')?.classList.contains('editor-figure-paragraph')).toBe(false);
+    editor.commands.undo();
+    expect(editor.view.dom.querySelector('p')?.classList.contains('editor-figure-paragraph')).toBe(true);
+  } finally { editor.destroy(); }
+});

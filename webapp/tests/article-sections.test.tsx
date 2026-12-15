@@ -19,6 +19,20 @@ it('renders managed image display presets with unchanged private asset URLs and 
   }
 });
 
+it('groups consecutive standalone figures without crossing prose, headings or list items', () => {
+  const src = mediaPath('test', 'a'.repeat(64) + '.png');
+  const figure = (alt: string, size = 'small') => `![${alt}](${src}#size=${size} "Caption ${alt}")`;
+  const body = [figure('A'), figure('B') + ' ' + figure('C'), 'Intervening text', figure('D', 'full'),
+    '## Next', figure('E'), '- ' + figure('F'), '- ' + figure('G'), 'Prose ' + figure('H'), '![External](https://example.org/image.png)'].join('\n\n');
+  const { container } = render(<ArticlePreview body={body} metadata={{}} filePath="editorial/test.md" />);
+  const rows = [...container.querySelectorAll('.article-media-row')].map(row => [...row.querySelectorAll('img')].map(img => img.alt));
+  expect(rows).toEqual([['A', 'B', 'C'], ['D'], ['E'], ['F'], ['G']]);
+  expect(screen.getByRole('img', { name: 'D' }).closest('.article-media')).toHaveAttribute('data-image-size', 'full');
+  expect(screen.getByRole('img', { name: 'H' }).closest('.article-media-row')).toBeNull();
+  expect(screen.getByText('Caption B')).toBeInTheDocument();
+  expect(screen.getByText('Intervening text')).toBeInTheDocument();
+});
+
 it('groups article sections by heading level without wrapping the title or unrelated documentation', () => {
   const processor = unified().use(remarkParse).use(remarkRehype).use(rehypeArticleSections);
   const value = '# Title\n\nIntroduction\n\n## First\n\nText\n\n### Nested\n\nMore\n\n## Second\n\nLast';

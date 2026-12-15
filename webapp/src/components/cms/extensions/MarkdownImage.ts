@@ -1,5 +1,7 @@
 import { Node, createDocument, type Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { MarkdownNodeSpec, MarkdownStorage } from 'tiptap-markdown';
 import { parseArticleImagePath } from '@/lib/article-media';
 import { parseImageAttribution } from '@/lib/image-attribution';
@@ -36,6 +38,35 @@ export const MarkdownImage = Node.create({
       image, ...(caption ? [['span', { class: 'article-media-caption' }, caption] as const] : [])];
   },
   addStorage() { return { markdown }; },
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      props: {
+        decorations(state) {
+          const decorations: Decoration[] = [];
+          state.doc.descendants((node, pos) => {
+            if (node.type.name !== 'paragraph') return;
+            let hasImage = false;
+            let fullWidth = false;
+            let figureOnly = true;
+            node.forEach(child => {
+              if (child.isText && !child.text?.trim()) return;
+              const media = child.type.name === 'image' && !child.marks.length && parseArticleImagePath(child.attrs.src);
+              if (!media) figureOnly = false;
+              else {
+                hasImage = true;
+                fullWidth ||= media.size === 'full';
+              }
+            });
+            if (hasImage && figureOnly) decorations.push(Decoration.node(pos, pos + node.nodeSize, {
+              class: 'article-media-row editor-figure-paragraph' + (fullWidth ? ' editor-figure-full' : ''),
+            }));
+            return false;
+          });
+          return DecorationSet.create(state.doc, decorations);
+        },
+      },
+    })];
+  },
 });
 export function imageSnapshot(doc: ProseMirrorNode) {
   const images: { src: string; alt: string; title: string }[] = [];

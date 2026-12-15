@@ -45,8 +45,10 @@ export default function ArticleImage({ src, alt, title, size }: { src: string; a
     {attribution && <span className="article-media-print-credits">Creator: {attribution.creator}; Source: {attribution.source}; License: {attribution.license}{licenseUrl(attribution.license) && ` (${licenseUrl(attribution.license)})`}{attribution.notes && `; Notes: ${attribution.notes}`}</span>}
     {open && <Modal title="Image details" wide onClose={() => setOpen(false)}>
       <div className="p-4 space-y-3">
-        <img src={src} alt={alt} className="mx-auto max-w-full max-h-[65dvh] w-auto h-auto object-contain" referrerPolicy="no-referrer" />
-        {caption && <p className="break-words">{caption}</p>}
+        <div className="mx-auto w-fit max-w-full">
+          <img src={src} alt={alt} className="mx-auto max-w-full max-h-[65dvh] w-auto h-auto object-contain" referrerPolicy="no-referrer" />
+          {caption && <p className="article-media-caption mt-1">{caption}</p>}
+        </div>
         {attribution && <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-foreground-muted break-words">
           <dt>Creator</dt><dd>{attribution.creator}</dd>
           <dt>Source</dt><dd><LinkedText value={attribution.source} /></dd>
