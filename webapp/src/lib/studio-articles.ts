@@ -42,7 +42,6 @@ export async function studioArticles(request: Request, currentUser: () => Promis
     if (batch && 'dashboard' in batch) {
       return new Response(batch.dashboard, { headers: { ...headers, 'X-Studio-Revision': batch.revision, 'Content-Type': 'application/json' } });
     }
-    if (batch && 'refreshing' in batch) return new Response(null, { status: 503, headers });
     if (batch && 'liveTree' in batch) {
       const query = new URLSearchParams({ tree: batch.liveTree, offset: '0' });
       return new Response(null, { status: 307, headers: { ...headers, Location: `/api/studio/articles?${query}` } });

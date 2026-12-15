@@ -87,6 +87,12 @@ export function buildEditorialDashboards(entries: IndexEntry[], shards: string[]
   return { files, scopedDashboards, dashboard: write(dashboardPath, entries), assignedDashboards };
 }
 
+export function indexedDraft(path: string, content: string): IndexEntry {
+  const { article, hub } = draftSummary(path, content);
+  const collection = hub && editorialCollectionMembership(article, hub.body);
+  return collection ? { ...article, collection } : article;
+}
+
 export async function buildEditorialIndex(
   tree: DraftTree,
   readDrafts: (files: DraftTree['files']) => Promise<string[]>,
@@ -118,8 +124,8 @@ export async function buildEditorialIndex(
     }
     changedPages.push({ page, files });
     // A large insertion, deletion or stale index can shift every later shard.
-    // The existing manifest is tied to its old tree and will not authorize
-    // reads of the new tree. Leave the full rebuild to the offline workflow.
+    // Leave full regeneration to the offline workflow; Studio can record a
+    // tree-bound delta when the staged draft changes are known.
     if (limit && changedPages.length > limit.pages) return [];
     if (reusable) {
       for (const { name, oid } of files) {
@@ -150,9 +156,7 @@ export async function buildEditorialIndex(
   const contents = await readDrafts(missing);
   if (contents.length !== missing.length) throw new Error('GitHub returned incomplete editorial drafts.');
   for (const [index, file] of missing.entries()) {
-    const { article, hub } = draftSummary(`${editorialDirectory}/${file.name}`, contents[index]);
-    const collection = hub && editorialCollectionMembership(article, hub.body);
-    summaries.set(file.name, collection ? { ...article, collection } : article);
+    summaries.set(file.name, indexedDraft(`${editorialDirectory}/${file.name}`, contents[index]));
   }
 
   for (const { page, files } of changedPages) {

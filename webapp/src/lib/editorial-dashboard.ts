@@ -2,7 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
 import { assignmentRoleMask, canAccessEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
 import { editorialSearchCandidates } from './editorial-search';
-import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, indexVersion, manifestPath, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexManifest } from './editorial-index';
+import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, indexVersion, manifestPath, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexEntry, type IndexManifest } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
@@ -24,6 +24,13 @@ const dashboardTreeQuery = `query($owner:String!,$repo:String!,$ref:String!,$dir
     ref(qualifiedName:$ref){name}
     object(expression:$directory){... on Tree{oid entries{name oid mode type}}}
     manifest:object(expression:$manifest){... on Blob{oid}}
+  }
+}`;
+
+const searchTreesQuery = `query($owner:String!,$repo:String!,$current:GitObjectID!,$prior:GitObjectID!,$includePrior:Boolean!){
+  repository(owner:$owner,name:$repo){
+    current:object(oid:$current){... on Tree{oid entries{name oid mode type}}}
+    prior:object(oid:$prior) @include(if:$includePrior){... on Tree{oid entries{name oid mode type}}}
   }
 }`;
 
@@ -133,9 +140,163 @@ type Layout = { tree: string | null; shards: string[] };
 type DashboardResult = (EditorialBatch | { dashboard: ReadableStream<Uint8Array> } | { unchanged: true } |
   { layout: Layout }) & { revision: string; shard?: string; shardOffset?: number };
 
+function draftFiles(entries: TreeEntry[]) {
+  return entries.filter(entry => entry.type === 'blob' && entry.mode === 0o100644 && draftFilename.test(entry.name) && gitOid.test(entry.oid));
+}
+
+async function liveDraftSummaries(repository: Repository, token: string, actor: EditorialActor, files: TreeEntry[]) {
+  const articles: EditorialBatch['articles'] = [];
+  const hubs: EditorialBatch['hubs'] = [];
+  for (let start = 0; start < files.length; start += EDITORIAL_DISPLAY_SIZE) {
+    const batch = files.slice(start, start + EDITORIAL_DISPLAY_SIZE);
+    const fields = batch.map(({ oid }, index) => `a${index}:object(oid:"${oid}"){... on Blob{text isTruncated}}`).join('\n');
+    const blobs = await githubQuery<Record<string, GitHubTextBlob | null>>(
+      `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
+      repository, token,
+    );
+    for (const [index, file] of batch.entries()) {
+      const text = blobText(blobs[`a${index}`]);
+      if (text === null) throw new Error('GitHub returned incomplete article content.');
+      const { article, hub } = draftSummary(`${editorialDirectory}/${file.name}`, text);
+      if (!canAccessEditorialMetadata(article.data, actor)) continue;
+      if (hub) hubs.push(hub);
+      articles.push(article);
+    }
+  }
+  return { articles, hubs };
+}
+
+async function searchShard(repository: Repository, token: string, manifest: IndexManifest, page: number) {
+  const oid = manifest.shards[page];
+  const { shard } = await githubQuery<{ shard: GitHubTextBlob | null }>(
+    `query($owner:String!,$repo:String!,$oid:GitObjectID!){repository(owner:$owner,name:$repo){shard:object(oid:$oid){... on Blob{oid text isTruncated}}}}`,
+    repository, token, { oid },
+  );
+  return shard;
+}
+
+function authorizedEntries(entries: IndexEntry[], actor: EditorialActor) {
+  const articles: EditorialBatch['articles'] = [];
+  const collections: NonNullable<EditorialBatch['collections']> = [];
+  for (const { path, data, collection } of entries) {
+    if (!canAccessEditorialMetadata(data, actor)) continue;
+    articles.push({ path, data: dashboardMetadata(data) });
+    if (collection) collections.push(collection);
+  }
+  return { articles, collections, hubs: [] };
+}
+
+function verifiedShard(shard: GitHubTextBlob | null | undefined, manifest: IndexManifest, page: number) {
+  const text = blobText(shard);
+  return text !== null && shard?.oid === manifest.shards[page]
+    ? parseShard(text, Math.min(EDITORIAL_BATCH_SIZE, manifest.count - page * EDITORIAL_BATCH_SIZE)) : null;
+}
+
+/** A delta is staged in the same Git commit as the changes to its exact tree. */
+async function batchFromDelta(repository: Repository, token: string, actor: EditorialActor,
+  manifest: IndexManifest, revision: string, search: string, page: number, indexedShard?: GitHubTextBlob | null,
+): Promise<DashboardResult> {
+  const delta = manifest.delta!;
+  const tree = delta.tree;
+  const result = (data: Pick<EditorialBatch, 'articles' | 'hubs' | 'collections'>, next?: number): DashboardResult => ({
+    ...data, revision, nextCursor: tree && next !== undefined ? { tree, offset: next * EDITORIAL_BATCH_SIZE } : null,
+  });
+  if (!tree) return result({ articles: [], hubs: [] });
+  const changed = new Set([...delta.removed, ...delta.entries.map(entry => entry.path)]);
+  const deltaPages = Math.ceil(delta.entries.length / EDITORIAL_BATCH_SIZE);
+  const start = Math.max(0, page - deltaPages);
+  const candidates = search ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, start)
+    : [start, start + 1].filter(candidate => candidate < manifest.shards.length);
+  if (page < deltaPages) {
+    const next = page + 1 < deltaPages ? page + 1 : candidates[0] === undefined ? undefined : deltaPages + candidates[0];
+    return result(authorizedEntries(delta.entries.slice(page * EDITORIAL_BATCH_SIZE, (page + 1) * EDITORIAL_BATCH_SIZE), actor), next);
+  }
+  const selected = candidates[0];
+  if (selected === undefined) return result({ articles: [], hubs: [] });
+  const next = candidates[1] === undefined ? undefined : deltaPages + candidates[1];
+  const shard = !search && selected === page ? indexedShard : await searchShard(repository, token, manifest, selected);
+  const entries = verifiedShard(shard, manifest, selected);
+  if (entries) return result(authorizedEntries(entries.filter(entry => !changed.has(entry.path)), actor), next);
+
+  // An unreadable shard can be recovered from the immutable indexed tree.
+  // The delta proves that only the excluded paths changed since that tree.
+  if (!manifest.tree) throw new Error('Previous editorial tree is unavailable.');
+  const { current } = await githubQuery<{ current: TreeResult['object'] }>(searchTreesQuery, repository, token, {
+    current: manifest.tree, prior: manifest.tree, includePrior: false,
+  });
+  if (current?.oid !== manifest.tree || !current.entries) throw new Error('Previous editorial tree is unavailable.');
+  const files = draftFiles(current.entries);
+  if (files.length !== manifest.count) throw new Error('Previous editorial tree does not match the index.');
+  return result(await liveDraftSummaries(repository, token, actor,
+    files.slice(selected * EDITORIAL_BATCH_SIZE, (selected + 1) * EDITORIAL_BATCH_SIZE)
+      .filter(file => !changed.has(`${editorialDirectory}/${file.name}`))), next);
+}
+
+async function searchWithoutCurrentIndex(
+  repository: Repository, token: string, actor: EditorialActor, tree: string | null,
+  manifest: IndexManifest | null, revision: string, search: string, page: number, invalidPage?: number,
+): Promise<DashboardResult> {
+  const empty = { revision, articles: [], hubs: [], nextCursor: null };
+  if (!tree) return empty;
+  const oldTree = manifest?.version === indexVersion ? manifest.tree : null;
+  const { current, prior } = await githubQuery<{
+    current: TreeResult['object']; prior?: TreeResult['object'];
+  }>(searchTreesQuery, repository, token, {
+    current: tree, prior: oldTree ?? tree, includePrior: Boolean(oldTree && oldTree !== tree),
+  });
+  if (current?.oid !== tree || !current.entries) throw new Error('Current editorial tree is unavailable.');
+  const files = draftFiles(current.entries);
+  const indexedTree = oldTree === tree ? current : prior;
+  const indexedFiles = oldTree && indexedTree?.oid === oldTree && indexedTree.entries && draftFiles(indexedTree.entries);
+  const result = (data: Pick<EditorialBatch, 'articles' | 'hubs' | 'collections'>, next?: number): DashboardResult => ({
+    ...data, revision, nextCursor: next === undefined ? null : { tree, offset: next * EDITORIAL_BATCH_SIZE },
+  });
+
+  // Without compatible metadata, still search the live drafts in bounded batches.
+  if (!manifest || !indexedFiles || indexedFiles.length !== manifest.count) {
+    const start = page * EDITORIAL_DISPLAY_SIZE;
+    const batch = files.slice(start, start + EDITORIAL_DISPLAY_SIZE);
+    return result(await liveDraftSummaries(repository, token, actor, batch),
+      start + batch.length < files.length ? page + 1 : undefined);
+  }
+
+  // The manifest is trusted only for the exact old tree. New or changed blobs
+  // cannot use its search filters or assignments, even if their paths match.
+  const oldByName = new Map(indexedFiles.map(file => [file.name, file.oid]));
+  const currentByName = new Map(files.map(file => [file.name, file.oid]));
+  const changed = files.filter(file => oldByName.get(file.name) !== file.oid);
+  const unchanged = (file: TreeEntry) => currentByName.get(file.name) === file.oid;
+  const deltaPages = Math.ceil(changed.length / EDITORIAL_DISPLAY_SIZE);
+  const emptyPages = new Set<number>();
+  for (let i = 0; i < indexedFiles.length; i += EDITORIAL_BATCH_SIZE) {
+    if (!indexedFiles.slice(i, i + EDITORIAL_BATCH_SIZE).some(unchanged)) emptyPages.add(i / EDITORIAL_BATCH_SIZE);
+  }
+  const candidates = editorialSearchCandidates(manifest.search, manifest.shards.length, search, Math.max(0, page - deltaPages), emptyPages);
+
+  // Check changed and new articles first, including new aliases and assignments.
+  if (page < deltaPages) {
+    const start = page * EDITORIAL_DISPLAY_SIZE;
+    const next = page + 1 < deltaPages ? page + 1 : candidates[0] === undefined ? undefined : deltaPages + candidates[0];
+    return result(await liveDraftSummaries(repository, token, actor, changed.slice(start, start + EDITORIAL_DISPLAY_SIZE)), next);
+  }
+
+  const selected = candidates[0];
+  if (selected === undefined) return empty;
+  const oldFiles = indexedFiles.slice(selected * EDITORIAL_BATCH_SIZE, (selected + 1) * EDITORIAL_BATCH_SIZE);
+  const next = candidates[1] === undefined ? undefined : deltaPages + candidates[1];
+  const shard = selected === invalidPage ? null : await searchShard(repository, token, manifest, selected);
+  const entries = verifiedShard(shard, manifest, selected);
+  if (!entries || entries.some((entry, i) => entry.path !== `${editorialDirectory}/${oldFiles[i].name}`)) {
+    // An unavailable or inconsistent shard is never an authorization source.
+    return result(await liveDraftSummaries(repository, token, actor, oldFiles.filter(unchanged)), next);
+  }
+  // No shard header: filtered results are not a reusable full index shard.
+  return result(authorizedEntries(entries.filter((_, i) => unchanged(oldFiles[i])), actor), next);
+}
+
 export async function loadEditorialBatch(
   actor: EditorialActor, cursor: EditorialBatch['nextCursor'], search = '', paged = false, cache?: CacheRequest,
-): Promise<DashboardResult | { liveTree: string } | { refreshing: true } | null> {
+): Promise<DashboardResult | { liveTree: string } | null> {
   const repository = getEditorialRepository();
   const token = githubToken();
   const ref = `refs/heads/${editorialBranch}`;
@@ -172,11 +333,10 @@ export async function loadEditorialBatch(
     if (initial && expected === revision) return { revision, unchanged: true };
     const treeOid = indexed.object?.oid ?? null;
     const manifest = parseManifest(blobText(indexed.manifest), true);
-    if (manifest && manifest.tree === treeOid) {
+    if (manifest && manifest.tree === treeOid && (!search || manifest.version === indexVersion)) {
       if (initial && cache?.differential && expected?.startsWith(access + '.') && manifest.version === indexVersion) {
         return { revision, layout: { tree: treeOid, shards: manifest.shards } };
       }
-      if (search && manifest.version !== indexVersion) return { refreshing: true };
       if (offset >= manifest.count) return { revision, articles: [], hubs: [], nextCursor: null };
       if (!cursor && !search && !paged) {
         if (!allDrafts && isScopedEditor(actor.roles)) {
@@ -198,34 +358,23 @@ export async function loadEditorialBatch(
       const selectedPage = candidates ? candidates[0] : page;
       if (selectedPage === undefined) return { revision, articles: [], hubs: [], nextCursor: null };
       const oid = manifest.shards[selectedPage];
-      const shard = !search && selectedPage === page ? indexed.shard : (await githubQuery<{ shard: GitHubTextBlob | null }>(
-        `query($owner:String!,$repo:String!,$oid:GitObjectID!){repository(owner:$owner,name:$repo){shard:object(oid:$oid){... on Blob{oid text isTruncated}}}}`,
-        repository, token, { oid },
-      )).shard;
+      const shard = !search && selectedPage === page ? indexed.shard : await searchShard(repository, token, manifest, selectedPage);
       const selectedOffset = selectedPage * EDITORIAL_BATCH_SIZE;
-      const text = blobText(shard);
-      const entries = text !== null && shard?.oid === oid
-        ? parseShard(text, Math.min(EDITORIAL_BATCH_SIZE, manifest.count - selectedOffset)) : null;
+      const entries = verifiedShard(shard, manifest, selectedPage);
       if (entries && treeOid) {
-        const articles: EditorialBatch['articles'] = [];
-        const collections: NonNullable<EditorialBatch['collections']> = [];
-        for (const { path, data, collection } of entries) {
-          if (!canAccessEditorialMetadata(data, actor)) continue;
-          articles.push({ path, data: dashboardMetadata(data) });
-          if (collection) collections.push(collection);
-        }
         const next = candidates
           ? (candidates[1] ?? manifest.shards.length) * EDITORIAL_BATCH_SIZE
           : offset + entries.length;
-        return { revision, shard: oid, shardOffset: selectedOffset, articles, collections, hubs: [], nextCursor: next < manifest.count ? { tree: treeOid, offset: next } : null };
+        return { revision, shard: oid, shardOffset: selectedOffset, ...authorizedEntries(entries, actor), nextCursor: next < manifest.count ? { tree: treeOid, offset: next } : null };
       }
+      if (search) return searchWithoutCurrentIndex(repository, token, actor, treeOid, manifest, revision, search, selectedPage, selectedPage);
     }
-    if (search) return { refreshing: true };
+    if (manifest?.delta?.tree === treeOid) return batchFromDelta(repository, token, actor, manifest, revision, search, page, indexed.shard);
+    if (search) return searchWithoutCurrentIndex(repository, token, actor, treeOid, manifest, revision, search, page);
     // Keep cold session verification and live Markdown parsing in separate requests.
     if (!cursor && treeOid) return { liveTree: treeOid };
   }
 
-  if (search) return { refreshing: true };
   const live = await githubQuery<TreeResult>(dashboardTreeQuery, repository, token, variables);
   assertPrivateBranch(live);
   const tree = live.object;
@@ -234,10 +383,8 @@ export async function loadEditorialBatch(
   if (requiresMatch && expected && expected !== revision) return null;
   if (initial && expected === revision) return { revision, unchanged: true };
 
-  const articles: EditorialBatch['articles'] = [];
-  const hubs: EditorialBatch['hubs'] = [];
   const entries = tree?.entries;
-  if (!tree || !entries) return { revision, articles, hubs, nextCursor: null };
+  if (!tree || !entries) return { revision, articles: [], hubs: [], nextCursor: null };
 
   // Walk Git tree order, looking one valid draft ahead to detect another page.
   const batch: TreeEntry[] = [];
@@ -248,24 +395,9 @@ export async function loadEditorialBatch(
     if (batch.length === EDITORIAL_DISPLAY_SIZE) break;
     batch.push(entry);
   }
-  if (!batch.length) return { revision, articles, hubs, nextCursor: null };
-
-  const fields = batch.map(({ oid }, index) => `a${index}:object(oid:"${oid}"){... on Blob{text isTruncated}}`).join('\n');
-  const blobs = await githubQuery<Record<string, GitHubTextBlob | null>>(
-    `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
-    repository, token,
-  );
-  for (const [index, file] of batch.entries()) {
-    const text = blobText(blobs[`a${index}`]);
-    if (text === null) throw new Error('GitHub returned incomplete article content.');
-    const { article, hub } = draftSummary(`${editorialDirectory}/${file.name}`, text);
-    if (!canAccessEditorialMetadata(article.data, actor)) continue;
-    if (hub) hubs.push(hub);
-    articles.push(article);
-  }
-
+  const summaries = await liveDraftSummaries(repository, token, actor, batch);
   const nextOffset = offset + batch.length;
-  return { revision, articles, hubs, nextCursor: available > nextOffset ? { tree: tree.oid, offset: nextOffset } : null };
+  return { revision, ...summaries, nextCursor: available > nextOffset ? { tree: tree.oid, offset: nextOffset } : null };
 }
 
 function assertPrivateBranch(result: TreeResult) {

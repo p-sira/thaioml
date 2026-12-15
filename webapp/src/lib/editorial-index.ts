@@ -41,6 +41,14 @@ export interface IndexEntry extends EditorialArticle {
   collection?: EditorialCollectionMembership;
 }
 
+export interface IndexDelta {
+  tree: string | null;
+  removed: string[];
+  entries: IndexEntry[];
+}
+
+export const maxIndexDeltaEntries = 100;
+
 export interface IndexManifest {
   version: number;
   tree: string | null;
@@ -52,6 +60,7 @@ export interface IndexManifest {
   search?: string[];
   scopedDashboards?: Record<ScopedDashboardField, Record<string, string>>;
   assignedDashboards?: Record<string, Record<string, string>>;
+  delta?: IndexDelta;
 }
 
 function validAssignedDashboards(value: unknown) {
@@ -69,6 +78,16 @@ function validScopedDashboards(value: NonNullable<IndexManifest['scopedDashboard
   });
 }
 
+function validDelta(delta: IndexDelta) {
+  if (!delta || (delta.tree !== null && (typeof delta.tree !== 'string' || !gitOid.test(delta.tree))) ||
+    !Array.isArray(delta.removed) || !Array.isArray(delta.entries) ||
+    delta.removed.length + delta.entries.length > maxIndexDeltaEntries ||
+    !delta.removed.every(path => typeof path === 'string' && isEditorialDraftPath(path)) ||
+    !delta.entries.every(validIndexEntry)) return false;
+  const paths = [...delta.removed, ...delta.entries.map(entry => entry.path)];
+  return new Set(paths).size === paths.length;
+}
+
 export function parseManifest(text: string | null, allowLegacy = false): IndexManifest | null {
   if (text === null) return null;
   try {
@@ -83,6 +102,7 @@ export function parseManifest(text: string | null, allowLegacy = false): IndexMa
       (manifest.dashboard !== undefined && (typeof manifest.dashboard !== 'string' || !gitOid.test(manifest.dashboard))) ||
       (manifest.dashboardFormat !== undefined && manifest.dashboardFormat !== 1) ||
       (manifest.assignedDashboards !== undefined && !validAssignedDashboards(manifest.assignedDashboards)) ||
+      (manifest.delta !== undefined && (manifest.version !== indexVersion || !validDelta(manifest.delta))) ||
       (manifest.concepts !== undefined && (!Array.isArray(manifest.concepts) || manifest.concepts.length !== manifest.shards.length ||
         !manifest.concepts.every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string' && /^\d+$/.test(id)))))) return null;
     return manifest;
@@ -93,17 +113,20 @@ export function parseManifest(text: string | null, allowLegacy = false): IndexMa
 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string');
 
+function validIndexEntry(entry: IndexEntry) {
+  return entry && typeof entry.path === 'string' && isEditorialDraftPath(entry.path) &&
+    entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data) &&
+    validateArticleSynonyms(entry.data.synonyms) &&
+    (entry.collection === undefined || entry.collection?.hubPath === entry.path &&
+      strings(entry.collection.collection?.path) && strings(entry.collection.collection?.type) &&
+      strings(entry.collection.targets));
+}
+
 export function parseShard(text: string, expectedCount: number): IndexEntry[] | null {
   try {
     const entries = JSON.parse(text) as IndexEntry[];
     if (!Array.isArray(entries) || entries.length !== expectedCount ||
-      !entries.every(entry => entry && typeof entry.path === 'string' &&
-        isEditorialDraftPath(entry.path) &&
-        entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data) &&
-        validateArticleSynonyms(entry.data.synonyms) &&
-        (entry.collection === undefined || entry.collection?.hubPath === entry.path &&
-          strings(entry.collection.collection?.path) && strings(entry.collection.collection?.type) &&
-          strings(entry.collection.targets)))) return null;
+      !entries.every(validIndexEntry)) return null;
     return entries;
   } catch {
     return null;

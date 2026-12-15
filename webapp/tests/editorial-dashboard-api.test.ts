@@ -124,14 +124,132 @@ it('falls back to the first verified shard when the dashboard blob is unavailabl
   expect(query).toHaveBeenCalledTimes(1);
 });
 
-it('requests an index refresh instead of searching obsolete alias metadata', async () => {
+const treeEntry = (name: string, oid: string) => ({ name, oid, type: 'blob', mode: 0o100644 });
+const blob = (title: string, active_author = 'user_viewer', synonyms: string[] = []) => ({
+  text: `---\ntitle: ${title}\nactive_author: ${active_author}\nsynonyms: ${JSON.stringify(synonyms)}\n---\n`, isTruncated: false,
+});
+
+it('searches current draft metadata when the index has an obsolete schema', async () => {
   query.mockResolvedValueOnce({
     ...indexed,
     manifest: { text: JSON.stringify({ version: 3, tree, count: 1, shards: [shard] }) },
-  });
+  }).mockResolvedValueOnce({ current: { oid: tree, entries: [treeEntry('sample.md', shard)] } })
+    .mockResolvedValueOnce({ a0: blob('Current title', 'user_viewer', ['alias']) });
   expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author'] }, null, 'alias'))
-    .toEqual({ refreshing: true });
+    .toMatchObject({ articles: [{ path: article.path, data: { title: 'Current title', synonyms: ['alias'] } }], nextCursor: null });
+  expect(query).toHaveBeenCalledTimes(3);
+});
+
+it('searches unchanged drafts during publication without returning the removed draft', async () => {
+  const { studioArticles } = await import('@/lib/studio-articles');
+  const nextTree = 'e'.repeat(40);
+  const removed = { path: 'editorial/abscess.md', data: { title: 'Mastitis abscess' } };
+  const kept = { path: 'editorial/mastitis.md', data: { title: 'Mastitis' } };
+  const oldFiles = [treeEntry('abscess.md', '1'.repeat(40)), treeEntry('mastitis.md', '2'.repeat(40))];
+  query.mockResolvedValueOnce({ ...indexed, object: { oid: nextTree }, manifest: { ...indexed.manifest,
+    text: JSON.stringify({ version: indexVersion, tree, count: 2, shards: [shard] }),
+  } }).mockResolvedValueOnce({ current: { oid: nextTree, entries: [oldFiles[1]] }, prior: { oid: tree, entries: oldFiles } })
+    .mockResolvedValueOnce({ shard: { oid: shard, text: JSON.stringify([removed, kept]), isTruncated: false } });
+  const response = await studioArticles(new Request('https://example.com/api/studio/articles?q=mastitis'),
+    async () => ({ id: 'user_viewer', publicMetadata: { roles: ['editor'] } }));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ articles: [kept], nextCursor: null });
+  expect(response.headers.get('X-Studio-Shard')).toBeNull();
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+});
+
+it('uses the atomic publication delta for search and browsing without fetching either full tree', async () => {
+  const nextTree = 'e'.repeat(40);
+  const removed = { path: 'editorial/abscess.md', data: { title: 'Mastitis abscess' } };
+  const kept = { path: 'editorial/mastitis.md', data: { title: 'Mastitis' } };
+  const data = { ...indexed, object: { oid: nextTree }, manifest: { ...indexed.manifest,
+    text: JSON.stringify({ version: indexVersion, tree, count: 2, shards: [shard], dashboard,
+      delta: { tree: nextTree, removed: [removed.path], entries: [] } }),
+  }, shard: { oid: shard, text: JSON.stringify([removed, kept]), isTruncated: false } };
+  const actor = { userId: 'user_viewer', roles: ['editor'] };
+  query.mockResolvedValueOnce(data).mockResolvedValueOnce({ shard: data.shard });
+  expect(await loadEditorialBatch(actor, null, 'mastitis')).toMatchObject({ articles: [kept], nextCursor: null });
+  expect(query).toHaveBeenCalledTimes(2);
+  query.mockClear();
+  query.mockResolvedValueOnce(data);
+  expect(await loadEditorialBatch(actor, null)).toMatchObject({ articles: [kept], nextCursor: null });
   expect(query).toHaveBeenCalledTimes(1);
+});
+
+it('applies current delta entries before stale shards and rechecks assignment access', async () => {
+  const nextTree = 'e'.repeat(40);
+  const revoked = { path: 'editorial/revoked.md', data: { title: 'Mastitis', active_author: 'user_viewer' } };
+  const updated = { path: 'editorial/updated.md', data: { title: 'New title', synonyms: ['Mastitis'], active_author: 'user_viewer' } };
+  const added = { path: 'editorial/new.md', data: { title: 'New Mastitis', active_author: 'user_viewer' } };
+  const kept = { path: article.path, data: { title: 'Mastitis', active_author: 'user_viewer' } };
+  const oldEntries = [revoked, { ...updated, data: { title: 'Old title', active_author: 'user_other' } }, kept];
+  const data = { ...indexed, object: { oid: nextTree }, manifest: { ...indexed.manifest,
+    text: JSON.stringify({ version: indexVersion, tree, count: 3, shards: [shard],
+      delta: { tree: nextTree, removed: [], entries: [updated, added, { ...revoked, data: { ...revoked.data, active_author: 'user_other' } }] } }),
+  } };
+  const actor = { userId: 'user_viewer', roles: ['author'] };
+  query.mockResolvedValueOnce(data);
+  const first = await loadEditorialBatch(actor, null, 'mastitis');
+  expect(first).toMatchObject({ articles: [updated, added], nextCursor: { tree: nextTree, offset: 20 } });
+  expect(query).toHaveBeenCalledTimes(1);
+  if (!first || !('articles' in first) || !('revision' in first)) throw new Error('Missing batch');
+  query.mockResolvedValueOnce(data).mockResolvedValueOnce({ shard: { oid: shard, text: JSON.stringify(oldEntries), isTruncated: false } });
+  const second = await loadEditorialBatch(actor, first.nextCursor, 'mastitis', false, { revision: first.revision, differential: false, skip: new Set([0]) });
+  expect(second).toMatchObject({ articles: [kept], nextCursor: null });
+  expect(second).not.toHaveProperty('shard');
+  expect(query).toHaveBeenCalledTimes(3);
+});
+
+it('includes new aliases and assignments, never exposes stale assignments, and paginates unchanged matches', async () => {
+  const { editorialSearchFilter } = await import('@/lib/editorial-search');
+  const nextTree = 'e'.repeat(40);
+  const previous = [treeEntry('changed.md', '1'.repeat(40)), treeEntry('kept.md', '2'.repeat(40)), treeEntry('revoked.md', '3'.repeat(40))];
+  const files = [treeEntry('changed.md', '4'.repeat(40)), previous[1], treeEntry('new.md', '5'.repeat(40)), treeEntry('revoked.md', '6'.repeat(40))];
+  const kept = { path: 'editorial/kept.md', data: { title: 'Mastitis', active_author: 'user_viewer' } };
+  const old = { ...indexed, object: { oid: nextTree }, manifest: { ...indexed.manifest, text: JSON.stringify({
+    version: indexVersion, tree, count: 3, shards: [shard], search: [editorialSearchFilter(['Mastitis'])],
+  }) } };
+  const trees = { current: { oid: nextTree, entries: files }, prior: { oid: tree, entries: previous } };
+  const actor = { userId: 'user_viewer', roles: ['author'] };
+  query.mockResolvedValueOnce(old).mockResolvedValueOnce(trees).mockResolvedValueOnce({
+    a0: blob('Changed', 'user_viewer', ['Mastitis']), a1: blob('New Mastitis'), a2: blob('Confidential', 'user_other'),
+  });
+  const first = await loadEditorialBatch(actor, null, 'mastitis');
+  expect(first).toMatchObject({ articles: [
+    { path: 'editorial/changed.md', data: { title: 'Changed', synonyms: ['Mastitis'] } },
+    { path: 'editorial/new.md', data: { title: 'New Mastitis' } },
+  ], nextCursor: { tree: nextTree, offset: 20 } });
+  if (!first || !('articles' in first) || !('revision' in first)) throw new Error('Missing batch');
+  query.mockResolvedValueOnce(old).mockResolvedValueOnce(trees).mockResolvedValueOnce({ shard: { oid: shard, isTruncated: false,
+    text: JSON.stringify([{ path: 'editorial/changed.md', data: { title: 'Old', active_author: 'user_other' } }, kept,
+      { path: 'editorial/revoked.md', data: { title: 'Confidential Mastitis', active_author: 'user_viewer' } }]),
+  } });
+  const second = await loadEditorialBatch(actor, first.nextCursor, 'mastitis', false, { revision: first.revision, differential: false, skip: new Set([0]) });
+  expect(second).toMatchObject({ articles: [kept], nextCursor: null });
+  expect(second).not.toHaveProperty('shard');
+});
+
+it('does not let an old search filter exclude a newly added matching alias', async () => {
+  const { editorialSearchFilter } = await import('@/lib/editorial-search');
+  const nextTree = 'e'.repeat(40);
+  query.mockResolvedValueOnce({ ...indexed, object: { oid: nextTree }, manifest: { ...indexed.manifest, text: JSON.stringify({
+    version: indexVersion, tree, count: 1, shards: [shard], search: [editorialSearchFilter(['unrelated'])],
+  }) } }).mockResolvedValueOnce({ current: { oid: nextTree, entries: [treeEntry('sample.md', '1'.repeat(40))] },
+    prior: { oid: tree, entries: [treeEntry('sample.md', '2'.repeat(40))] },
+  }).mockResolvedValueOnce({ a0: blob('Updated', 'user_viewer', ['Mastitis']) });
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author'] }, null, 'mastitis'))
+    .toMatchObject({ articles: [{ path: article.path, data: { synonyms: ['Mastitis'] } }], nextCursor: null });
+});
+
+it('uses current draft metadata when a prior shard is missing or contains inconsistent paths', async () => {
+  const nextTree = 'e'.repeat(40);
+  const entries = [treeEntry('sample.md', '1'.repeat(40))];
+  query.mockResolvedValueOnce({ ...indexed, object: { oid: nextTree } })
+    .mockResolvedValueOnce({ current: { oid: nextTree, entries }, prior: { oid: tree, entries } })
+    .mockResolvedValueOnce({ shard: { oid: shard, text: JSON.stringify([{ ...article, path: 'editorial/other.md' }]), isTruncated: false } })
+    .mockResolvedValueOnce({ a0: blob('Live title') });
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['author'] }, null, 'live'))
+    .toMatchObject({ articles: [{ path: article.path, data: { title: 'Live title' } }], nextCursor: null });
 });
 
 it('skips unrelated shards for a search and authorizes the selected shard', async () => {

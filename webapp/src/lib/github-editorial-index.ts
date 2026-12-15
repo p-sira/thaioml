@@ -1,6 +1,6 @@
 import type { Octokit } from 'octokit';
-import { buildEditorialIndex, type DraftTree } from './editorial-index-build';
-import { draftFilename, editorialDirectory, gitOid, indexDirectory, isEditorialDraftPath, manifestPath, parseManifest, shardPath } from './editorial-index';
+import { buildEditorialIndex, indexedDraft, type DraftTree } from './editorial-index-build';
+import { draftFilename, editorialDirectory, gitOid, indexDirectory, indexJson, isEditorialDraftPath, manifestPath, maxIndexDeltaEntries, parseManifest, shardPath, type IndexEntry, type IndexManifest } from './editorial-index';
 import { editorialBranch, githubToken, type Repository } from './github-config';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
 import { commitFiles, gitBlobSha, readGitBlob, type CommitIdentity, type GitChange, type GitTree } from './github-media';
@@ -73,6 +73,24 @@ async function readShards(repository: Repository, head: string, pages: number[])
   return result;
 }
 
+/** The staged Git tree differs from its pinned parent only by these changes. */
+function indexDelta(manifest: IndexManifest, parent: string | null, tree: string | null, changes: GitChange[]) {
+  if (manifest.tree !== parent && manifest.delta?.tree !== parent) return null;
+  if ((tree !== null && !gitOid.test(tree)) || (parent !== null && !gitOid.test(parent))) return null;
+  const drafts = changes.filter(change => change.path === editorialDirectory || change.path.startsWith(`${editorialDirectory}/`));
+  if (!drafts.length || drafts.some(change => !isEditorialDraftPath(change.path) || (change.content === undefined && change.bytes !== null))) return null;
+  const prior = manifest.tree === parent ? undefined : manifest.delta;
+  const entries = new Map<string, IndexEntry | null>(prior?.removed.map(path => [path, null]));
+  for (const entry of prior?.entries ?? []) entries.set(entry.path, entry);
+  for (const change of drafts) entries.set(change.path, change.content === undefined ? null : indexedDraft(change.path, change.content));
+  if (entries.size > maxIndexDeltaEntries) return null;
+  const delta = tree === manifest.tree ? undefined : {
+    tree, removed: [...entries].filter(([, entry]) => entry === null).map(([path]) => path),
+    entries: [...entries.values()].filter((entry): entry is IndexEntry => entry !== null),
+  };
+  return [{ path: manifestPath, content: indexJson({ ...manifest, delta }) }];
+}
+
 export async function commitEditorialFiles(
   client: Octokit, repository: Repository, head: string, changes: GitChange[], message: string, identity: CommitIdentity,
   report?: (stage: string) => void,
@@ -92,13 +110,14 @@ export async function commitEditorialFiles(
         changed.set(change.path.slice(editorialDirectory.length + 1), change.content);
       }
     }
+    const removesDraft = changes.some(change => isEditorialDraftPath(change.path) && change.bytes === null);
     const priorIndex = async () => {
       if (!manifest) return undefined;
       const oid = await draftDirectoryOid(client, repository, baseTree);
       return {
         manifest,
         // Keep stale shard counts for cleanup, but never reuse stale summaries.
-        tree: oid === manifest.tree ? await draftTree(client, repository, oid) : { oid, files: [] },
+        tree: oid === manifest.tree && !removesDraft ? await draftTree(client, repository, oid) : { oid, files: [] },
         readShards: (pages: number[]) => readShards(repository, head, pages),
       };
     };
@@ -106,6 +125,10 @@ export async function commitEditorialFiles(
       stagedTree.then(root => draftDirectoryOid(client, repository, root)),
       priorIndex(),
     ]);
+    if (previous && oid !== previous.tree.oid && (removesDraft || previous.tree.oid !== previous.manifest.tree)) {
+      const delta = indexDelta(previous.manifest, previous.tree.oid, oid, changes);
+      if (delta) return delta;
+    }
     // Replacing one regular draft preserves Git's directory ordering. Reuse
     // the pinned listing and take the new directory SHA from GitHub.
     let tree: DraftTree | undefined;
@@ -124,6 +147,10 @@ export async function commitEditorialFiles(
     const indexChanges = await buildEditorialIndex(tree, files => readDrafts(client, repository, files, changed), previous, {
       pages: 4, drafts: 10,
     });
+    if (!indexChanges.length && previous && oid !== previous.tree.oid) {
+      const delta = indexDelta(previous.manifest, previous.tree.oid, oid, changes);
+      if (delta) return delta;
+    }
     if (!indexChanges.some(change => change.content === null)) return indexChanges;
     const existing = await indexContent(client, repository, indexDirectory, head);
     const paths = new Set(Array.isArray(existing) ? existing.map(file => file.path) : []);

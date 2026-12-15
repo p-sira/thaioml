@@ -11,6 +11,7 @@ import type { EditorialBatch } from '@/lib/editorial';
 import { inspectImage } from '@/lib/image-bytes';
 import { indexJson, indexVersion, manifestPath, shardPath } from '@/lib/editorial-index';
 import { gitBlobSha } from '@/lib/github-media';
+import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { mediaPath, privateMediaFile, publicMediaFile } from '@/lib/article-media';
 import { isArticleAssignedTo } from '@/lib/editorial';
 
@@ -377,6 +378,41 @@ describe('Editorial server actions', () => {
     expect(JSON.parse(shard.content)).toMatchObject([{ path: draftPath, data: { title: 'Updated' } }, other]);
     expect(JSON.parse(updated.content)).toMatchObject({ tree: nextOid, shards: [gitBlobSha(Buffer.from(shard.content))] });
     expect(JSON.parse(updated.content)).not.toHaveProperty('dashboard');
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes and extends a tree-bound index delta in the same atomic commit', async () => {
+    const nextOid = 'b'.repeat(40);
+    const afterEdit = 'c'.repeat(40);
+    const head = 'd'.repeat(40);
+    const repository = { owner: 'test-owner', repo: 'private-drafts' };
+    const identity = { name: 'Editor', email: 'editor@example.com' };
+    const manifest = { version: indexVersion, tree: treeOid, count: 5239, shards: Array(262).fill('e'.repeat(40)) };
+    const manifestContent = (value: unknown) => ({ data: { ...stored(JSON.stringify(value)).data, encoding: 'base64' } });
+    getContent.mockResolvedValueOnce(manifestContent(manifest));
+    getTree.mockResolvedValueOnce({ data: { tree: [{ path: 'editorial', type: 'tree', sha: treeOid }] } });
+    createTree.mockResolvedValueOnce({ data: { ...stagedRoot, tree: [{ path: 'editorial', type: 'tree', sha: nextOid }] } });
+    await commitEditorialFiles(mockClient as unknown as Octokit, repository, head,
+      [{ path: articlePath, content: draft }, { path: draftPath, bytes: null }], 'Publish', identity);
+    expect(getTree).toHaveBeenCalledTimes(1);
+    expect(fetchGitHub).not.toHaveBeenCalled();
+    const published = JSON.parse(createTree.mock.calls[1][0].tree[0].content);
+    expect(published).toEqual({ ...manifest, delta: { tree: nextOid, removed: [draftPath], entries: [] } });
+    expect(createCommit).toHaveBeenCalledTimes(1);
+    expect(updateRef).toHaveBeenCalledTimes(1);
+
+    jest.clearAllMocks();
+    getContent.mockResolvedValueOnce(manifestContent(published));
+    getTree.mockResolvedValueOnce({ data: { tree: [{ path: 'editorial', type: 'tree', sha: nextOid }] } });
+    createTree.mockResolvedValueOnce({ data: { ...stagedRoot, tree: [{ path: 'editorial', type: 'tree', sha: afterEdit }] } });
+    const changedPath = 'editorial/mastitis.md';
+    await commitEditorialFiles(mockClient as unknown as Octokit, repository, head,
+      [{ path: changedPath, content: matter.stringify('', { title: 'Mastitis', active_author: 'user_viewer' }) }], 'Save', identity);
+    expect(getTree).toHaveBeenCalledTimes(1);
+    expect(fetchGitHub).not.toHaveBeenCalled();
+    expect(JSON.parse(createTree.mock.calls[1][0].tree[0].content)).toMatchObject({ ...manifest,
+      delta: { tree: afterEdit, removed: [draftPath], entries: [{ path: changedPath, data: { title: 'Mastitis', active_author: 'user_viewer' } }] },
+    });
     expect(updateRef).toHaveBeenCalledTimes(1);
   });
 
