@@ -53,7 +53,7 @@ Follow the [Anatomy Article Guideline](/guidelines/anatomy-article-guideline) fo
 
 ### Evidence details
 
-Keep the main teaching text focused on clinically meaningful findings, their magnitude when relevant, and their interpretation. Diagnostic cutoffs, doses, timing, actionable risks, calculations, monitoring intervals, and other values needed to apply the teaching must remain in the main text with their applicable scope. For statistics and evidence-based medicine topics, also retain the statistical information necessary to understand the concept in the main text.
+Keep the main teaching text focused on clinically meaningful findings, their magnitude when relevant, and their interpretation. Diagnostic cutoffs, urgent treatment doses and timing, actionable risks, calculations, critical monitoring intervals, and other values needed to apply the teaching must remain in the main text with their applicable scope. Routine administration details may use the treatment-details mark described below. For statistics and evidence-based medicine topics, also retain the statistical information necessary to understand the concept in the main text.
 
 Preserve supporting study-level numerical and methodological details (effect estimates, confidence intervals, p-values, sample sizes, and heterogeneity) in a local evidence group when they are not necessary to follow the main teaching.
 
@@ -65,6 +65,14 @@ Preserve supporting study-level numerical and methodological details (effect est
 ### Information markers
 
 Use the inline information marker in Studio for short contextual qualifications. Select the standardized **Institution dependent** category when reviewed guidance supports a practice but local policies may differ. Keep the clinical decision and its citations in the main text; use the marker for the explanation, not for essential thresholds, doses or instructions. In Markdown, the equivalent is `<span data-article-info="institution-dependent" data-info-text="Explanation.">i</span>`.
+
+### Treatment details
+
+Select a drug, combination regimen or procedure in the teaching text and use **Add / edit treatment details** in Studio. Enter concise administration instructions and select at least one supporting reference from the article. Double-click or double-tap the marked occurrence to revise or remove its details. The same drug can have different annotations for different indications. Keep ordinary terminology links: the public popup combines available concept abstracts with the local treatment details and source links.
+
+Include dose, route, frequency, duration, preparation or routine monitoring only when useful and supported by authoritative guidance for the relevant population. Distinguish Thai recommendations from international guidance when they differ. Keep treatment selection, indications, critical thresholds, urgent treatment instructions, contraindications and essential safety precautions visible in the main text, even if repeated in the annotation. Specify population and regimen context; do not imply a universal dose or add dosing indiscriminately. Use plain text with short separate lines where helpful; the printed article includes these details.
+
+For Markdown mode, the occurrence-specific format is `<span data-treatment-details="Administration details" data-treatment-refs="source-id">drug or regimen</span>`. Reference IDs must already exist in the article's reference list. Encode line breaks as `&#10;` and escape attribute characters. Avoid nesting treatment marks or including essential clinical instructions only in a popup.
 
 ### Examples
 

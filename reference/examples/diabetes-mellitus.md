@@ -133,7 +133,7 @@ Diagnostic thresholds for **nonpregnant adults**: [@niddk-diagnosis]
 - Establish an **individualized care plan**: nutrition, physical activity, prescribed medicines and glucose monitoring. [@niddk-management]
   - **Type 1 requires insulin**; type 2 therapy depends on the patient's needs. [@niddk-overview; @niddk-management]
   - Consult the [Thai national diabetes guideline](https://dmthai.org/new/index.php/activities-and-news/news-pr/naewthang-wech-ptibati-sahrab-rokh-bea-hwan-2566-chbab-prabprung-kph-67) for local treatment pathways.
-  - Review **Metformin** eligibility and alternatives using that guideline; a terminology link is not a prescribing recommendation.
+  - Review <span data-treatment-details="Administration: individualize the regimen to kidney function and tolerability.&#10;Consult the Thai guideline for dose adjustment and follow-up." data-treatment-refs="thai-cpg-2023">**Metformin**</span> eligibility and alternatives using that guideline; a terminology link is not a prescribing recommendation.
 - Follow the **ABCs**: <span data-text-color="accent" class="theme-text theme-text-accent">A1c, blood pressure and cholesterol</span>, plus smoking cessation. [@niddk-management]
   - **HbA1c &lt; 7%** is a common goal; <span data-text-color="red" class="theme-text theme-text-red">individualize the target</span> according to patient circumstances. [@niddk-management]
 

@@ -341,6 +341,11 @@ body {
 .tippy-box[data-theme~="article-abstract"] > .tippy-content {
   padding: 0.75rem 0.875rem;
 }
+.tippy-box[data-theme~="article-abstract"][role="dialog"] > .tippy-content {
+  max-height: min(70dvh, 30rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .article-preview-title {
   display: block;
   color: var(--md-default-fg-color--dark);
@@ -352,6 +357,37 @@ body {
   margin: 0;
   font-size: 0.8125rem;
   line-height: 1.5;
+}
+.article-preview-treatment {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.article-preview-abstract + .article-preview-title {
+  margin-top: 0.625rem;
+}
+.article-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  margin-top: 0.625rem;
+  font-size: 0.8125rem;
+}
+.article-preview-actions a {
+  color: var(--md-link-fg-color);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.article-treatment-details {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.18em;
+}
+.article-treatment-details:focus-visible,
+.article-preview-actions a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .article-info-marker {
@@ -453,6 +489,14 @@ body {
   .article-page .article-info-marker::after {
     content: " (" attr(data-info-label) ": " attr(data-info-text) ")";
     font: 9pt/1.4 system-ui, sans-serif;
+  }
+  .article-treatment-details {
+    text-decoration: none;
+  }
+  .article-treatment-details::after {
+    content: " (Treatment details: " attr(data-treatment-details) "; References: " attr(data-treatment-reference-numbers) ")";
+    font: 9pt/1.4 system-ui, sans-serif;
+    white-space: pre-wrap;
   }
   .article-page .article-disclosure > details > summary { display: none !important; }
   .article-page .article-disclosure > details::details-content { display: block; content-visibility: visible; }

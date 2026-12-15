@@ -4,6 +4,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { MarkdownNodeSpec } from 'tiptap-markdown';
 import { citationSyntax, installCitationRule, numberReferences } from '@/lib/citations';
+import { editorEvidenceGroups } from './TreatmentDetails';
 
 export function editorCitationGroups(doc: ProseMirrorNode): string[][] {
   const groups: string[][] = [];
@@ -50,7 +51,7 @@ export const Citation = Node.create({
     return [new Plugin({
       props: {
         decorations(state) {
-          const numbers = numberReferences([], editorCitationGroups(state.doc));
+          const numbers = numberReferences([], editorEvidenceGroups(state.doc));
           const decorations: Decoration[] = [];
           state.doc.descendants((node, pos) => {
             if (node.type.name === 'citation') decorations.push(Decoration.node(pos, pos + node.nodeSize, {

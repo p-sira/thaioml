@@ -2,7 +2,7 @@ import { remarkArticleData } from './remark-article-document';
 import type { Plugin } from 'unified';
 import type { Root, Text, PhrasingContent, RootContent, Paragraph, Link } from 'mdast';
 import type { Parent } from 'unist';
-import { citationMarkdown, citationErrors, numberReferences, type ArticleReference } from './citations';
+import { citationMarkdown, citationErrors, treatmentDetailsOccurrences, numberReferences, type ArticleReference } from './citations';
 
 /** Produce ordinary static HTML through the MDX AST; reference text is never HTML. */
 export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
@@ -12,9 +12,25 @@ export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
   const occurrences = new Map<string, string[]>();
   let occurrence = 0;
   const pending: { node: Parent; ids: string[]; anchors: string[] }[] = [];
+  const treatments: { properties: Record<string, unknown>; ids: string[] }[] = [];
 
-  function transform(parent: Parent) {
-    if (['link', 'linkReference', 'code', 'inlineCode'].includes(parent.type)) return;
+  function transform(parent: Parent, insideLink = false) {
+    if (['code', 'inlineCode'].includes(parent.type)) return;
+    const properties = (parent.data as { hProperties?: Record<string, unknown> } | undefined)?.hProperties;
+    const treatmentRefs = properties?.['data-treatment-refs'];
+    if (properties && typeof treatmentRefs === 'string') {
+      const ids = treatmentRefs.split(' ');
+      groups.push(ids);
+      const anchor = `treatment-${treatments.length + 1}`;
+      properties.id = anchor;
+      for (const id of ids) occurrences.set(id, [...(occurrences.get(id) ?? []), anchor]);
+      treatments.push({ properties, ids });
+    }
+    // Link labels cannot contain inline citations, but may contain treatment marks.
+    if (insideLink || ['link', 'linkReference'].includes(parent.type)) {
+      for (const child of parent.children) if ('children' in child) transform(child as Parent, true);
+      return;
+    }
     parent.children = parent.children.flatMap(node => {
       if (node.type !== 'text') {
         if ('children' in node) transform(node as Parent);
@@ -42,11 +58,20 @@ export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
     });
   }
   transform(tree);
+  // A malformed raw mark must never disappear silently at publication.
+  if (/data-treatment-/i.test(source)) {
+    const expected = treatmentDetailsOccurrences(source).map(({ value }) => value);
+    const rendered = treatments.map(({ properties, ids }) => ({ details: properties['data-treatment-details'], referenceIds: ids }));
+    if (JSON.stringify(expected) !== JSON.stringify(rendered)) file.fail('Treatment details markup cannot be rendered without losing evidence.');
+  }
   const errors = citationErrors(data.references, groups);
   if (errors.length) file.fail(errors.join('\n'));
   const references = (data.references ?? []) as ArticleReference[];
   if (!references.length) return;
   const numbers = numberReferences(references, groups);
+  for (const { properties, ids } of treatments) {
+    properties['data-treatment-reference-numbers'] = ids.map(id => numbers.get(id)).join(' ');
+  }
   const referenceById = new Map(references.map(reference => [reference.id, reference]));
   for (const { node, ids, anchors } of pending) {
     node.children = [

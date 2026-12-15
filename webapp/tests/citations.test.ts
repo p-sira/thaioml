@@ -1,6 +1,7 @@
 import { citationGroups, citationErrors, numberReferences, validateCitationDocument } from '@/lib/citations';
 import { remarkCitations } from '@/lib/remark-citations';
 import { stringifyArticleDocument } from '@/lib/article-document';
+import { parseTreatmentDetailsOpening, treatmentDetailsMarkdownOpening } from '@/lib/treatment-details';
 import type { Root } from 'mdast';
 
 const references = [{ id: 'a', text: 'First source.' }, { id: 'b', text: 'Second source.' }, { id: 'unused', text: 'Additional reading.' }];
@@ -30,6 +31,36 @@ describe('Article citations', () => {
     expect(() => validateCitationDocument(stringifyArticleDocument('[@missing]', { references: 'invalid' }))).toThrow('references must be an array');
     expect(() => validateCitationDocument('---\nreferences: []\n---\nBody')).toThrow('not in frontmatter');
     expect(() => validateCitationDocument('Uncited legacy document.')).not.toThrow();
+  });
+
+  it('round-trips treatment details and counts their references in teaching order', () => {
+    const value = { details: 'Dose: 5 mg\nCompare < 10 & "adjust" | path\\name.', referenceIds: ['b', 'a'] };
+    const open = treatmentDetailsMarkdownOpening({ ...value, referenceIds: ['b', 'a', 'b'] });
+    expect(open).toContain('&#10;');
+    expect(open).toContain('&#124;');
+    expect(parseTreatmentDetailsOpening(open)).toEqual(value);
+    const mark = open + '**Drug** and [drug](snomed:123)</span>';
+    expect(citationGroups(`${mark} [@a].\n\n\`${mark}\`\n\n\`\`\`md\n${mark}\n\`\`\``)).toEqual([['b', 'a'], ['a']]);
+    expect(() => validateCitationDocument(stringifyArticleDocument(mark, { references }))).not.toThrow();
+    expect(() => validateCitationDocument(stringifyArticleDocument(mark, { references: [references[0]] }))).toThrow('Missing reference: b');
+  });
+
+  it('rejects malformed and nested treatment annotations without interpreting their contents as HTML', () => {
+    const open = treatmentDetailsMarkdownOpening({ details: 'Details', referenceIds: ['a'] });
+    const malformed = [
+      open + 'Drug',
+      open + open + 'Drug</span></span>',
+      open + '</span>',
+      '**' + open + 'Drug** more</span>',
+      open + 'Drug [@a]</span>',
+      '<span data-treatment-details="Details" data-treatment-refs="">Drug</span>',
+      '<span data-treatment-details="Details" data-treatment-refs="a" onclick="alert(1)">Drug</span>',
+    ];
+    for (const mark of malformed) {
+      expect(() => validateCitationDocument(stringifyArticleDocument(mark, { references }))).toThrow(/treatment details/i);
+    }
+    expect(() => treatmentDetailsMarkdownOpening({ details: 'Dose', referenceIds: [] })).toThrow('at least one reference');
+    expect(() => treatmentDetailsMarkdownOpening({ details: 'x'.repeat(4001), referenceIds: ['a'] })).toThrow('1–4000');
   });
 
   it('preserves literal escaped citations and generates numbered links and backlinks with safe text nodes', () => {

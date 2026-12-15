@@ -134,3 +134,27 @@ def test_unsupported_media_never_reaches_auto_link_model():
         with pytest.raises(ValueError, match="Unsupported article media"):
             auto_link_terms("![Image](https://example.org/photo.jpg)", MagicMock())
         model.assert_not_called()
+
+
+def test_auto_link_uses_treatment_details_as_context_for_visible_terms():
+    body = (
+        '<span data-treatment-details="A proton pump inhibitor&#10;'
+        'Start daily &amp; review." data-treatment-refs="guideline">**PPI**</span>'
+    )
+    terms = [
+        {"original_text": "PPI", "canonical_snomed_term": "Proton pump inhibitor"},
+        {
+            "original_text": "proton pump inhibitor",
+            "canonical_snomed_term": "Proton pump inhibitor",
+        },
+        {"original_text": "guideline", "canonical_snomed_term": "Guideline"},
+    ]
+    (returned_body, links), prompt, calls = run_extraction(body, terms)
+    assert returned_body == body
+    assert (
+        "**PPI** (Treatment details: A proton pump inhibitor Start daily & review."
+        in prompt
+    )
+    assert "data-treatment-" not in prompt
+    assert links == {"PPI": "123 | Proton pump inhibitor"}
+    assert calls == 1

@@ -1,8 +1,65 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { delegate, type Instance, type Props } from 'tippy.js';
+import { delegate, type Instance, type Props, type ReferenceElement } from 'tippy.js';
 import 'tippy.js/dist/tippy.css';
+
+const treatmentMark = '[data-treatment-details][data-treatment-refs]';
+
+function treatmentLinks(reference: Element) {
+  return [...reference.querySelectorAll<HTMLAnchorElement>('a[href]:not([data-reference-preview])')];
+}
+
+function treatmentContent(reference: Element, container: HTMLElement) {
+  const content = document.createElement('div');
+  const heading = (value: string) => {
+    const title = document.createElement('strong');
+    title.className = 'article-preview-title';
+    title.textContent = value;
+    content.append(title);
+  };
+  const paragraph = (value: string, className: string) => {
+    const p = document.createElement('p');
+    p.className = className;
+    p.textContent = value;
+    content.append(p);
+  };
+  for (const link of treatmentLinks(reference)) {
+    const title = link.getAttribute('data-terminology-label') ?? link.getAttribute('data-article-title');
+    if (title) heading(title);
+    const abstract = link.getAttribute('data-article-abstract');
+    if (abstract) paragraph(abstract, 'article-preview-abstract');
+  }
+  heading('Treatment details');
+  paragraph(reference.getAttribute('data-treatment-details') ?? '', 'article-preview-treatment');
+  const actions = document.createElement('div');
+  actions.className = 'article-preview-actions';
+  const ids = reference.getAttribute('data-treatment-refs')?.split(' ') ?? [];
+  const numbers = reference.getAttribute('data-treatment-reference-numbers')?.split(' ') ?? [];
+  ids.forEach((id, index) => {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id)) return;
+    const target = document.getElementById(`reference-${id}`);
+    if (!target || !container.contains(target)) return;
+    const number = numbers[index] || (target.parentElement?.tagName === 'OL' ? String([...target.parentElement.children].indexOf(target) + 1) : id);
+    const link = document.createElement('a');
+    link.href = `#reference-${id}`;
+    link.textContent = `Reference ${number}`;
+    actions.append(link);
+  });
+  for (const original of treatmentLinks(reference)) {
+    // Only navigate to a URL already produced by the article renderer, using
+    // normal anchors rather than executing any authored attribute as code.
+    if (!['http:', 'https:', 'mailto:', 'tel:'].includes(original.protocol)) continue;
+    const link = document.createElement('a');
+    link.href = original.href;
+    link.textContent = `Open ${original.getAttribute('data-article-title') ?? original.getAttribute('data-terminology-label') ?? original.textContent ?? 'article'}`;
+    if (original.target) link.target = original.target;
+    link.rel = 'noopener noreferrer';
+    actions.append(link);
+  }
+  if (actions.childElementCount) content.append(actions);
+  return content;
+}
 
 /**
  * One delegated listener for the entire article. Only anchors annotated by
@@ -15,7 +72,16 @@ export default function ArticleAbstractPreviews({ children, className }: {
   const container = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!container.current) return;
+    const article = container.current;
     let active: Instance | undefined;
+    let pinnedTreatment: Instance | undefined;
+    let focusRequested: Element | undefined;
+    let treatmentOrigin: HTMLElement | undefined;
+    const focusTreatment = (instance: Instance) => {
+      focusRequested = undefined;
+      const target = instance.popper.querySelector<HTMLElement>('.article-preview-actions a');
+      target?.focus();
+    };
     const options: Partial<Props> = {
       theme: 'article-abstract',
       trigger: 'mouseenter focus',
@@ -50,14 +116,97 @@ export default function ArticleAbstractPreviews({ children, className }: {
       },
     };
     const previews = delegate(container.current, {
-      ...options, target: 'a[data-article-abstract], a[data-reference-preview], a[data-terminology-label]',
+      ...options, target: `:is(a[data-article-abstract], a[data-reference-preview], a[data-terminology-label]):not(${treatmentMark} a)`,
     });
     const information = delegate(container.current, {
       ...options, target: 'button[data-article-info][data-info-text]',
       trigger: 'mouseenter focus click', touch: true, delay: [150, 100],
     });
+    const treatments = delegate(article, {
+      ...options, target: treatmentMark,
+      trigger: 'mouseenter focusin click', touch: true, delay: [150, 100],
+      role: 'dialog', aria: { content: null, expanded: false },
+      content: reference => treatmentContent(reference, article),
+      onShow(instance) {
+        options.onShow?.(instance);
+        instance.setContent(treatmentContent(instance.reference, article));
+        instance.popper.querySelector('[role="dialog"]')?.setAttribute('aria-label', 'Treatment details');
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && instance.reference.contains(focused)) treatmentOrigin = focused;
+        else if (focusRequested !== instance.reference) treatmentOrigin = undefined;
+      },
+      onShown(instance) {
+        if (focusRequested === instance.reference) focusTreatment(instance);
+      },
+      onHidden(instance) {
+        options.onHidden?.(instance);
+        if (pinnedTreatment === instance) pinnedTreatment = undefined;
+        if (focusRequested === instance.reference) focusRequested = undefined;
+      },
+    });
+    // Auto-links are resolved after the remark mark is reconstructed. Only
+    // add button semantics to standalone marks; linked ones use their native
+    // anchor for keyboard activation, avoiding nested interactive elements.
+    const prepareTreatmentTargets = () => {
+      article.querySelectorAll<HTMLElement>(treatmentMark).forEach(reference => {
+        const links = treatmentLinks(reference);
+        if (!links.length && !reference.querySelector('a[href], button, input, select, textarea, [tabindex]')) {
+          reference.tabIndex = 0;
+          reference.setAttribute('role', 'button');
+          reference.setAttribute('aria-haspopup', 'dialog');
+        } else {
+          if (reference.getAttribute('role') === 'button') {
+            reference.removeAttribute('tabindex');
+            reference.removeAttribute('role');
+            reference.removeAttribute('aria-haspopup');
+          }
+          links.forEach(link => link.setAttribute('aria-haspopup', 'dialog'));
+        }
+      });
+    };
+    prepareTreatmentTargets();
+    const observer = new MutationObserver(prepareTreatmentTargets);
+    observer.observe(article, { childList: true, subtree: true });
+    const activateTreatment = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>(treatmentMark) : null;
+      if (!target) return;
+      const instance = (target as ReferenceElement)._tippy;
+      if (!instance) return;
+      event.preventDefault();
+      // Native focus/hover and click may schedule competing Tippy updates.
+      // Resolve an explicit activation immediately, including after Escape.
+      instance.clearDelayTimeouts();
+      if (pinnedTreatment === instance && instance.state.isVisible && event.detail !== 0) {
+        instance.hide();
+        return;
+      }
+      pinnedTreatment = instance;
+      if (event.detail === 0) {
+        const origin = event.target instanceof Element ? event.target.closest<HTMLElement>('a[href], [role="button"]') : null;
+        treatmentOrigin = origin ?? target;
+        focusRequested = target;
+      }
+      instance.show();
+      if (focusRequested === target && instance.state.isShown) focusTreatment(instance);
+    };
+    const activateTreatmentKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || !target.matches(`${treatmentMark}[role="button"]`)) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        target.click();
+      }
+    };
+    article.addEventListener('click', activateTreatment);
+    article.addEventListener('keydown', activateTreatmentKey);
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') active?.hide();
+      if (event.key !== 'Escape' || !active) return;
+      const instance = active;
+      if (instance.reference.matches(treatmentMark) && instance.popper.contains(document.activeElement)) treatmentOrigin?.focus();
+      // Restoring focus to the reference must not schedule a new popup.
+      instance.clearDelayTimeouts();
+      instance.hide();
     };
     const reveal = (hash: string) => {
       if (!hash) return;
@@ -86,6 +235,7 @@ export default function ArticleAbstractPreviews({ children, className }: {
       const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
       if (!(link instanceof HTMLAnchorElement) || link.target && link.target !== '_self' || link.download) return;
       if (link.origin === location.origin && link.pathname === location.pathname && link.search === location.search) reveal(link.hash);
+      if (active?.popper.contains(link)) active.hide();
     };
     const closedDetails = new Set<HTMLDetailsElement>();
     const beforePrint = () => {
@@ -111,8 +261,12 @@ export default function ArticleAbstractPreviews({ children, className }: {
       window.removeEventListener('hashchange', revealHash);
       window.removeEventListener('beforeprint', beforePrint);
       window.removeEventListener('afterprint', afterPrint);
+      article.removeEventListener('click', activateTreatment);
+      article.removeEventListener('keydown', activateTreatmentKey);
+      observer.disconnect();
       previews.destroy();
       information.destroy();
+      treatments.destroy();
     };
   }, []);
   return <article ref={container} className={className}>{children}</article>;

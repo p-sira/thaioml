@@ -19,6 +19,7 @@ dependencies = [
     "langchain-openai>=1.6.0",
     "langchain-postgres>=0.0.17",
     "langchain-text-splitters>=1.1.2",
+    "markdown-it-py>=4.3.0",
     "posthog>=7.51.2",
     "psycopg[binary]>=3.3.5",
     "pydantic-settings>=2.15.0",

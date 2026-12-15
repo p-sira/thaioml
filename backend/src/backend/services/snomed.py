@@ -173,6 +173,7 @@ def auto_link_terms(
     body: str, db: Session, title: str | None = None, snomed_id: str | None = None
 ) -> tuple[str, dict[str, str]]:
     text = article_ai_text(body)
+    visible_text = article_ai_text(body, include_treatment_details=False)
     if not settings.openrouter_api_key_lookup:
         raise ValueError("OpenRouter API key missing.")
 
@@ -188,6 +189,7 @@ Analyze the following markdown text and extract clinically significant terms (ab
 For each extracted term, predict the exact, canonical English SNOMED CT term name.
 Article title: {title or "Not supplied"}
 Skip already linked terms. A phrase mapping applies to all eligible occurrences of the exact phrase.
+Treatment details provide clinical context; extract terms from the visible article text, not the details alone.
 If a phrase has several meanings in this article or an unresolved occurrence, omit it entirely.
 Include the semantic tag in canonical terms when known.
 Output ONLY a valid JSON array of objects with keys "original_text" and "canonical_snomed_term".
@@ -229,7 +231,7 @@ Text:
     for item in extracted_terms:
         orig = item.get("original_text", "").strip()
         canon = item.get("canonical_snomed_term", "").strip()
-        if not orig or orig not in text or orig in ambiguous_phrases:
+        if not orig or orig not in visible_text or orig in ambiguous_phrases:
             continue
 
         key = canon.lower()

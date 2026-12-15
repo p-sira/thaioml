@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
+import ArticlePreview from '@/components/cms/ArticlePreview';
 import { articlePreviewAttributes, articlePreviewPath } from '@/lib/article-preview';
 
 describe('Article abstract previews', () => {
@@ -95,6 +96,134 @@ describe('Article abstract previews', () => {
     expect(tooltip.querySelector('p strong')).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    view.unmount();
+  });
+
+  it('opens unlinked treatment details by keyboard and provides numbered bibliography links', async () => {
+    const view = render(<ArticleAbstractPreviews>
+      <span data-treatment-details={'First line\n<em>Plain text</em>'} data-treatment-refs="study" data-treatment-reference-numbers="2">Treatment</span>
+      <ol><li id="reference-other">Other source</li><li id="reference-study">Study source</li></ol>
+    </ArticleAbstractPreviews>);
+    const marker = screen.getByRole('button', { name: 'Treatment' });
+    expect(marker).toHaveAttribute('aria-haspopup', 'dialog');
+    act(() => marker.focus());
+    const popup = await screen.findByRole('dialog', { name: 'Treatment details' });
+    expect(popup.querySelector('.article-preview-treatment')?.textContent).toBe('First line\n<em>Plain text</em>');
+    expect(popup.querySelector('em')).toBeNull();
+    const link = screen.getByRole('link', { name: 'Reference 2' });
+    expect(link).toHaveAttribute('href', '#reference-study');
+    fireEvent.keyDown(marker, { key: 'Enter' });
+    await waitFor(() => expect(link).toHaveFocus());
+    fireEvent.keyDown(link, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(marker).toHaveFocus();
+    view.unmount();
+  });
+
+  it('combines a linked treatment with its abstract, preserves navigation in the popup and modified clicks', async () => {
+    const view = render(<ArticleAbstractPreviews>
+      <span data-treatment-details="Details" data-treatment-refs="study" data-treatment-reference-numbers="1">
+        <a href="/articles/target" target="_blank" {...articlePreviewAttributes('/articles/target', current, lookup)}>Treatment</a>
+      </span>
+      <ol><li id="reference-study">Study source</li></ol>
+    </ArticleAbstractPreviews>);
+    const marker = screen.getByRole('link', { name: 'Treatment' });
+    expect(marker.parentElement).not.toHaveAttribute('role');
+    expect(marker.parentElement).not.toHaveAttribute('tabindex');
+    expect(marker).toHaveAttribute('href', '/articles/target');
+    expect(fireEvent.click(marker)).toBe(false);
+    const popup = await screen.findByRole('dialog');
+    expect(popup).toHaveTextContent(abstract);
+    expect(popup).toHaveTextContent('Details');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Target article' })).toHaveAttribute('href', expect.stringContaining('/articles/target'));
+    expect(fireEvent.click(marker, { ctrlKey: true })).toBe(true);
+    view.unmount();
+  });
+
+  it('preserves formatted selected Markdown and automatic terminology links in Studio Preview', async () => {
+    const view = render(<ArticlePreview
+      filePath="editorial/test.md"
+      body={'- Use <span data-treatment-details="First line&#10;&lt;b&gt;Plain&lt;/b&gt;" data-treatment-refs="study">**Salbutamol**</span>.'}
+      metadata={{ references: [{ id: 'study', text: 'Study source' }], snomed_links: { Salbutamol: { target: '372897005 | Salbutamol', matchCase: false } } }}
+    />);
+    const link = screen.getByRole('link', { name: 'Salbutamol' });
+    expect(link.closest('strong')).toBeTruthy();
+    expect(link.closest('[data-treatment-details]')).toHaveAttribute('data-treatment-details', 'First line\n<b>Plain</b>');
+    fireEvent.mouseOver(link);
+    const popup = await screen.findByRole('dialog');
+    expect(popup).toHaveTextContent('<b>Plain</b>');
+    expect(popup.querySelector('b')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Reference 1' })).toHaveAttribute('href', '#reference-study');
+    expect(screen.getByRole('link', { name: 'Open Salbutamol' })).toHaveAttribute('href', expect.stringContaining(link.getAttribute('href')!));
+    view.unmount();
+  });
+
+  it('rejects a treatment annotation with unsupported HTML attributes', () => {
+    render(<ArticlePreview
+      filePath="editorial/test.md"
+      body={'- <span data-treatment-details="Unsafe" data-treatment-refs="study" onclick="alert(1)">Rejected mark</span>.'}
+      metadata={{ references: [{ id: 'study', text: 'Study source' }] }}
+    />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Invalid treatment details mark.');
+  });
+
+  it('unifies an authored link and its treatment annotation on focus', async () => {
+    const view = render(<ArticlePreview
+      filePath="editorial/test.md"
+      body={'[<span data-treatment-details="Details" data-treatment-refs="study">Treatment</span>](/articles/abacavir-387005008)'}
+      metadata={{ references: [{ id: 'study', text: 'Study source' }] }}
+    />);
+    const link = screen.getByRole('link', { name: 'Treatment' });
+    expect(link.closest('[data-treatment-details]')).not.toHaveAttribute('tabindex');
+    act(() => link.focus());
+    const popup = await screen.findByRole('dialog');
+    expect(popup).toHaveTextContent(link.getAttribute('data-article-abstract')!);
+    expect(popup).toHaveTextContent('Details');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    view.unmount();
+  });
+
+  it.each(['inline', 'reference'])('gives each occurrence in an authored %s link its own popup and retains unmarked navigation', async kind => {
+    const label = 'Unmarked **<span data-treatment-details="First details" data-treatment-refs="a">First drug</span> and <span data-treatment-details="Second details" data-treatment-refs="b">Second drug</span>** tail';
+    const destination = '/articles/abacavir-387005008';
+    const body = kind === 'inline' ? `[${label}](${destination})` : `[${label}][article]\n\n[article]: ${destination}`;
+    const view = render(<ArticlePreview filePath="editorial/test.md" body={body}
+      metadata={{ references: [{ id: 'a', text: 'First study' }, { id: 'b', text: 'Second study' }] }} />);
+    const first = screen.getByRole('link', { name: 'First drug' });
+    const second = screen.getByRole('link', { name: 'Second drug' });
+    const plain = screen.getByRole('link', { name: 'Unmarked' });
+    for (const link of [first, second, plain, screen.getByRole('link', { name: 'and' }), screen.getByRole('link', { name: 'tail' })]) {
+      expect(link).toHaveAttribute('href', destination);
+    }
+    expect(first.querySelector('strong')).toHaveTextContent('First drug');
+    expect(second.querySelector('strong')).toHaveTextContent('Second drug');
+    expect(first.closest('[data-treatment-details]')).toHaveAttribute('id', 'treatment-1');
+    expect(second.closest('[data-treatment-details]')).toHaveAttribute('id', 'treatment-2');
+    expect(first.closest('[data-treatment-details]')).not.toHaveAttribute('tabindex');
+    expect(second.closest('[data-treatment-details]')).not.toHaveAttribute('tabindex');
+    expect(plain.closest('[data-treatment-details]')).toBeNull();
+    expect(plain).not.toHaveAttribute('aria-haspopup');
+
+    fireEvent.mouseOver(first);
+    let popup = await screen.findByRole('dialog');
+    expect(popup).toHaveTextContent('First details');
+    expect(popup).not.toHaveTextContent('Second details');
+    expect(screen.getByRole('link', { name: 'Reference 1' })).toHaveAttribute('href', '#reference-a');
+    expect(screen.queryByRole('link', { name: 'Reference 2' })).not.toBeInTheDocument();
+    expect(fireEvent.click(second)).toBe(false);
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Second details'));
+    popup = screen.getByRole('dialog');
+    expect(popup).not.toHaveTextContent('First details');
+    expect(screen.getByRole('link', { name: 'Reference 2' })).toHaveAttribute('href', '#reference-b');
+    expect(screen.queryByRole('link', { name: 'Reference 1' })).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    act(() => plain.focus());
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent(plain.getAttribute('data-article-abstract')!);
+    expect(fireEvent.click(plain)).toBe(true);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     view.unmount();
   });
 });

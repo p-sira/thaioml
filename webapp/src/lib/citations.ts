@@ -2,6 +2,7 @@ import { ArticleInputError } from './article-input-error';
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token';
 import { parseArticleDocument } from './article-document';
+import { parseTreatmentDetailsOpening, treatmentReferenceIdPattern, type TreatmentDetails } from './treatment-details';
 
 export interface ArticleReference {
   id: string;
@@ -9,7 +10,7 @@ export interface ArticleReference {
   url?: string;
 }
 
-export const referenceIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+export const referenceIdPattern = treatmentReferenceIdPattern;
 const citationPattern = /^\[@([A-Za-z0-9][A-Za-z0-9_-]*)(?:\s*;\s*@[A-Za-z0-9][A-Za-z0-9_-]*)*\]/;
 const installedParsers = new WeakSet<MarkdownIt>();
 
@@ -48,17 +49,57 @@ export function installCitationRule(md: MarkdownIt) {
 export const citationMarkdown = new MarkdownIt({ html: true });
 installCitationRule(citationMarkdown);
 
-export function citationGroups(markdown: string): string[][] {
-  if (!markdown.includes('[@')) return [];
+function scanEvidence(markdown: string) {
   const groups: string[][] = [];
+  const treatments: { text: string; value: TreatmentDetails }[] = [];
+  if (!markdown.includes('[@') && !/data-treatment-/i.test(markdown)) return { groups, treatments };
   const walk = (tokens: Token[]) => {
+    const spans: { value?: TreatmentDetails; level: number; text: string }[] = [];
     for (const token of tokens) {
       if (token.type === 'thaioml_citation') groups.push(token.meta as string[]);
-      if (token.children) walk(token.children);
+      const active = spans.find(span => span.value);
+      if (active && token.type === 'text') active.text += token.content;
+      if (active && ['image', 'code_inline', 'thaioml_citation', 'softbreak', 'hardbreak'].includes(token.type)) {
+        throw new ArticleInputError('Select ordinary inline text for treatment details.');
+      }
+      if (token.type === 'html_inline' || token.type === 'html_block') {
+        const reserved = /\bdata-treatment-(?:details|refs)\b/i.test(token.content);
+        const annotation = token.type === 'html_inline' ? parseTreatmentDetailsOpening(token.content) : undefined;
+        if (reserved && !annotation) throw new ArticleInputError('Invalid treatment details mark.');
+        if (annotation) {
+          if (active) throw new ArticleInputError('Treatment details marks cannot be nested.');
+          groups.push(annotation.referenceIds);
+          spans.push({ value: annotation, level: token.level, text: '' });
+        } else if (token.type === 'html_inline' && /^<span(?:\s[^]*?)?>$/i.test(token.content)) {
+          if (!/\/\s*>$/.test(token.content)) spans.push({ level: token.level, text: '' });
+        } else if (token.type === 'html_inline' && /^<\/span\s*>$/i.test(token.content)) {
+          const span = spans.pop();
+          if (span?.value) {
+            if (!span.text.trim() || token.level !== span.level) throw new ArticleInputError('Treatment details require a nonempty, balanced selection.');
+            treatments.push({ text: span.text, value: span.value });
+          }
+        }
+      }
+      if (token.children && token.type !== 'image') walk(token.children);
     }
+    if (spans.some(span => span.value)) throw new ArticleInputError('Unclosed treatment details mark.');
   };
   walk(citationMarkdown.parse(markdown, {}));
-  return groups;
+  return { groups, treatments };
+}
+
+export function citationGroups(markdown: string): string[][] {
+  return scanEvidence(markdown).groups;
+}
+
+/** Check that every authored treatment mark survives the rendering pipeline. */
+export function treatmentReferenceGroups(markdown: string): string[][] {
+  return treatmentDetailsOccurrences(markdown).map(({ value }) => value.referenceIds);
+}
+
+/** Source-level semantic snapshot, excluding code examples and literal markup. */
+export function treatmentDetailsOccurrences(markdown: string) {
+  return scanEvidence(markdown).treatments;
 }
 
 export function referenceErrors(value: unknown): string[] {

@@ -135,6 +135,30 @@ describe('Editorial credits and review custody', () => {
     expect(matter(credited).data).toMatchObject({ review_status: 'drafting', reviewers: [] });
   });
 
+  it.each([
+    ['details', 'Start daily.&#10;Reassess after 4 weeks.', 'Start daily.&#10;Reassess after 8 weeks.'],
+    ['reference IDs', 'data-treatment-refs="first"', 'data-treatment-refs="second"'],
+  ])('invalidates medical review when treatment %s change without changing visible text', async (_kind, before, after) => {
+    const draft = edit(initial, {
+      references: [{ id: 'first', text: 'First source' }, { id: 'second', text: 'Second source' }],
+    }, 'Use <span data-treatment-details="Start daily.&#10;Reassess after 4 weeks." data-treatment-refs="first">**Drug**</span>.\n');
+    const reviewed = await save(draft, draft, professor, professorRequest);
+    const previous = parseArticleDocument(reviewed);
+    expect(previous.data).toMatchObject({ review_status: 'approved', reviewers: ['user_prof'], last_medical_review: '2026-12-12' });
+    expect(parseArticleDocument(await save(reviewed, reviewed)).data).toMatchObject({ review_status: 'approved', reviewers: ['user_prof'] });
+    const revisedBody = previous.content.replace(before, after);
+    expect(revisedBody).not.toEqual(previous.content);
+    expect(revisedBody).toContain('>**Drug**</span>');
+    const revised = edit(reviewed, {}, revisedBody);
+    await expect(save(reviewed, revised, professor)).rejects.toThrow('may not edit');
+    await expect(save(reviewed, edit(revised, { review_status: 'published' }), editor, undefined, true)).rejects.toThrow('approved revision');
+    const saved = parseArticleDocument(await save(reviewed, revised));
+    expect(saved.data).toMatchObject({ review_status: 'drafting', reviewers: [], student_reviewers: [] });
+    expect(saved.data.last_medical_review).toBeUndefined();
+    expect(saved.data.review_history).toEqual(previous.data.review_history);
+    expect(saved.data.references).toEqual(previous.data.references);
+  });
+
   it('rejects unauthorized, unassigned, unqualified and self review, even if an editor attempts to proxy it', async () => {
     await expect(save(initial, initial, { userId: 'user_outsider', roles: [] })).rejects.toThrow('Forbidden');
     await expect(save(initial, initial, { userId: 'user_outsider', roles: ['reviewer'] }, professorRequest)).rejects.toThrow('not assigned');

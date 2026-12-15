@@ -98,6 +98,7 @@ Published articles and Studio Preview automatically render section headings (lev
 | --- | --- |
 | Highlight | `<mark data-highlight="emerald">text</mark>` |
 | Text color | `<span data-text-color="red">text</span>` |
+| Treatment details | `<span data-treatment-details="Administration details" data-treatment-refs="guideline">drug or regimen</span>` |
 | Open comment | `<mark data-comment-id="comment_example">text</mark>` |
 | Resolved comment | `<mark data-comment-id="comment_example" data-resolved="true">text</mark>` |
 | Manual terminology link | `[Diabetes mellitus](snomed:73211009)` |
@@ -108,6 +109,16 @@ Published articles and Studio Preview automatically render section headings (lev
 | Exam alert | A nested blockquote starting with `[!IMPORTANT]`, followed by `**High-Yield (NL):**`. |
 
 Highlight colors: `amber`, `emerald`, `sky`, `purple`, `rose`, `accent`. Text colors: `default`, `muted`, `accent`, `blue`, `green`, `amber`, `red`, `purple`; `default` removes the color mark. Studio serializes corresponding theme classes as well as the data attributes. Escape comparison signs in inline HTML (`&lt;`, `&gt;`).
+
+### Treatment details
+
+Store treatment annotations as occurrence-specific inline spans, in one text block. The opening tag has exactly two attributes, in order: `data-treatment-details` and `data-treatment-refs`. Details are plain text (1–4000 characters after normalization), with LF line breaks encoded as `&#10;`. Escape HTML attribute characters and pipe delimiters (`&amp;`, `&quot;`, `&lt;`, `&gt;`, `&#124;`). Reference IDs use the same syntax as inline citations, separated by single spaces; at least one existing reference is required. Duplicate IDs are normalized to first occurrence. The selected text may include ordinary emphasis, bold and terminology links. Do not nest treatment marks, cross paragraph or table-cell boundaries, or use executable HTML in the details.
+
+In Studio, select text and use Add / edit treatment details, or double-click/double-tap a mark to edit or remove it. The author/editor body-edit permissions apply. Rich-mode save and Markdown import/export must preserve the selected text, details, formatting and references. All occurrence-specific annotations participate in the medical review fingerprint; modifying a detail or its evidence requires renewed review under existing rules. Treatment evidence participates in ordinary reference numbering and prevents deletion of a referenced source.
+
+Public rendering and Studio Preview use the same remark plugins to reconstruct the restricted span and preserve terminology autolinks. Hover, focus or activation opens one popup with available concept abstracts, plain-text administration details, bibliography links and linked article destinations. Unmarked links retain normal navigation. Printed articles expand details and show their reference numbers. Library keyword search and text-only RAG ingestion include the details. Auto Link uses them as context but only generates mappings for visible eligible phrases. No additional database field or API is required.
+
+Keep indications, treatment selection, urgent dosing and timing, critical thresholds, contraindications and essential safety instructions visible. Use annotations for routine administration and other useful source-supported details specific to the indication and patient population.
 
 ### Tables
 
@@ -185,9 +196,9 @@ Studio's read-only Preview mode renders the current unsaved teaching body using 
 ```
 
 - IDs are unique and case-sensitive, matching `[A-Za-z0-9][A-Za-z0-9_-]*`. Keep them stable. `text` is nonempty plain text; Markdown/HTML inside it is displayed literally. Optional `url` must be absolute HTTP(S); DOI links use `https://doi.org/{doi}`. Metadata lookup and automatic Vancouver formatting are not provided.
-- Cite one source with `[@guideline]` or several with `[@first; @second]`. Duplicate keys within a group are removed, preserving order. Numbers follow first citation; repeats reuse their number. Uncited sources follow container order, and all references are published.
+- Cite one source with `[@guideline]` or several with `[@first; @second]`. Duplicate keys within a group are removed, preserving order. Numbers follow first citation or treatment mark; repeats reuse their number. Uncited sources follow container order, and all references are published.
 - Public rendering adds superscript links, a `References` ordered list, source links and occurrence backlinks. Do not maintain a second bibliography in the body.
-- Escaped syntax (`\[@literal]`), code, existing Markdown links/destinations, image alt text and HTML attributes are excluded from citation recognition.
+- Escaped syntax (`\[@literal]`), code, existing Markdown links/destinations, image alt text and ordinary HTML attributes are excluded from citation recognition. The reserved treatment mark's explicit reference IDs are validated and numbered as evidence.
 - Studio's **References** tab adds/edits sources and inserts selected sources at the saved editor selection. Click or keyboard-activate a citation to edit its group. Remove all uses before deleting a source.
 - Invalid records, duplicate IDs, unsafe URLs and unresolved citation keys block Studio saves, GitHub writes and static compilation. Invalid data remains available for correction. Implementation: [shared citation rules](../webapp/src/lib/citations.ts).
 

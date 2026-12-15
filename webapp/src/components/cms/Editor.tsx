@@ -41,8 +41,10 @@ import { Button } from '@/components/ui/Button';
 import LinkHoverPopup from './LinkHoverPopup';
 import { HighlightMark, HighlightColor } from './extensions/HighlightMark';
 import { TextColorMark, TextColor } from './extensions/TextColorMark';
-import { Citation, editorCitationGroups } from './extensions/Citation';
+import { Citation } from './extensions/Citation';
 import { ArticleInfo, validateArticleInfoRoundTrip } from './extensions/ArticleInfo';
+import { TreatmentDetailsMark, treatmentDetailsTarget, editorEvidenceGroups, validateTreatmentDetailsSource, validateTreatmentDetailsRoundTrip, type TreatmentDetailsTarget } from './extensions/TreatmentDetails';
+import { normalizeTreatmentDetails } from '@/lib/treatment-details';
 import { articleInfoLabels, type ArticleInfoKind } from '@/lib/article-info';
 import ReferencesPanel from './ReferencesPanel';
 import TermSearchDialog from './TermSearchDialog';
@@ -55,7 +57,7 @@ import { ArticleDiff, showArticleDiff, clearArticleDiff, lockArticleDiff } from 
 import type { ArticleComparison } from '@/lib/article-comparison';
 import { RevisionOptions, RevisionHistoryControls, revisionValue, useArticleRevisionHistory } from './ArticleRevisionHistory';
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
-import { citationErrors, validateCitationDocument } from '@/lib/citations';
+import { citationErrors, validateCitationDocument, type ArticleReference } from '@/lib/citations';
 import { contributorIds, latestArticleReview, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
 import { editorialAssignmentFields, editorialCreditFields } from '@/lib/editorial-access';
 import type { ArticlePublication } from '@/lib/article-publication';
@@ -71,6 +73,7 @@ import {
 } from '@/types/editorial';
 import {
   Info,
+  Pill,
   Loader2,
   Sparkles,
   ExternalLink,
@@ -106,11 +109,11 @@ import {
 
 const ArticlePreview = lazy(() => import('./ArticlePreview'));
 
-function articleEditorExtensions() {
+export function articleEditorExtensions() {
   return [
     StarterKit.configure({ link: { openOnClick: false, protocols: ['snomed'], HTMLAttributes: { class: 'editor-link' } } }),
     ArrowInput, Markdown, MarkdownImage, ...markdownTableExtensions, SlashCommand,
-    CommentMark, HighlightMark, TextColorMark, Citation, ArticleInfo, SnomedMappings, ArticleDiff,
+    CommentMark, HighlightMark, TextColorMark, Citation, ArticleInfo, TreatmentDetailsMark, SnomedMappings, ArticleDiff,
   ];
 }
 
@@ -153,6 +156,15 @@ function serverWorkspace() { return false; }
 function rawMarkdownBody(body: string) {
   const separator = body.match(/^[ \t]*\r?\n/)?.[0] ?? '';
   return { separator, text: body.slice(separator.length) };
+}
+
+function initialTreatmentDetailsError(editor: TiptapEditor, body: string, references: unknown) {
+  try {
+    validateTreatmentDetailsSource(editor, body, references, editor.state.doc);
+    return '';
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Repair treatment details in Markdown before opening the rich editor.';
+  }
 }
 
 interface EditorProps {
@@ -289,6 +301,8 @@ export default function Editor({
   const citationRange = useRef<{ from: number; to: number } | null>(null);
   const [editingCitationIds, setEditingCitationIds] = useState<string[] | null>(null);
   const [infoDialog, setInfoDialog] = useState<{ range: Range; kind: ArticleInfoKind; explanation: string } | null>(null);
+  const [treatmentDialog, setTreatmentDialog] = useState<TreatmentDetailsTarget | null>(null);
+  const [treatmentError, setTreatmentError] = useState('');
   const [referenceFocusRequest, setReferenceFocusRequest] = useState(0);
   const referenceIdInput = useRef<HTMLInputElement>(null);
   const [termSearchOpen, setTermSearchOpen] = useState(false);
@@ -336,7 +350,7 @@ export default function Editor({
     if (!editor.isEditable || !editor.chain().deleteRange(range).run()) return;
     termPosition.current = range.from;
     setTermSearchOpen(true);
-  }, []);
+  }, [setTermSearchOpen]);
   const openReferenceForm = useCallback((editor: TiptapEditor, range: Range) => {
     if (!editor.isEditable || !editor.chain().deleteRange(range).run()) return;
     citationRange.current = { from: range.from, to: range.from };
@@ -345,7 +359,7 @@ export default function Editor({
     if (isNarrowWorkspace()) setMobileSidebarOpen(true);
     else setDesktopSidebarOpen(true);
     setReferenceFocusRequest(count => count + 1);
-  }, []);
+  }, [setEditingCitationIds, setSidebarTab, setMobileSidebarOpen, setDesktopSidebarOpen, setReferenceFocusRequest]);
 
   const editor = useEditor(
     {
@@ -358,7 +372,7 @@ export default function Editor({
       },
       editable: canEditBody,
       immediatelyRender: false,
-      onUpdate: ({ editor }) => setCitationGroups(editorCitationGroups(editor.state.doc)),
+      onUpdate: ({ editor }) => setCitationGroups(editorEvidenceGroups(editor.state.doc)),
       onSelectionUpdate: ({ editor }) => {
         if (editor.isFocused) {
           citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
@@ -416,12 +430,67 @@ export default function Editor({
   if (editor && editor !== initializedEditor) {
     setInitializedEditor(editor);
     setBodySnapshot({ body: initialBody, editorMarkdown });
-    setCitationGroups(editorCitationGroups(editor.state.doc));
+    setCitationGroups(editorEvidenceGroups(editor.state.doc));
+    const treatmentError = initialTreatmentDetailsError(editor, initialBody, initialDocument.data.references);
+    if (treatmentError) {
+      setRawMarkdown(rawMarkdownBody(initialBody));
+      setSaveError(treatmentError);
+    }
   }
 
   useEffect(() => {
     editor?.setEditable(canEditBody && richMode, false);
   }, [editor, canEditBody, richMode]);
+
+  const canEditTreatment = canEditBody && richMode && !isLinking && !isSuggesting;
+  useEffect(() => {
+    if (!editor || !canEditTreatment || treatmentDialog) return;
+    const dom = editor.view.dom;
+    const treatmentElement = (event: Event) => event.target instanceof Element ? event.target.closest('span[data-treatment-details][data-treatment-refs]') : null;
+    function open(element: Element) {
+      if (!editor!.isEditable || !dom.contains(element)) return false;
+      const from = editor!.view.posAtDOM(element, 0);
+      const to = editor!.view.posAtDOM(element, element.childNodes.length);
+      const target = treatmentDetailsTarget(editor!, { from, to });
+      if (!target?.existing) return false;
+      setTreatmentError('');
+      setTreatmentDialog(target);
+      return true;
+    }
+    function doubleClick(event: MouseEvent) {
+      const element = treatmentElement(event);
+      if (element && event.button === 0 && open(element)) event.preventDefault();
+    }
+    type Tap = { element: Element; x: number; y: number; time: number };
+    let down: (Tap & { id: number }) | null = null;
+    let lastTap: Tap | null = null;
+    const closeEnough = (tap: Tap, event: PointerEvent) => Math.hypot(tap.x - event.clientX, tap.y - event.clientY) <= 24;
+    function pointerDown(event: PointerEvent) {
+      const element = treatmentElement(event);
+      if (event.pointerType !== 'touch' || !event.isPrimary || !element) { down = lastTap = null; return; }
+      down = { element, id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+    }
+    function pointerUp(event: PointerEvent) {
+      const start = down;
+      down = null;
+      if (!start || start.id !== event.pointerId || treatmentElement(event) !== start.element || !closeEnough(start, event) || event.timeStamp - start.time > 350) { lastTap = null; return; }
+      if (lastTap?.element === start.element && event.timeStamp - lastTap.time <= 350 && closeEnough(lastTap, event)) {
+        lastTap = null;
+        if (open(start.element)) event.preventDefault();
+      } else lastTap = { element: start.element, x: event.clientX, y: event.clientY, time: event.timeStamp };
+    }
+    function cancelTap() { down = lastTap = null; }
+    dom.addEventListener('dblclick', doubleClick);
+    dom.addEventListener('pointerdown', pointerDown);
+    dom.addEventListener('pointerup', pointerUp);
+    dom.addEventListener('pointercancel', cancelTap);
+    return () => {
+      dom.removeEventListener('dblclick', doubleClick);
+      dom.removeEventListener('pointerdown', pointerDown);
+      dom.removeEventListener('pointerup', pointerUp);
+      dom.removeEventListener('pointercancel', cancelTap);
+    };
+  }, [editor, canEditTreatment, treatmentDialog]);
 
   // Count open comments
   const openCommentsCount = useMemo(
@@ -537,13 +606,14 @@ export default function Editor({
       else delete data[key];
     }
     const restoredBody = stripArticleTitle(content, data.title);
+    validateTreatmentDetailsSource(editor, restoredBody, data.references);
     if (rawMode) {
       setRawMarkdown(rawMarkdownBody(restoredBody));
     } else {
       editor.commands.setContent(restoredBody);
       // @ts-expect-error tiptap-markdown extends storage dynamically
       setBodySnapshot({ body: restoredBody, editorMarkdown: editor.storage.markdown.getMarkdown() });
-      setCitationGroups(editorCitationGroups(editor.state.doc));
+      setCitationGroups(editorEvidenceGroups(editor.state.doc));
     }
     setFrontmatter(data);
     setComments(Array.isArray(data.comments) ? data.comments : []);
@@ -552,6 +622,7 @@ export default function Editor({
     setActiveCommentId(null);
     citationRange.current = null;
     setEditingCitationIds(null);
+    setTreatmentDialog(null);
     setSaveSuccess(false);
     setSaveError('');
   }
@@ -568,7 +639,7 @@ export default function Editor({
   }
 
   const canImportMarkdown = canEditContent && !isSaving && !isLinking && !isSuggesting && !diffMode && !previewMode
-    && !hasUnsavedChanges && !pendingComment && !linkDialogState?.isOpen && !termSearchOpen && !mappingDialog && !infoDialog;
+    && !hasUnsavedChanges && !pendingComment && !linkDialogState?.isOpen && !termSearchOpen && !mappingDialog && !infoDialog && !treatmentDialog;
 
   function importMarkdown({ data, content }: ArticleDocument) {
     if (!canImportMarkdown) throw new Error('Finish or save your open edits before importing.');
@@ -619,11 +690,12 @@ export default function Editor({
     setSaveError('');
     try {
       if (rawMarkdown !== null) {
+        validateTreatmentDetailsSource(editor, body, frontmatter.references);
         if (body !== richBody) {
           editor.commands.setContent(body);
           // @ts-expect-error tiptap-markdown extends storage dynamically
           setBodySnapshot({ body, editorMarkdown: editor.storage.markdown.getMarkdown() });
-          setCitationGroups(editorCitationGroups(editor.state.doc));
+          setCitationGroups(editorEvidenceGroups(editor.state.doc));
           citationRange.current = null;
           setEditingCitationIds(null);
         }
@@ -633,6 +705,7 @@ export default function Editor({
           validateMarkdownTableRoundTrip(editor, richBody);
           validateMarkdownImageRoundTrip(editor, richBody);
           validateArticleInfoRoundTrip(editor, richBody);
+          validateTreatmentDetailsRoundTrip(editor, richBody);
         }
         setMediaOpen(false);
         setRawMarkdown(rawMarkdownBody(richBody));
@@ -948,12 +1021,14 @@ export default function Editor({
         dataToSave,
       );
       if (!reviewRequest && !rawMode && richBodyChanged) {
-        const issues = citationErrors(dataToSave.references, editorCitationGroups(editor.state.doc));
+        const issues = citationErrors(dataToSave.references, editorEvidenceGroups(editor.state.doc));
         if (issues.length) throw new Error(issues.join('\n'));
         validateMarkdownTableRoundTrip(editor, body);
         validateMarkdownImageRoundTrip(editor, body);
         validateArticleInfoRoundTrip(editor, body);
+        validateTreatmentDetailsRoundTrip(editor, body);
       }
+      if (!reviewRequest && rawMode) validateTreatmentDetailsSource(editor, body, dataToSave.references);
       validateCitationDocument(fileContent);
       if (!validateArticleSynonyms(dataToSave.synonyms)) throw new Error('Synonyms must be a list of nonempty strings.');
       terminologyLinks(dataToSave.snomed_links);
@@ -1144,6 +1219,39 @@ export default function Editor({
       kind: existing?.attrs.kind ?? 'institution-dependent',
       explanation: existing?.attrs.explanation ?? '',
     });
+  };
+
+  const handleTreatmentDetails = () => {
+    if (!canEditTreatment || !editor.isEditable) return;
+    const { from, to } = editor.state.selection;
+    const target = treatmentDetailsTarget(editor, { from, to });
+    if (!target) {
+      setMessageDialog({ title: 'Select treatment text', message: 'Select treatment text within one paragraph, or place the cursor inside existing treatment details.' });
+      return;
+    }
+    setTreatmentError('');
+    setTreatmentDialog(target);
+  };
+
+  const treatmentReferences: ArticleReference[] = Array.isArray(frontmatter.references) ? frontmatter.references.filter((reference: ArticleReference) => reference && typeof reference.id === 'string') : [];
+  const applyTreatmentDetails = (remove = false) => {
+    if (!treatmentDialog || !canEditTreatment || !editor.isEditable) return;
+    if (editor.state.doc !== treatmentDialog.doc) {
+      setTreatmentError('The article changed while this dialog was open. Close it and select the text again.');
+      return;
+    }
+    try {
+      const type = editor.schema.marks.treatmentDetails;
+      const { from, to } = treatmentDialog.range;
+      const value = remove ? null : normalizeTreatmentDetails(treatmentDialog.value);
+      if (value && value.referenceIds.some(id => !treatmentReferences.some(reference => reference.id === id))) throw new Error('Select existing article references.');
+      const tr = editor.state.tr.removeMark(from, to, type);
+      if (value) tr.addMark(from, to, type.create(value));
+      if (tr.docChanged) editor.view.dispatch(tr);
+      setTreatmentDialog(null);
+    } catch (error) {
+      setTreatmentError(error instanceof Error ? error.message : 'Unable to save treatment details.');
+    }
   };
 
   const handleEditLinkFromHover = (href: string, pos: number) => {
@@ -1399,6 +1507,11 @@ export default function Editor({
               className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
               disabled={editor.isActive('link') || editor.isActive('code')} onClick={handleArticleInfo}>
               <Info className="w-4 h-4" />
+            </button>
+            <button type="button" title="Add / edit treatment details" aria-label="Add / edit treatment details" aria-haspopup="dialog"
+              className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
+              disabled={!canEditTreatment} onMouseDown={event => event.preventDefault()} onClick={handleTreatmentDetails}>
+              <Pill className="w-4 h-4" />
             </button>
             <button type="button" title="Insert image" aria-label="Insert image" aria-haspopup="dialog"
               className="p-1.5 rounded text-foreground-muted hover:bg-border/60"
@@ -1754,6 +1867,39 @@ export default function Editor({
         />}
 
         {/* Custom Link Dialog replacing window.prompt */}
+        {treatmentDialog && <Modal title="Treatment details" onClose={() => setTreatmentDialog(null)} closeOnOutside={false}>
+          <form className="space-y-4 p-5" onSubmit={event => { event.preventDefault(); applyTreatmentDetails(); }}>
+            <p className="break-words text-foreground-muted">{treatmentDialog.doc.textBetween(treatmentDialog.range.from, treatmentDialog.range.to)}</p>
+            <fieldset disabled={!canEditTreatment} className="space-y-4">
+              <label className="block font-medium">Details
+                <textarea data-dialog-focus required rows={6} maxLength={4000} className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-normal"
+                  value={treatmentDialog.value.details} onChange={event => { setTreatmentError(''); setTreatmentDialog({ ...treatmentDialog, value: { ...treatmentDialog.value, details: event.target.value } }); }} />
+              </label>
+              <fieldset className="space-y-2">
+                <legend className="font-medium">References (required)</legend>
+                {!treatmentReferences.length && <p className="text-foreground-muted">Add references in the article&apos;s References panel first.</p>}
+                {treatmentReferences.map(reference => <label className="flex items-start gap-2" key={reference.id}>
+                  <input className="mt-1" type="checkbox" checked={treatmentDialog.value.referenceIds.includes(reference.id)} onChange={event => {
+                    const ids = treatmentDialog.value.referenceIds;
+                    setTreatmentError('');
+                    setTreatmentDialog({ ...treatmentDialog, value: { ...treatmentDialog.value, referenceIds: event.target.checked ? [...ids, reference.id] : ids.filter(id => id !== reference.id) } });
+                  }} />
+                  <span className="min-w-0 break-words"><strong>{reference.id}</strong> — {reference.text}</span>
+                </label>)}
+                {treatmentDialog.value.referenceIds.filter(id => !treatmentReferences.some(reference => reference.id === id)).map(id => <label className="flex items-center gap-2" key={id}>
+                  <input type="checkbox" checked onChange={() => setTreatmentDialog({ ...treatmentDialog, value: { ...treatmentDialog.value, referenceIds: treatmentDialog.value.referenceIds.filter(value => value !== id) } })} />
+                  Missing reference: {id}
+                </label>)}
+              </fieldset>
+            </fieldset>
+            {treatmentError && <p role="alert" className="text-red-600">{treatmentError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              {treatmentDialog.existing && <Button type="button" variant="ghost" disabled={!canEditTreatment} onClick={() => applyTreatmentDetails(true)}>Remove details</Button>}
+              <Button type="button" variant="ghost" onClick={() => setTreatmentDialog(null)}>Cancel</Button>
+              <Button type="submit" disabled={!canEditTreatment || !treatmentDialog.value.details.trim() || !treatmentDialog.value.referenceIds.length || treatmentDialog.value.referenceIds.some(id => !treatmentReferences.some(reference => reference.id === id))}>Apply details</Button>
+            </div>
+          </form>
+        </Modal>}
         {infoDialog && <Modal title="Information marker" onClose={() => setInfoDialog(null)}>
           <form className="space-y-4 p-5" onSubmit={event => {
             event.preventDefault();
