@@ -2,7 +2,7 @@ import { ArticleInputError } from './article-input-error';
 import { createHash } from 'node:crypto';
 import { type ArticleDocument, parseArticleDocument, stringifyArticleDocument } from './article-document';
 import { validateArticleSynonyms } from './article-synonyms';
-import { terminologyLinks } from './terminology';
+import { normalizeArticleSnomedId, terminologyLinks } from './terminology';
 import MarkdownIt from 'markdown-it';
 import { stripArticleTitle } from './article-title';
 import { editorialFolderValues } from './editorial-folders';
@@ -58,7 +58,22 @@ function fingerprint(body: string, data: Record<string, unknown>, authors: strin
 }
 
 export function articleRevisionFingerprint(body: string, data: Record<string, unknown>, authors = names(data.authors)) {
-  return fingerprint(stripArticleTitle(body, data.title), data, authors);
+  const normalized = { ...data };
+  normalizeArticleSnomedId(normalized);
+  return fingerprint(stripArticleTitle(body, data.title), normalized, authors);
+}
+
+/** Match reviews recorded before Studio stored imported SNOMED IDs as strings. */
+export function legacySnomedRevisionFingerprints(body: string, data: Record<string, unknown>, authors = names(data.authors)) {
+  const raw = data.snomed_id;
+  const numeric = typeof raw === 'string' ? Number(raw) : NaN;
+  const legacy = raw == null ? null
+    : typeof raw === 'number' ? raw
+    : typeof raw === 'string' && Number.isSafeInteger(numeric) && numeric >= 0 && String(numeric) === raw ? numeric
+    : undefined;
+  if (legacy === undefined) return [];
+  const metadata = { ...data, snomed_id: legacy };
+  return [fingerprint(stripArticleTitle(body, data.title), metadata, authors), legacyArticleRevisionFingerprint(body, metadata, authors)];
 }
 
 /** Verify recorded hashes from before the redundant title was removed. */
@@ -126,6 +141,10 @@ export async function prepareEditorialDocument({
   const before = old?.data ?? {};
   const { content: body } = proposed;
   const data = { ...proposed.data };
+  normalizeArticleSnomedId(data);
+  if (data.snomed_id !== undefined && typeof data.snomed_id !== 'string') {
+    throw new ArticleInputError('Enter the SNOMED CT concept ID as a quoted string of digits.');
+  }
   if (data.ai_assistance !== undefined && !isAiAssistance(data.ai_assistance)
     && !same(data.ai_assistance, before.ai_assistance)) throw new ArticleInputError('Choose a valid AI declaration.');
   if (data.ai_assisted !== undefined && !same(data.ai_assisted, before.ai_assisted)) throw new ArticleInputError('Choose a valid AI declaration.');
@@ -234,15 +253,11 @@ export async function prepareEditorialDocument({
 
   // Never trust client-supplied review history, dates or reviewer credits.
   const records = articleReviewHistory(before.review_history);
-  let legacyRevision: string | undefined;
-  let legacyComputed = false;
+  let legacyRevisions: (string | undefined)[] | undefined;
   const matchesCurrentReview = (record: ReviewRecord) => {
     if (record.revision === currentRevision()) return true;
-    if (!legacyComputed) {
-      legacyRevision = legacyArticleRevisionFingerprint(body, data, authors);
-      legacyComputed = true;
-    }
-    return record.revision === legacyRevision;
+    legacyRevisions ??= [legacyArticleRevisionFingerprint(body, data, authors), ...legacySnomedRevisionFingerprints(body, data, authors)];
+    return legacyRevisions.includes(record.revision);
   };
   if (request) {
     if (!old || revisionChanged() || !['in_review', 'approved'].includes(oldStatus) || status !== oldStatus || publishing) {

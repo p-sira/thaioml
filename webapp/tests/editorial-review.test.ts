@@ -35,6 +35,17 @@ const studentRequest: ReviewRequest = { kind: 'student', reviewer: 'user_kk', co
 const professorRequest: ReviewRequest = { kind: 'professional', reviewer: 'user_prof', confirmed: true };
 
 describe('Editorial credits and review custody', () => {
+  it('publishes a numeric SNOMED ID as a string and retains its existing review', async () => {
+    const draft = edit(initial, { snomed_id: 38341003 });
+    const approved = parseArticleDocument(await save(draft, draft, professor, professorRequest));
+    approved.data.snomed_id = 38341003;
+    approved.data.review_history[0].revision = legacyArticleRevisionFingerprint(approved.content, approved.data);
+    const stored = stringifyArticleDocument(approved.content, approved.data);
+    const published = parseArticleDocument(await save(stored, edit(stored, { review_status: 'published' }), editor, undefined, true));
+    expect(published.data).toMatchObject({ snomed_id: '38341003', reviewers: ['user_prof'], review_status: 'published' });
+    await expect(save(draft, edit(draft, { snomed_id: Number.MAX_SAFE_INTEGER + 1 }))).rejects.toThrow('quoted string');
+  });
+
   it('requires an explicit AI declaration for submission and preserves review credit when it is corrected', async () => {
     const draft = edit(initial, { review_status: 'drafting', ai_assistance: 'unknown' });
     await expect(save(draft, edit(draft, { review_status: 'in_review' }))).rejects.toThrow('AI declaration');

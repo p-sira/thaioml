@@ -5,7 +5,7 @@ import { Modal } from '@/components/ui/Modal';
 import { parseArticleDocument, type ArticleDocument } from '@/lib/article-document';
 import { referenceErrors } from '@/lib/citations';
 import { validateArticleSynonyms } from '@/lib/article-synonyms';
-import { terminologyLinks } from '@/lib/terminology';
+import { normalizeArticleSnomedId, terminologyLinks } from '@/lib/terminology';
 import { ARTICLE_STATUSES } from '@/lib/editorial';
 
 const commentAuthor = z.object({ id: z.string(), name: z.string(), username: z.string(), avatar: z.string().nullish(), role: z.string().nullish() });
@@ -38,6 +38,8 @@ export default function ImportMarkdownDialog({ onImport, onClose }: {
       const document = parseArticleDocument(source);
       const result = importedMetadata.safeParse(document.data);
       if (!result.success) throw new Error(result.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('\n'));
+      normalizeArticleSnomedId(document.data);
+      if (typeof document.data.snomed_id === 'number') throw new Error('Enter the SNOMED CT concept ID as a quoted string of digits.');
       const errors = referenceErrors(document.data.references);
       if (errors.length) throw new Error(errors.join('\n'));
       if (!validateArticleSynonyms(document.data.synonyms)) throw new Error('Synonyms must be a list of nonempty strings.');

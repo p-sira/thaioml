@@ -8,6 +8,12 @@ export function articleConceptId(data: { snomed_id?: unknown; id?: unknown }): s
   return conceptId(String(data.snomed_id ?? data.id ?? ''));
 }
 
+export function normalizeArticleSnomedId(data: Record<string, unknown>) {
+  const value = data.snomed_id;
+  if (value === null) delete data.snomed_id;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) data.snomed_id = String(value);
+}
+
 export function snomedLinkId(url: string): string | undefined {
   const match = /^snomed:(?:\/\/)?(\d+)$/i.exec(url);
   return match?.[1];
