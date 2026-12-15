@@ -1400,9 +1400,9 @@ export default function Editor({
               disabled={editor.isActive('link') || editor.isActive('code')} onClick={handleArticleInfo}>
               <Info className="w-4 h-4" />
             </button>
-            <button type="button" title="Article media" aria-label="Article media" aria-expanded={mediaOpen}
+            <button type="button" title="Insert image" aria-label="Insert image" aria-haspopup="dialog"
               className="p-1.5 rounded text-foreground-muted hover:bg-border/60"
-              onClick={() => setMediaOpen(open => !open)}>
+              onMouseDown={event => event.preventDefault()} onClick={() => setMediaOpen(true)}>
               <ImagePlus className="w-4 h-4" />
             </button>
             <div className="w-px h-5 bg-border mx-1" />
