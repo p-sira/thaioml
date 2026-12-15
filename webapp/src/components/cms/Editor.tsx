@@ -1431,29 +1431,6 @@ export default function Editor({
             </button>
             </>}
 
-            {/* Medical Auto Link */}
-            {!previewMode && <div className="flex items-center space-x-1 ml-1 group relative">
-              <button
-                type="button"
-                onClick={handleAutoLink}
-                disabled={!canEditBody || isLinking}
-                className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800 disabled:opacity-50 transition flex items-center gap-1"
-                title="Auto-link medical terms to SNOMED CT via RAG"
-              >
-                {isLinking ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5" />
-                )}
-                <span>Auto Link</span>
-              </button>
-              <div
-                title="Sends article to ThaiOML RAG backend to automatically match medical terms to SNOMED concepts"
-                className="text-foreground-muted hover:text-foreground cursor-help"
-              >
-                <Info size={14} />
-              </div>
-            </div>}
           </div>
 
           {/* Right Toolbar: Actions & Panels */}
@@ -2028,7 +2005,19 @@ export default function Editor({
                     Medical term links ({snomedMappings.length})
                   </summary>
                   <p className="mt-2 text-foreground-muted">Connect medical terms to related articles and SNOMED CT concepts. Link all eligible occurrences of a phrase or edit selected occurrences directly in the article.</p>
-                  {canEditBody && <button type="button" disabled={isLinking} onClick={() => openMappingAddition()} className="mt-2 rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-border/60 disabled:opacity-50">Add link to all occurrences</button>}
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAutoLink}
+                      disabled={!canEditBody || isLinking}
+                      className="px-2 py-1 rounded-md text-xs font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800 disabled:opacity-50 transition flex items-center gap-1"
+                      title="Automatically match medical terms in the article to SNOMED CT concepts"
+                    >
+                      {isLinking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                      <span>Auto Link</span>
+                    </button>
+                    {canEditBody && <button type="button" disabled={isLinking} onClick={() => openMappingAddition()} className="rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-border/60 disabled:opacity-50">Add link to all occurrences</button>}
+                  </div>
                   <dl className="mt-2 space-y-2 break-words">
                     {snomedMappings.map(({ label, target, automatic, matchCase }) => (
                       <div key={JSON.stringify([automatic, label, target])}>

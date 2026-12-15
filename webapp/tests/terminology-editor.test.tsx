@@ -1,7 +1,7 @@
 import { source } from './citation-editor-fixtures';
 import '@testing-library/jest-dom';
 import { Editor as TiptapEditor } from '@tiptap/core';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import Editor from '@/components/cms/Editor';
 import { saveMarkdownFile } from '@/app/actions/github';
@@ -38,7 +38,8 @@ describe('Terminology editor integration', () => {
     jest.mocked(autoLinkContent).mockResolvedValue({ body: 'Unexpected replacement', links: { Claim: '123 | Claim', Existing: '456 | Changed' } });
     const document = parseArticleDocument(source);
     render(<Editor isEditor initialContent={stringifyArticleDocument(document.content, { ...document.data, snomed_links: { Existing: '789 | Existing' } })} filePath="editorial/test.md" />);
-    fireEvent.click(await screen.findByRole('button', { name: /auto link/i }));
+    fireEvent.click(await screen.findByText('Medical term links (1)'));
+    fireEvent.click(within(screen.getByRole('complementary', { name: 'Article details' })).getByRole('button', { name: /auto link/i }));
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('Identified 2 medical terms');
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
