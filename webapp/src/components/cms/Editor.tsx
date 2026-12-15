@@ -60,7 +60,7 @@ import { ArticleDiff, showArticleDiff, clearArticleDiff, lockArticleDiff } from 
 import type { ArticleComparison } from '@/lib/article-comparison';
 import { RevisionOptions, RevisionHistoryControls, revisionValue, useArticleRevisionHistory } from './ArticleRevisionHistory';
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
-import { citationErrors, validateCitationDocument, type ArticleReference } from '@/lib/citations';
+import { citationErrors, numberReferences, validateCitationDocument, type ArticleReference } from '@/lib/citations';
 import { contributorIds, latestArticleReview, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
 import { editorialAssignmentFields, editorialCreditFields } from '@/lib/editorial-access';
 import type { ArticlePublication } from '@/lib/article-publication';
@@ -316,7 +316,7 @@ export default function Editor({
   const citationRange = useRef<{ from: number; to: number } | null>(null);
   const [editingCitationIds, setEditingCitationIds] = useState<string[] | null>(null);
   const [infoDialog, setInfoDialog] = useState<{ range: Range; kind: ArticleInfoKind; explanation: string } | null>(null);
-  const [treatmentDialog, setTreatmentDialog] = useState<TreatmentDetailsTarget | null>(null);
+  const [treatmentDialog, setTreatmentDialog] = useState<(TreatmentDetailsTarget & { viewing?: boolean }) | null>(null);
   const [treatmentError, setTreatmentError] = useState('');
   const [referenceFocusRequest, setReferenceFocusRequest] = useState(0);
   const referenceIdInput = useRef<HTMLInputElement>(null);
@@ -475,6 +475,26 @@ export default function Editor({
   }, [editor, canEditBody, richMode]);
 
   const canEditTreatment = canEditBody && richMode && !isLinking && !isSuggesting;
+  useEffect(() => {
+    if (!editor || !richMode || treatmentDialog) return;
+    const dom = editor.view.dom;
+    const click = (event: MouseEvent) => {
+      const marker = event.target instanceof Element ? event.target.closest('button.article-treatment-marker') : null;
+      if (!marker || !dom.contains(marker) || event.button !== 0) return;
+      // The widget sits just after the occurrence. Resolve the preceding
+      // character, including when another treatment mark starts at this point.
+      const to = editor.view.posAtDOM(marker, 0);
+      if (to < 1) return;
+      const target = treatmentDetailsTarget(editor, { from: to - 1, to });
+      if (!target?.existing) return;
+      event.preventDefault();
+      setTreatmentError('');
+      setTreatmentDialog({ ...target, viewing: true });
+    };
+    dom.addEventListener('click', click);
+    return () => dom.removeEventListener('click', click);
+  }, [editor, richMode, treatmentDialog]);
+
   useEffect(() => {
     if (!editor || !canEditTreatment || treatmentDialog) return;
     const dom = editor.view.dom;
@@ -1339,8 +1359,9 @@ export default function Editor({
   };
 
   const treatmentReferences: ArticleReference[] = Array.isArray(frontmatter.references) ? frontmatter.references.filter((reference: ArticleReference) => reference && typeof reference.id === 'string') : [];
+  const treatmentReferenceNumbers = treatmentDialog?.viewing ? numberReferences(treatmentReferences, citationGroups) : undefined;
   const applyTreatmentDetails = (remove = false) => {
-    if (!treatmentDialog || !canEditTreatment || !editor.isEditable) return;
+    if (!treatmentDialog || treatmentDialog.viewing || !canEditTreatment || !editor.isEditable) return;
     if (editor.state.doc !== treatmentDialog.doc) {
       setTreatmentError('The article changed while this dialog was open. Close it and select the text again.');
       return;
@@ -1952,7 +1973,7 @@ export default function Editor({
           <div
             ref={editorContainerRef}
             hidden={rawMode || (previewMode && !diffMode) || (diffMode && diffTarget !== 'working')}
-            className="flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full"
+            className={`flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full ${richMode ? 'studio-treatment-markers' : ''}`}
           >
             <EditorContent editor={editor} />
             {richMode && <ImageDetailsGestures editor={editor} disabled={!canEditBody || isLinking || isSuggesting} />}
@@ -1981,7 +2002,22 @@ export default function Editor({
 
         {/* Custom Link Dialog replacing window.prompt */}
         {treatmentDialog && <Modal title="Treatment details" onClose={() => setTreatmentDialog(null)} closeOnOutside={false}>
-          <form className="space-y-4 p-5" onSubmit={event => { event.preventDefault(); applyTreatmentDetails(); }}>
+          {treatmentDialog.viewing ? <div className="space-y-4 p-5">
+            <p className="break-words font-medium">{treatmentDialog.doc.textBetween(treatmentDialog.range.from, treatmentDialog.range.to)}</p>
+            <p className="whitespace-pre-wrap break-words">{treatmentDialog.value.details}</p>
+            <div className="space-y-2">
+              <p className="font-medium">References</p>
+              {treatmentDialog.value.referenceIds.map(id => {
+                const reference = treatmentReferences.find(reference => reference.id === id);
+                const number = treatmentReferenceNumbers?.get(id);
+                return <p key={id} className="break-words text-sm text-foreground-muted">{reference ? <><strong>[{number}]</strong> {reference.text}</> : `Missing reference: ${id}`}</p>;
+              })}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {canEditTreatment && <Button type="button" variant="ghost" onClick={() => setTreatmentDialog({ ...treatmentDialog, viewing: false })}>Edit details</Button>}
+              <Button type="button" onClick={() => setTreatmentDialog(null)}>Close</Button>
+            </div>
+          </div> : <form className="space-y-4 p-5" onSubmit={event => { event.preventDefault(); applyTreatmentDetails(); }}>
             <p className="break-words text-foreground-muted">{treatmentDialog.doc.textBetween(treatmentDialog.range.from, treatmentDialog.range.to)}</p>
             <fieldset disabled={!canEditTreatment} className="space-y-4">
               <label className="block font-medium">Details
@@ -2011,7 +2047,7 @@ export default function Editor({
               <Button type="button" variant="ghost" onClick={() => setTreatmentDialog(null)}>Cancel</Button>
               <Button type="submit" disabled={!canEditTreatment || !treatmentDialog.value.details.trim() || !treatmentDialog.value.referenceIds.length || treatmentDialog.value.referenceIds.some(id => !treatmentReferences.some(reference => reference.id === id))}>Apply details</Button>
             </div>
-          </form>
+          </form>}
         </Modal>}
         {infoDialog && <Modal title="Information marker" onClose={() => setInfoDialog(null)}>
           <form className="space-y-4 p-5" onSubmit={event => {

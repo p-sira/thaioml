@@ -1,5 +1,7 @@
 import { Mark, createDocument, type Editor, type Range } from '@tiptap/core';
 import type { MarkType, ResolvedPos, Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { MarkdownMarkSpec, MarkdownStorage } from 'tiptap-markdown';
 import { normalizeTreatmentDetails, treatmentDetailsMarkdownOpening, type TreatmentDetails } from '@/lib/treatment-details';
 import { treatmentDetailsOccurrences } from '@/lib/citations';
@@ -43,6 +45,24 @@ export const TreatmentDetailsMark = Mark.create({
     }, 0];
   },
   addStorage() { return { markdown }; },
+  addProseMirrorPlugins() {
+    const decorate = (doc: ProseMirrorNode) => DecorationSet.create(doc,
+      treatmentDetailsSnapshot(doc).map(({ to, text }) => Decoration.widget(to, () => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'article-treatment-marker';
+        button.setAttribute('aria-label', `View treatment details: ${text}`);
+        button.setAttribute('aria-haspopup', 'dialog');
+        return button;
+      }, { side: -1, marks: [], stopEvent: () => true, ignoreSelection: true })));
+    return [new Plugin<DecorationSet>({
+      state: {
+        init: (_, state) => decorate(state.doc),
+        apply: (transaction, previous) => transaction.docChanged ? decorate(transaction.doc) : previous,
+      },
+      props: { decorations(state) { return this.getState(state); } },
+    })];
+  },
 });
 
 export type TreatmentDetailsTarget = {

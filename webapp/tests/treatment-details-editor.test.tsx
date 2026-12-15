@@ -160,6 +160,33 @@ it('does not allow readers to edit or remove a treatment mark', () => {
   expect(screen.getByRole('button', { name: 'Add / edit treatment details' })).toBeDisabled();
   fireEvent.doubleClick(editorDom().querySelector('[data-treatment-details]')!);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'View treatment details: Drug' }));
+  expect(within(dialog()).getByText('First source', { exact: false })).toBeInTheDocument();
+  expect(within(dialog()).queryByRole('button', { name: 'Edit details' })).not.toBeInTheDocument();
+  expect(within(dialog()).queryByRole('button', { name: 'Remove details' })).not.toBeInTheDocument();
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
+  expect(markdown(editorDom().editor)).toBe(mark('Drug'));
+});
+
+it('opens the exact treatment marker for reading and editing without changing the article on open', () => {
+  const first = { details: 'First dose', referenceIds: ['a'] };
+  const second = { details: 'Second dose', referenceIds: ['b'] };
+  const body = `${mark('**Drug** and dose', first)}${mark('Drug', second)}.`;
+  render(<Editor isEditor initialContent={article(body)} filePath="editorial/test.md" />);
+  const editor = editorDom().editor;
+  const before = editor.state.doc;
+  fireEvent.click(screen.getByRole('button', { name: 'View treatment details: Drug and dose' }));
+  expect(within(dialog()).getByText('First dose')).toBeInTheDocument();
+  expect(within(dialog()).getByText('First source', { exact: false })).toBeInTheDocument();
+  expect(editor.state.doc).toBe(before);
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
+  fireEvent.click(screen.getByRole('button', { name: 'View treatment details: Drug' }));
+  expect(within(dialog()).getByText('Second dose')).toBeInTheDocument();
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Edit details' }));
+  expect(within(dialog()).getByLabelText('Details')).toHaveValue('Second dose');
+  fireEvent.change(within(dialog()).getByLabelText('Details'), { target: { value: 'Revised dose' } });
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply details' }));
+  expect(treatmentDetailsSnapshot(editor.state.doc).map(({ value }) => value.details)).toEqual(['First dose', 'Revised dose']);
 });
 
 const malformedMarks = [

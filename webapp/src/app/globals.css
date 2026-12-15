@@ -470,8 +470,19 @@ select.article-status option:disabled {
 .ProseMirror .article-treatment-details {
   cursor: text;
 }
+.article-treatment-marker {
+  display: none;
+}
+.studio-treatment-markers .ProseMirror .article-treatment-marker {
+  display: inline-block;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 @media screen {
-  .article-treatment-details::after {
+  .article-treatment-details::after,
+  .article-treatment-marker::after {
     content: "";
     display: inline-block;
     width: 0.9em;
@@ -483,13 +494,18 @@ select.article-status option:disabled {
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z'/%3E%3Cpath d='m8.5 8.5 7 7'/%3E%3C/svg%3E") center / contain no-repeat;
     forced-color-adjust: none;
   }
+  .studio-treatment-markers .ProseMirror .article-treatment-details::after {
+    content: none;
+  }
   @media (forced-colors: active) {
-    .article-treatment-details::after {
+    .article-treatment-details::after,
+    .article-treatment-marker::after {
       background-color: ButtonText;
     }
   }
 }
 .article-treatment-details:focus-visible,
+.article-treatment-marker:focus-visible,
 .article-preview-treatment a:focus-visible,
 .article-preview-title a:focus-visible,
 .article-preview-actions a:focus-visible {
