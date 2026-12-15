@@ -44,6 +44,9 @@ test.describe("Key Workflows", () => {
     });
     await page.goto("/");
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Search", exact: true }).click();
+    // The search route is not prefetched and can compile on its first visit
+    // in the development server. Wait for navigation before checking its UI.
+    await expect(page).toHaveURL(/\/search\/?$/, { timeout: 15_000 });
     await expect(page.getByText("Search articles and other library content.")).toBeVisible();
     expect(searchRequests).not.toContain("/search-index.json");
     searchRequests.length = 0;
