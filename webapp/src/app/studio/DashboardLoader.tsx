@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { studioDashboardChangeKey } from '@/lib/studio-dashboard-events';
 import { applyEditorialCollections, EDITORIAL_BATCH_SIZE, type EditorialBatch } from '@/lib/editorial';
 import { isScopedEditor } from '@/lib/editorial-access';
 import { dashboardMetadata, gitOid } from '@/lib/editorial-index';
@@ -193,23 +194,29 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     let mounted = true;
     // Let a discarded Strict Mode effect clean up before opening a request.
     queueMicrotask(() => { if (mounted) void loadBrowse(true); });
+    const refresh = () => {
+      browseRequest.current?.abort();
+      browseRequest.current = null;
+      void loadBrowse(true);
+    };
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        browseRequest.current?.abort();
-        browseRequest.current = null;
-        void loadBrowse(true);
-      }
+      if (event.persisted) refresh();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === studioDashboardChangeKey(viewer)) refresh();
     };
     window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('storage', onStorage);
     return () => {
       mounted = false;
       window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('storage', onStorage);
       browseRequest.current?.abort();
       browseRequest.current = null;
       searchRequest.current?.abort();
       searchRequest.current = null;
     };
-  }, [loadBrowse]);
+  }, [loadBrowse, viewer]);
 
   const search = cache?.browse.nextCursor ? normalizeEditorialSearch(query) : '';
   const revision = cache?.revision;

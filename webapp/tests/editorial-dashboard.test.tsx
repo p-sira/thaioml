@@ -51,10 +51,12 @@ describe('Editorial dashboard', () => {
     fireEvent.change(search, { target: { value: '195967001' } });
     expect(await screen.findByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Revise' })).toHaveAttribute('href', '/studio/editorial/asthma?revise=1');
+    expect(screen.getByRole('link', { name: 'Revise' })).toHaveAttribute('target', '_blank');
     expect(screen.getByRole('link', { name: 'Asthma' })).toHaveAttribute('href', '/studio/editorial/asthma?revise=1');
     fireEvent.change(search, { target: { value: '  GLAUCOMA.MD  ' } });
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'View / Edit' })).toHaveAttribute('href', '/studio/editorial/glaucoma');
+    expect(screen.getByRole('link', { name: 'View / Edit' })).toHaveAttribute('target', '_blank');
     expect(screen.getByRole('link', { name: 'Glaucoma' })).toHaveAttribute('href', '/studio/editorial/glaucoma');
     fireEvent.change(search, { target: { value: ' aStHmA ' } });
     expect(screen.getAllByRole('article')).toHaveLength(1);
@@ -71,6 +73,16 @@ describe('Editorial dashboard', () => {
     await screen.findByRole('heading', { name: 'Glaucoma' });
     expect(fetchPublished).not.toHaveBeenCalled();
     expect(screen.queryByRole('link', { name: 'Revise' })).not.toBeInTheDocument();
+  });
+
+  it('revalidates the dashboard after a save in another article tab', async () => {
+    fetchBatch.mockResolvedValueOnce(json({ articles: [draft], hubs: [], nextCursor: null }))
+      .mockResolvedValueOnce(json({ articles: [], hubs: [], nextCursor: null }));
+    render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    await screen.findByRole('heading', { name: 'Glaucoma' });
+    fireEvent(window, new StorageEvent('storage', { key: 'thaioml.studio.changed.user_psira', newValue: '1' }));
+    await waitFor(() => expect(fetchBatch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Glaucoma' })).not.toBeInTheDocument());
   });
 
   it('returns distinct concepts with a shared synonym from draft and published sources', () => {

@@ -7,6 +7,8 @@ import { EditorView } from '@codemirror/view';
 import type { Editor as TiptapEditor } from '@tiptap/core';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 
+const browserDraftKeys = () => Object.keys(localStorage).filter(key => key.startsWith('thaioml.studio.draft.'));
+
 describe('Editor revision and recovery', () => {
   it('compares against the published body by default and can switch to the reviewed body', async () => {
     const body = '# Heading\n\nUse aspirin for treatment.\n\n[Drug](snomed:123) is **important**.\n';
@@ -178,11 +180,11 @@ describe('Editor revision and recovery', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('verify the saved revision in another tab');
     expect(view.state.doc.toString()).toContain('Unsaved addition.');
-    expect(localStorage.length).toBe(1);
+    expect(browserDraftKeys()).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(localStorage.length).toBe(0);
+    expect(browserDraftKeys()).toHaveLength(0);
   });
 
   it('stops showing Saved and backs up new edits against the confirmed revision', async () => {
@@ -194,7 +196,8 @@ describe('Editor revision and recovery', () => {
     expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: 'Second edit.' } }));
     expect(screen.getByRole('button', { name: /save to github/i })).toBeEnabled();
-    expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!)).toMatchObject({
+    expect(browserDraftKeys()).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(browserDraftKeys()[0])!)).toMatchObject({
       baseSha: 'saved-sha', body: expect.stringContaining('Second edit.'),
     });
   });
@@ -225,7 +228,7 @@ describe('Editor revision and recovery', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Recover unsaved edits' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     expect(screen.queryByRole('dialog', { name: 'Recover unsaved edits' })).not.toBeInTheDocument();
-    expect(localStorage.length).toBe(1);
+    expect(browserDraftKeys()).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Browser drafts' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Recover unsaved edits' })).getByRole('button', { name: 'Restore browser draft' }));
     expect(screen.getByText('Recover this edit.')).toBeVisible();

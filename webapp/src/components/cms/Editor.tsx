@@ -21,6 +21,7 @@ import { editorialSectionDivisions } from '@/lib/editorial-taxonomy';
 import { EditorialFolderLabels } from './EditorialFolderPicker';
 import EditorialFolderMenu from './EditorialFolderMenu';
 import { useRouter } from 'next/navigation';
+import { notifyStudioDashboardChanged } from '@/lib/studio-dashboard-events';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { stripArticleTitle } from '@/lib/article-title';
@@ -888,6 +889,7 @@ export default function Editor({
       if (!result.success) throw new Error(result.error);
       const canonical = acceptSavedArticle(result.content, result.sha ?? null);
       browserDrafts.saved();
+      notifyStudioDashboardChanged(normalizedUser.id);
       if (publishing) {
         diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: stripArticleTitle(canonical.content, canonical.data.title), title: canonical.data.title }) };
         setMessageDialog({ title: 'Article published', message: 'Article published to the content repository. The public library will update after the next successful deployment.', published: true });
@@ -2122,7 +2124,11 @@ export default function Editor({
       </aside>
       {messageDialog && <MessageDialog title={messageDialog.title} message={messageDialog.message} onClose={() => {
         setMessageDialog(null);
-        if (messageDialog.published) router.push('/studio');
+        if (messageDialog.published) {
+          window.close();
+          // Directly opened tabs may not be script-closable.
+          if (!window.closed) router.push('/studio');
+        }
       }} />}
       {mappingDialog && <TermSearchDialog
         mapping={{

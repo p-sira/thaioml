@@ -39,8 +39,7 @@ const isPublished = (article: EditorialArticle) => article.path.startsWith('arti
 const revisionPath = (article: EditorialArticle) => article.path.replace('articles/', 'editorial/');
 const articleHref = (article: EditorialArticle) => `${studioArticleHref(revisionPath(article))}${isPublished(article) ? '?revise=1' : ''}`;
 
-// Article editors use document navigation so opening one replaces the dashboard
-// even when a mobile browser delays a client-side route transition or repaint.
+// Keep the dashboard available while editing articles in separate tabs.
 function ArticleCard({ article, currentUser }: { article: EditorialArticle; currentUser: string }) {
   const { data } = article;
   const published = isPublished(article);
@@ -51,7 +50,7 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
       <div>
         <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
           <h2 className="min-w-0 font-semibold text-foreground-strong">
-            <a href={articleHref(article)} className="text-accent hover:underline focus-visible:underline">
+            <a href={articleHref(article)} target="_blank" rel="noopener" className="text-accent hover:underline focus-visible:underline">
               {data.title || 'Untitled'}
             </a>
           </h2>
@@ -100,6 +99,7 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
       <div className="mt-auto pt-3 border-t border-border">
         <a
           href={articleHref(article)}
+          target="_blank" rel="noopener"
           className="flex items-center justify-center gap-2 text-sm font-medium text-accent hover:opacity-80 bg-surface py-2 rounded-md transition w-full"
         >
           <Edit2 className="w-4 h-4" />
@@ -294,7 +294,7 @@ export default function DashboardClient({ articles, publishedArticles, published
         <h2 id="recent-studio-articles" className="text-sm font-semibold text-foreground-strong">Recently opened</h2>
         <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
           {recentArticles.map(article => <li key={article.path}>
-            <a href={articleHref(article)} className="text-accent hover:underline wrap-anywhere">
+            <a href={articleHref(article)} target="_blank" rel="noopener" className="text-accent hover:underline wrap-anywhere">
               {article.data.title || article.path.split('/').pop()}
             </a>
           </li>)}
