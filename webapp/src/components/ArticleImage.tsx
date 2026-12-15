@@ -43,7 +43,6 @@ export default function ArticleImage({ src, alt, title, size }: { src: string; a
     </button>
     {caption && <span className="article-media-caption">{caption}</span>}
     {attribution && <span className="article-media-print-credits">Creator: {attribution.creator}; Source: {attribution.source}; License: {attribution.license}{licenseUrl(attribution.license) && ` (${licenseUrl(attribution.license)})`}{attribution.notes && `; Notes: ${attribution.notes}`}</span>}
-    <button type="button" className="article-media-details article-ui" onClick={() => setOpen(true)} aria-haspopup="dialog">Enlarge · Image credits</button>
     {open && <Modal title="Image details" wide onClose={() => setOpen(false)}>
       <div className="p-4 space-y-3">
         <img src={src} alt={alt} className="mx-auto max-w-full max-h-[65dvh] w-auto h-auto object-contain" referrerPolicy="no-referrer" />

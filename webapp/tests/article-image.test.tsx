@@ -12,6 +12,8 @@ it('displays the clinical caption and opens an accessible enlarged image with co
   expect(container.querySelector('.article-media-caption')).not.toHaveTextContent('Original creator');
   expect(container.querySelector('.article-media-print-credits')).toHaveTextContent('CC BY-NC 4.0');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.queryByText('Enlarge · Image credits')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Enlarge image and view credits/ }));
   const dialog = screen.getByRole('dialog', { name: 'Image details' });
   expect(within(dialog).getByRole('img', { name: 'Radiograph' })).toHaveAttribute('src', src);
@@ -28,7 +30,7 @@ it('preserves the full legacy caption where separating the clinical content woul
   const legacy = 'Clinical caption. Creator; source; Public domain.';
   const { container } = render(<ArticleImage src={src} alt="Radiograph" title={legacy} size="small" />);
   expect(container.querySelector('.article-media-caption')).toHaveTextContent(legacy);
-  fireEvent.click(screen.getByRole('button', { name: 'Enlarge · Image credits' }));
+  fireEvent.click(screen.getByRole('button', { name: /Enlarge image and view credits/ }));
   expect(within(screen.getByRole('dialog')).getByText(legacy)).toBeInTheDocument();
 });
 

@@ -489,14 +489,6 @@ body {
   margin-inline: auto;
   cursor: zoom-in;
 }
-.article-media-details {
-  display: block;
-  margin: 0.25rem auto 0;
-  font-size: 0.75rem;
-  color: var(--md-default-fg-color--light);
-  text-decoration: underline;
-  cursor: pointer;
-}
 .article-media-print-credits { display: none; }
 @media print {
   .article-page .article-media-print-credits { display: block; font-size: 8pt; overflow-wrap: anywhere; }
