@@ -10,6 +10,7 @@ import { editorialDivisions, editorialSectionDivisions } from './editorial-taxon
 import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, isEditorialRole, isUnrestrictedEditor, editorialUserId, name, names, type EditorialActor } from './editorial-access';
 import { articleReviewHistory, type ReviewRecord } from './editorial';
 import { aiAssistanceDeclaration, isAiAssistance, normalizeAiAssistance } from './ai-assistance';
+import { stripArticleCommentMarks } from './article-comment-markdown';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
@@ -37,7 +38,6 @@ function canonical(value: unknown): unknown {
 }
 
 const markdown = new MarkdownIt({ html: true });
-const annotation = /<mark data-comment-id="comment_[A-Za-z0-9_]+"(?: data-resolved="true")?>([^<\n]*)<\/mark>/g;
 
 // Require both the raw teaching source and rendered text to remain unchanged
 // apart from simple annotations. Literal tags in code or escaped markup are
@@ -45,8 +45,8 @@ const annotation = /<mark data-comment-id="comment_[A-Za-z0-9_]+"(?: data-resolv
 function reviewBody(body: string) {
   const raw = body.replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '');
   return {
-    source: raw.replace(annotation, '$1'),
-    rendered: markdown.render(raw).replace(annotation, '$1'),
+    source: stripArticleCommentMarks(raw),
+    rendered: stripArticleCommentMarks(markdown.render(raw)),
   };
 }
 

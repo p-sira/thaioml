@@ -4,8 +4,31 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
+import { prepareEditorialDocument } from '@/lib/editorial-review';
+import type { Editor as TiptapEditor } from '@tiptap/react';
 
 describe('Editor editorial workflow', () => {
+  it('saves reviewer annotations without reformatting unrelated Markdown', async () => {
+    const reviewer = { id: 'user_Reviewer1', name: 'Reviewer', username: 'reviewer', role: 'reviewer' };
+    const source = stringifyArticleDocument('First paragraph.\n\n* Item\n', {
+      title: 'Article', review_status: 'drafting', assigned_reviewers: [reviewer.id],
+    });
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged
+      filePath="editorial/article.md" isReviewer currentUser={reviewer} />);
+    const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
+    await act(async () => { editor.commands.setTextSelection({ from: 1, to: 6 }); });
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    const composer = screen.getByPlaceholderText(/Add your review comment/);
+    fireEvent.change(composer, { target: { value: 'Reviewer note' } });
+    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save to GitHub' })); });
+
+    const proposed = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
+    expect(proposed.content).toMatch(/<mark [^>]+>First<\/mark> paragraph\.\n\n\* Item\n/);
+    await expect(prepareEditorialDocument({ previous: parseArticleDocument(source), proposed,
+      actor: { userId: reviewer.id, roles: ['reviewer'] }, reviewerRoles: async () => ['reviewer'] })).resolves.toBeDefined();
+  });
+
   it('warns when another active author has permission to edit', () => {
     render(
       <Editor

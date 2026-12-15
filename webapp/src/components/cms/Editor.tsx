@@ -32,6 +32,7 @@ import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/ap
 import SnomedCandidateList from './SnomedCandidateList';
 import { SlashCommand, updateSlashCommandStorage } from './extensions/SlashCommand';
 import { CommentMark } from './extensions/CommentMark';
+import { preserveCommentMarkdown } from './preserve-comment-markdown';
 import UserAutocomplete from './UserAutocomplete';
 import CommentsSidebar from './comments/CommentsSidebar';
 import LinkDialog from './LinkDialog';
@@ -497,7 +498,9 @@ export default function Editor({
   // Preserve the exact saved body when the editor has not changed it. The
   // Markdown serializer cannot round-trip every supported article construct.
   const richBodyChanged = bodySnapshot !== null && editorMarkdown !== bodySnapshot.editorMarkdown;
-  const richBody = richBodyChanged ? editorMarkdown : bodySnapshot?.body ?? initialBody;
+  const richBody = useMemo(() => bodySnapshot && richBodyChanged
+    ? preserveCommentMarkdown(bodySnapshot.body, bodySnapshot.editorMarkdown, editorMarkdown)
+    : bodySnapshot?.body ?? initialBody, [bodySnapshot, richBodyChanged, editorMarkdown, initialBody]);
   const body = rawMarkdown === null ? richBody : rawMarkdown.separator + rawMarkdown.text;
   const hasUnsavedChanges = body !== stripArticleTitle(savedDocument.content, savedDocument.data.title)
     || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
