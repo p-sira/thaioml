@@ -2,6 +2,7 @@
 
 import {
   saveMarkdownFile as saveDraft,
+  confirmArticleSave as confirmSave,
   moveMarkdownFile as publishDraft,
   removeArticleMedia as removeMedia,
   rejectArticleRevision as rejectRevision,
@@ -69,6 +70,16 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
 
 export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha: string | null, expectedPublishedSha: string | null) {
   return runMutation('verify your Studio session', report => publishDraft(oldPath, newPath, content, message, expectedSha, expectedPublishedSha, report));
+}
+
+export async function confirmArticleSave(filePath: string, content: string, expectedSha: string | null, reviewRequest?: ReviewRequest, publication?: { expectedSha: string | null }) {
+  try {
+    const result = await confirmSave(filePath, content, expectedSha, reviewRequest, publication);
+    return result ? { ...result, success: true as const } : null;
+  } catch (error) {
+    console.warn('Studio save verification unavailable', { status: upstreamStatus(error), name: error instanceof Error ? error.name : 'Unknown error' });
+    return null;
+  }
 }
 
 export async function removeArticleMedia(filePath: string, expectedSha: string, id: string) {

@@ -193,6 +193,14 @@ function receiptMessage(message: string, receipt: string) {
   return `${message.replace(/^Studio-Operation:.*$/gm, '').trim()}\n\n${receipt}`;
 }
 
+function saveReceipt(context: EditorialWriteContext, filePath: string, content: string, expectedSha?: string | null, reviewRequest?: ReviewRequest) {
+  return writeReceipt(context, ['save', filePath, expectedSha, content, reviewRequest?.kind, reviewRequest?.reviewer, reviewRequest?.confirmed]);
+}
+
+function publicationReceipt(context: EditorialWriteContext, oldPath: string, newPath: string, content: string, expectedSha: string | null, expectedPublishedSha: string | null) {
+  return writeReceipt(context, ['publish', oldPath, newPath, expectedSha, expectedPublishedSha, content]);
+}
+
 // Recover only when the result is still the current revision. If another
 // writer has since changed this article, let the normal conflict guard stop
 // the operation instead of returning a stale revision to the editor.
@@ -211,6 +219,25 @@ async function recoverWrite(context: EditorialWriteContext, path: string, curren
     // Recovery is best effort; a stale revision still cannot be overwritten.
   }
   return null;
+}
+
+/** Verify an interrupted save without ever replaying a mutation. */
+export async function confirmArticleSave(filePath: string, content: string, expectedSha: string | null, reviewRequest?: ReviewRequest, publication?: { expectedSha: string | null }): Promise<SavedArticle | null> {
+  assertArticlePath(filePath);
+  const account = await editorialUser();
+  const octokit = getOctokit();
+  const { repository, sha: head } = await getEditorialStore(octokit);
+  const context = { ...account, octokit, repository, head };
+  const draft = await readFile(octokit, repository, filePath, head);
+  if (publication) {
+    if (draft || !editorialRoleFlags(account.actor.roles)?.isEditor) return null;
+    const path = filePath.replace(/^editorial\//, 'articles/');
+    const published = await readFile(octokit, repository, path, head);
+    if (!published || !canEditEditorialMetadata(readArticleFrontmatter(published.content).data, account.actor)) return null;
+    return recoverWrite(context, path, published, publicationReceipt(context, filePath, path, content, expectedSha, publication.expectedSha));
+  }
+  if (!draft || !canAccessEditorialMetadata(readArticleFrontmatter(draft.content).data, account.actor)) return null;
+  return recoverWrite(context, filePath, draft, saveReceipt(context, filePath, content, expectedSha, reviewRequest));
 }
 
 function commitIdentity(user: NonNullable<Awaited<ReturnType<typeof currentUser>>>) {
@@ -337,7 +364,7 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   assertArticlePath(filePath);
   return retryEditorialWrite(reviewRequest ? 'review' : 'save', async context => {
     const { user, actor, octokit, repository, head } = context;
-    const receipt = writeReceipt(context, ['save', filePath, expectedSha, content, reviewRequest?.kind, reviewRequest?.reviewer, reviewRequest?.confirmed]);
+    const receipt = saveReceipt(context, filePath, content, expectedSha, reviewRequest);
     report('read the saved article');
     const initial = await readEditorialSource(octokit, repository, filePath, head);
     const previous = initial.content ? parseArticleDocument(initial.content) : null;
@@ -533,7 +560,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   return retryEditorialWrite('publish', async context => {
     const { user, actor, octokit, repository, head } = context;
     if (!editorialRoleFlags(actor.roles)?.isEditor) throw new ArticleInputError('Only editors may publish articles.');
-    const receipt = writeReceipt(context, ['publish', oldPath, newPath, expectedSha, expectedPublishedSha, content]);
+    const receipt = publicationReceipt(context, oldPath, newPath, content, expectedSha, expectedPublishedSha);
     report('read the saved article');
     const source = await readEditorialSource(octokit, repository, oldPath, head);
     const published = source.draftSha ? await readFile(octokit, repository, newPath, head)

@@ -5,7 +5,7 @@ import matter from 'gray-matter';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { getMarkdownFile, getArticleComparison, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia, rejectArticleRevision } from '@/lib/studio-github';
 import { articleRevisionFingerprint } from '@/lib/editorial-review';
-import { moveMarkdownFile as publishAction, removeArticleMedia as removeMediaAction, saveMarkdownFile as saveAction, listArticleRevisions, loadArticleRevision } from '@/app/actions/github';
+import { moveMarkdownFile as publishAction, removeArticleMedia as removeMediaAction, saveMarkdownFile as saveAction, confirmArticleSave, listArticleRevisions, loadArticleRevision } from '@/app/actions/github';
 import { GET } from '@/app/api/studio/articles/route';
 import { POST as uploadMediaRoute } from '@/app/api/media/route';
 import { GET as getMedia } from '@/app/api/media/[slug]/[id]/route';
@@ -860,9 +860,23 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     listCommits.mockResolvedValue({ data: [{ sha: nextCommit, commit: { message } }] });
+    await expect(confirmArticleSave(draftPath, proposed, 'saved-sha')).resolves.toMatchObject({ success: true, content: result.content, sha: result.sha });
+    await expect(confirmArticleSave(draftPath, proposed.replace('New teaching', 'Different teaching'), 'saved-sha')).resolves.toBeNull();
     await expect(saveMarkdownFile(draftPath, proposed, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true, content: result.content, sha: result.sha });
     expect(updateRef).toHaveBeenCalledTimes(1);
     await expect(saveAction(draftPath, proposed.replace('New teaching', 'Different teaching'), 'Save', 'saved-sha')).resolves.toMatchObject({ success: false, code: 'article_changed' });
+    expect(updateRef).toHaveBeenCalledTimes(1);
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath) return ref === nextCommit ? stored(result.content, result.sha) : stored(result.content.replace('New teaching', 'Newer teaching'), 'newer-sha');
+      throw { status: 404 };
+    });
+    getRef.mockResolvedValue({ data: { object: { sha: 'advanced' } } });
+    await expect(confirmArticleSave(draftPath, proposed, 'saved-sha')).resolves.toBeNull();
+    signIn('outsider', ['author']);
+    getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
+    listCommits.mockClear();
+    await expect(confirmArticleSave(draftPath, proposed, 'saved-sha')).resolves.toBeNull();
+    expect(listCommits).not.toHaveBeenCalled();
     expect(updateRef).toHaveBeenCalledTimes(1);
   });
 
@@ -876,6 +890,7 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     listCommits.mockResolvedValue({ data: [{ sha: nextCommit, commit: { message } }] });
+    await expect(confirmArticleSave(draftPath, draft, 'saved-sha', request)).resolves.toMatchObject({ success: true, sha: result.sha });
     const recovered = await saveMarkdownFile(draftPath, draft, 'Review', 'saved-sha', request);
     expect(recovered.sha).toBe(result.sha);
     expect(matter(recovered.content).data.review_history).toHaveLength(1);
@@ -1041,6 +1056,7 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     listCommits.mockResolvedValue({ data: [{ sha: nextCommit, commit: { message } }] });
+    await expect(confirmArticleSave(draftPath, content, 'saved-sha', undefined, { expectedSha: null })).resolves.toMatchObject({ success: true, content: result.content, sha: result.sha });
     await expect(publishAction(draftPath, articlePath, content, 'Publish', 'saved-sha', null)).resolves.toMatchObject({
       success: true, content: result.content, sha: result.sha,
     });

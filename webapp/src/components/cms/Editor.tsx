@@ -30,7 +30,7 @@ import { notifyStudioDashboardChanged } from '@/lib/studio-dashboard-events';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
 import { parseArticleDocument, stringifyArticleDocument, type ArticleDocument } from '@/lib/article-document';
 import { stripArticleTitle } from '@/lib/article-title';
-import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia, rejectArticleRevision, loadArticleComparison, loadArticleRevision } from '@/app/actions/github';
+import { saveMarkdownFile, confirmArticleSave, moveMarkdownFile, removeArticleMedia, rejectArticleRevision, loadArticleComparison, loadArticleRevision } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import SnomedCandidateList from './SnomedCandidateList';
 import { SlashCommand, updateSlashCommandStorage } from './extensions/SlashCommand';
@@ -1103,9 +1103,14 @@ export default function Editor({
       if (new Blob([JSON.stringify(publishing ? publishArgs : saveArgs)]).size > 1024 * 1024) {
         throw new Error('This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.');
       }
-      const result = await (publishing ? moveMarkdownFile(...publishArgs) : saveMarkdownFile(...saveArgs)).catch(() => {
+      let result = await (publishing ? moveMarkdownFile(...publishArgs) : saveMarkdownFile(...saveArgs)).catch(() => null);
+      if (!result || (!result.success && 'code' in result && result.code === 'unconfirmed')) {
+        const confirmed = await confirmArticleSave(filePath, fileContent, savedSha, reviewRequest, publishing ? { expectedSha: publishedSha } : undefined).catch(() => null);
+        if (confirmed) result = confirmed;
+      }
+      if (!result) {
         throw new Error('Studio could not confirm whether your changes were saved. Your edits are still open. Check whether your changes appear in another tab before retrying. If you need to reload, copy your edits first or recover them from Browser drafts.');
-      });
+      }
       if (!result.success) {
         if ('code' in result && (result.code === 'article_changed' || result.code === 'publication_changed')) {
           setSaveConflict(result.code);

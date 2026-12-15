@@ -287,12 +287,32 @@ describe('Editor revision and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Check whether your changes appear in another tab before retrying');
+    expect(githubActions.confirmArticleSave).toHaveBeenCalledTimes(1);
     expect(view.state.doc.toString()).toContain('Unsaved addition.');
     expect(browserDraftKeys()).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(browserDraftKeys()).toHaveLength(0);
+  });
+
+  it.each(['transport failure', 'unconfirmed result'])('recognizes a committed save after a %s without writing again', async failure => {
+    const save = jest.mocked(githubActions.saveMarkdownFile);
+    if (failure === 'transport failure') save.mockRejectedValueOnce(new Error('Response lost'));
+    else save.mockResolvedValueOnce({ success: false, code: 'unconfirmed', error: 'Save unconfirmed' });
+    jest.mocked(githubActions.confirmArticleSave).mockImplementationOnce(async (_path, content) => ({ success: true, content, sha: 'confirmed-sha' }));
+    render(<Editor initialContent={sampleMarkdown} initialSha="original" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nSaved addition.\n' } }));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
+    expect(githubActions.confirmArticleSave).toHaveBeenCalledWith('editorial/test.md', save.mock.calls[0][1], 'original', undefined, undefined);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(browserDraftKeys()).toHaveLength(0);
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nNext edit.' } }));
+    expect(JSON.parse(localStorage.getItem(browserDraftKeys()[0])!)).toMatchObject({ baseSha: 'confirmed-sha' });
   });
 
   it('requires confirmation before rejecting a saved revision and preserves it on conflict', async () => {
