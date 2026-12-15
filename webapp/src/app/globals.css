@@ -407,8 +407,28 @@ select.article-status option:disabled {
 }
 .article-treatment-details {
   cursor: pointer;
-  text-decoration: underline dotted;
-  text-underline-offset: 0.18em;
+}
+.ProseMirror .article-treatment-details {
+  cursor: text;
+}
+@media screen {
+  .article-treatment-details::after {
+    content: "";
+    display: inline-block;
+    width: 0.9em;
+    height: 0.9em;
+    margin-inline-start: 0.2em;
+    vertical-align: -0.05em;
+    background-color: var(--md-accent-fg-color);
+    /* Match the Lucide Pill icon used by the Studio toolbar. */
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z'/%3E%3Cpath d='m8.5 8.5 7 7'/%3E%3C/svg%3E") center / contain no-repeat;
+    forced-color-adjust: none;
+  }
+  @media (forced-colors: active) {
+    .article-treatment-details::after {
+      background-color: ButtonText;
+    }
+  }
 }
 .article-treatment-details:focus-visible,
 .article-preview-actions a:focus-visible {

@@ -39,7 +39,7 @@ export const TreatmentDetailsMark = Mark.create({
     return ['span', {
       'data-treatment-details': value.details,
       'data-treatment-refs': value.referenceIds.join(' '),
-      class: 'underline decoration-dotted underline-offset-4 decoration-accent',
+      class: 'article-treatment-details',
     }, 0];
   },
   addStorage() { return { markdown }; },
