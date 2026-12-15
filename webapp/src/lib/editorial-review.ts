@@ -92,7 +92,7 @@ export function assertArticlePath(path: string, folder: 'editorial' | 'articles'
 }
 
 export function assertExpectedRevision(actual: string | null, expected: string | null | undefined) {
-  if (actual !== expected) throw new ArticleInputError('The article on GitHub changed. Copy any unsaved edits. Reload the article and apply your edits to the latest revision.');
+  if (actual !== expected) throw new ArticleInputError('The article on GitHub changed. Copy any unsaved edits if browser storage is unavailable. Reload the article to restore your browser draft or manually apply your edits to the latest revision.');
 }
 
 export function draftFromPublished(content: string) {

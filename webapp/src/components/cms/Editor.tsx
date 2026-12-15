@@ -9,6 +9,7 @@ import { ArrowInput } from './extensions/ArrowInput';
 import { Markdown } from 'tiptap-markdown';
 import RawMarkdownEditor from './RawMarkdownEditor';
 import BrowserDraftRecovery from './BrowserDraftRecovery';
+import ImportMarkdownDialog from './ImportMarkdownDialog';
 import { useBrowserDrafts, type BrowserDraft } from './useBrowserDrafts';
 import { markdownTableExtensions, validateMarkdownTableRoundTrip } from './extensions/MarkdownTable';
 import TableToolbar from './TableToolbar';
@@ -23,7 +24,7 @@ import EditorialFolderMenu from './EditorialFolderMenu';
 import { useRouter } from 'next/navigation';
 import { notifyStudioDashboardChanged } from '@/lib/studio-dashboard-events';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
-import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
+import { parseArticleDocument, stringifyArticleDocument, type ArticleDocument } from '@/lib/article-document';
 import { stripArticleTitle } from '@/lib/article-title';
 import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia, loadArticleComparison, loadArticleRevision } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
@@ -288,6 +289,7 @@ export default function Editor({
   const [termSearchOpen, setTermSearchOpen] = useState(false);
   const termPosition = useRef<number | null>(null);
   const [saveError, setSaveError] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
   const isNarrow = useSyncExternalStore(subscribeToWorkspace, isNarrowWorkspace, serverWorkspace);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -511,27 +513,51 @@ export default function Editor({
 
   if (!editor) return <p role="status" className="p-4 text-sm text-foreground-muted">Loading article editor…</p>;
 
+  function applyWorkingDocument({ data, content }: ArticleDocument) {
+    if (!editor) throw new Error('The article editor is still loading.');
+    const restoredBody = stripArticleTitle(content, data.title);
+    if (rawMode) {
+      setRawMarkdown(rawMarkdownBody(restoredBody));
+    } else {
+      editor.commands.setContent(restoredBody);
+      // @ts-expect-error tiptap-markdown extends storage dynamically
+      setBodySnapshot({ body: restoredBody, editorMarkdown: editor.storage.markdown.getMarkdown() });
+      setCitationGroups(editorCitationGroups(editor.state.doc));
+    }
+    setFrontmatter(data);
+    setComments(Array.isArray(data.comments) ? data.comments : []);
+    setReviewConfirmed(false);
+    setPendingComment(null);
+    setActiveCommentId(null);
+    citationRange.current = null;
+    setEditingCitationIds(null);
+    setSaveSuccess(false);
+    setSaveError('');
+  }
+
   function restoreBrowserDraft(draft: BrowserDraft) {
-    if (isSaving || diffMode || hasUnsavedChanges || draft.baseSha !== savedSha || !editor) return;
+    if (isSaving || isLinking || isSuggesting || diffMode || hasUnsavedChanges || !editor) return;
     try {
       const { data } = parseArticleDocument(draft.metadata);
-      const restoredBody = stripArticleTitle(draft.body, data.title);
-      if (rawMode) {
-        setRawMarkdown(rawMarkdownBody(restoredBody));
-      } else {
-        editor.commands.setContent(restoredBody);
-        // @ts-expect-error tiptap-markdown extends storage dynamically
-        setBodySnapshot({ body: restoredBody, editorMarkdown: editor.storage.markdown.getMarkdown() });
-      }
-      setFrontmatter(data);
-      setComments(Array.isArray(data.comments) ? data.comments : []);
-      setReviewConfirmed(false);
-      setPendingComment(null);
+      applyWorkingDocument({ data, content: draft.body });
       browserDrafts.markRestored(draft);
-      setSaveError('');
     } catch {
       setSaveError('Studio could not restore this browser draft. Open its Markdown to copy your edits.');
     }
+  }
+
+  const canImportMarkdown = canEditContent && !isSaving && !isLinking && !isSuggesting && !diffMode && !previewMode
+    && !hasUnsavedChanges && !pendingComment && !linkDialogState?.isOpen && !termSearchOpen && !mappingDialog && !infoDialog;
+
+  function importMarkdown({ data, content }: ArticleDocument) {
+    if (!canImportMarkdown) throw new Error('Finish or save your open edits before importing.');
+    // These values are derived from the current saved revision, not the pasted copy.
+    for (const key of ['review_history', 'student_reviewers', 'reviewers', 'last_medical_review', 'contributor_names', 'media_inventory']) {
+      if (Object.hasOwn(savedDocument.data, key)) data[key] = savedDocument.data[key];
+      else delete data[key];
+    }
+    if (data.review_status === 'published') data.review_status = 'drafting';
+    applyWorkingDocument({ data, content });
   }
 
   const automaticLinks = terminologyLinks(frontmatter.snomed_links);
@@ -1164,6 +1190,7 @@ export default function Editor({
         {browserDrafts.backupFailed && <p role="status" className="px-3 py-2 text-sm text-foreground-muted">Browser storage is unavailable. Copy any unsaved edits before closing or reloading.</p>}
         <BrowserDraftRecovery drafts={browserDrafts.drafts} savedSha={savedSha} busy={isSaving || isLinking || isSuggesting || diffMode}
           dirty={hasUnsavedChanges} onRestore={restoreBrowserDraft} onDiscard={browserDrafts.discard} />
+        {importOpen && <ImportMarkdownDialog onImport={importMarkdown} onClose={() => setImportOpen(false)} />}
         {/* Full Rich Toolbar */}
         <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
           {/* Formatting tools */}
@@ -1431,6 +1458,8 @@ export default function Editor({
 
           {/* Right Toolbar: Actions & Panels */}
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 ml-auto">
+            {canEditContent && !previewMode && !diffMode && <Button size="sm" variant="secondary" className="border border-border" disabled={!canImportMarkdown}
+              title={hasUnsavedChanges ? 'Save your open edits before importing' : 'Import a complete article Markdown document'} onClick={() => setImportOpen(true)}>Import Markdown</Button>}
             {!previewMode && !diffMode && <button
               type="button"
               onClick={toggleMarkdownMode}

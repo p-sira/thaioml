@@ -36,18 +36,16 @@ export default function BrowserDraftRecovery({ drafts, savedSha, busy, dirty, on
                 <time dateTime={new Date(draft.updatedAt).toISOString()} className="text-foreground-muted">
                   {new Date(draft.updatedAt).toLocaleString()}
                 </time>
-                {draft.baseSha === savedSha ? (
-                  <Button size="sm" disabled={busy || dirty} onClick={() => { onRestore(draft); close(); }}>
-                    Restore browser draft
-                  </Button>
-                ) : (
-                  <span className="text-foreground-muted">GitHub has changed since this copy. Copy your edits into the current revision.</span>
-                )}
-                {dirty && draft.baseSha === savedSha && <span className="text-foreground-muted">Save your open edits before restoring.</span>}
+                <Button size="sm" disabled={busy || dirty} onClick={() => { onRestore(draft); close(); }}>
+                  Restore browser draft
+                </Button>
+                {dirty && <span className="text-foreground-muted">Save your open edits before restoring.</span>}
                 <button type="button" className="underline disabled:opacity-50" disabled={busy} onClick={() => onDiscard(draft)}>Delete browser copy</button>
               </div>
+              {draft.baseSha !== savedSha && <p className="mt-2 text-sm text-foreground-muted">GitHub has changed since this copy. Restoring replaces the open article, including metadata and comments, with the browser copy. Newer changes may be lost if you save. Review the differences against Last saved before saving.</p>}
               <details className="mt-1">
                 <summary className="w-fit cursor-pointer underline">View or copy Markdown</summary>
+                <p className="mt-1 text-sm text-foreground-muted">Authors assigned to the article and editors can recover a copied article using Import Markdown after closing this dialog.</p>
                 <textarea
                   aria-label="Browser draft Markdown"
                   className="mt-1 w-full rounded border border-border bg-background p-2 font-mono text-xs"

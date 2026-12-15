@@ -302,13 +302,93 @@ describe('Editor revision and recovery', () => {
 
     render(<Editor {...props} initialSha="new-revision" />);
     expect(screen.getByRole('dialog', { name: 'Recover unsaved edits' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Restore browser draft' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restore browser draft' })).toBeEnabled();
     expect(screen.getByText(/GitHub has changed since this copy/)).toBeVisible();
     fireEvent.click(screen.getByText('View or copy Markdown'));
     expect((screen.getByLabelText('Browser draft Markdown') as HTMLTextAreaElement).value).toContain('Older unsaved edit.');
     fireEvent.click(screen.getByRole('button', { name: 'Delete browser copy' }));
     expect(screen.queryByRole('dialog', { name: 'Recover unsaved edits' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Browser drafts' })).not.toBeInTheDocument();
+  });
+
+  it('restores a stale browser draft as unsaved edits against the latest GitHub revision', async () => {
+    const props = { initialContent: sampleMarkdown, initialSha: 'original', filePath: 'editorial/test.md', initialIsStaged: true, isEditor: true, currentUser: mockCurrentUser };
+    const first = render(<Editor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nBrowser-only edit.\n' } }));
+    first.unmount();
+
+    const latest = sampleMarkdown + '\nNew GitHub paragraph.\n';
+    const { container } = render(<Editor {...props} initialContent={latest} initialSha="new-revision" />);
+    const dialog = screen.getByRole('dialog', { name: 'Recover unsaved edits' });
+    expect(within(dialog).getByText(/Newer changes may be lost/)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore browser draft' }));
+    expect(screen.getByText('Browser-only edit.')).toBeVisible();
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+    expect(browserDraftKeys()).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(browserDraftKeys()[0])!)).toMatchObject({ baseSha: 'new-revision', body: expect.stringContaining('Browser-only edit.') });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
+    expect(container.querySelector('.article-diff-removed')).toHaveTextContent('New GitHub paragraph');
+    expect(container.querySelector('.article-diff-added')).toHaveTextContent('Browser-only edit');
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await screen.findByRole('button', { name: 'Saved!' });
+    expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(props.filePath, expect.stringContaining('Browser-only edit.'), expect.any(String), 'new-revision', undefined);
+    expect(browserDraftKeys()).toHaveLength(0);
+  });
+
+  it('imports complete Markdown into the editor while preserving the current saved revision and review history', async () => {
+    const original = parseArticleDocument(sampleMarkdown);
+    const review = { reviewer: 'user_prof', kind: 'professional', revision: 'a'.repeat(64), reviewed_at: '2026-12-10T12:00:00Z', recorded_by: 'user_prof' };
+    const latest = stringifyArticleDocument(original.content, { ...original.data, review_history: [review] });
+    const imported = stringifyArticleDocument('Imported treatment [@ref].\n', {
+      ...original.data, title: 'Imported title', abstract: 'Imported abstract', review_status: 'published',
+      references: [{ id: 'ref', text: 'Imported reference' }], snomed_links: { treatment: '123 | Treatment' },
+      comments: [{ ...original.data.comments[0], content: 'Imported comment' }],
+      review_history: [],
+    });
+    const { container } = render(<Editor initialContent={latest} initialSha="latest" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
+    const dialog = screen.getByRole('dialog', { name: 'Import Markdown' });
+    fireEvent.change(within(dialog).getByLabelText('Complete article Markdown'), { target: { value: imported } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import into editor' }));
+    expect(screen.queryByRole('dialog', { name: 'Import Markdown' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Article heading')).toHaveValue('Imported title');
+    expect(container.querySelector('.ProseMirror')).toHaveTextContent('Imported treatment');
+    expect(screen.getByRole('button', { name: 'Import Markdown' })).toBeDisabled();
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+    expect(browserDraftKeys()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await screen.findByRole('button', { name: 'Saved!' });
+    const call = jest.mocked(githubActions.saveMarkdownFile).mock.calls[0];
+    expect(call[3]).toBe('latest');
+    expect(parseArticleDocument(call[1])).toEqual({ content: 'Imported treatment [@ref].\n', data: expect.objectContaining({
+      title: 'Imported title', abstract: 'Imported abstract', review_status: 'drafting', review_history: [review],
+      references: [{ id: 'ref', text: 'Imported reference' }], snomed_links: { treatment: '123 | Treatment' },
+      comments: [expect.objectContaining({ content: 'Imported comment' })],
+    }) });
+    expect(githubActions.moveMarkdownFile).not.toHaveBeenCalled();
+  });
+
+  it('rejects incomplete or malformed imports without replacing the open article', async () => {
+    render(<Editor initialContent={sampleMarkdown} initialSha="original" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
+    const dialog = screen.getByRole('dialog', { name: 'Import Markdown' });
+    const input = within(dialog).getByLabelText('Complete article Markdown');
+    const submit = within(dialog).getByRole('button', { name: 'Import into editor' });
+    fireEvent.change(input, { target: { value: 'Teaching text only.' } });
+    fireEvent.click(submit);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Paste the complete article Markdown');
+    fireEvent.change(input, { target: { value: stringifyArticleDocument('Invalid mapping.', { title: 'Bad title', review_status: 'drafting', snomed_links: { term: 'invalid' } }) } });
+    fireEvent.click(submit);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Invalid terminology mapping');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Article heading')).toHaveValue('Management of Essential Hypertension');
+    expect(browserDraftKeys()).toHaveLength(0);
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
   });
 
   it('prompts for recovery after a refresh when the only edit is a submitted reply', async () => {
