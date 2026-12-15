@@ -2292,7 +2292,8 @@ export default function Editor({
                       handleFrontmatterChange('review_status', e.target.value)
                     }
                     disabled={!canEditContent}
-                    className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
+                    data-status={frontmatter.review_status || 'pitch'}
+                    className="article-status w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
                   >
                     <option value="pitch" disabled={!isEditor}>Pitch</option>
                     <option value="accepted" disabled={!isEditor}>Accepted</option>

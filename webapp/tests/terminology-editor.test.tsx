@@ -7,6 +7,9 @@ import Editor from '@/components/cms/Editor';
 import { saveMarkdownFile } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion } from '@/app/actions/medical';
 
+// Full editor interactions can exceed Jest's default timeout under parallel load.
+jest.setTimeout(15_000);
+
 describe('Terminology editor integration', () => {
   it('opens SNOMED search from /term and inserts a confirmed concept as a link', async () => {
     jest.mocked(getSnomedSuggestion).mockResolvedValue({

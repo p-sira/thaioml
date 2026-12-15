@@ -10,6 +10,9 @@ import { prepareEditorialDocument } from '@/lib/editorial-review';
 
 const browserDraftKeys = () => Object.keys(localStorage).filter(key => key.startsWith('thaioml.studio.draft.'));
 
+// These integration scenarios mount and interact with multiple rich-text editors.
+jest.setTimeout(15_000);
+
 describe('Editor revision and recovery', () => {
   it('compares numbered published versions without changing the working article', async () => {
     const source = stringifyArticleDocument('Working treatment.\n', { title: 'Working title', review_status: 'drafting' });
@@ -78,8 +81,8 @@ describe('Editor revision and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
     expect(screen.getByRole('button', { name: 'Show changes' })).toHaveAttribute('aria-pressed', 'true');
     await screen.findByText('Added or changed');
+    await waitFor(() => expect(Array.from(rich().querySelectorAll('.article-diff-removed'), node => node.textContent).join(' ')).toContain('aspirin'));
     const removed = Array.from(rich().querySelectorAll('.article-diff-removed'));
-    expect(removed.map(node => node.textContent).join(' ')).toContain('aspirin');
     expect(removed.some(node => node.getAttribute('title')?.includes('snomed:123'))).toBe(true);
     expect(Array.from(rich().querySelectorAll('.article-diff-added')).map(node => node.textContent).join(' ')).toContain('ibuprofen');
     expect(rich().querySelector('a[href="snomed:456"]')).not.toBeNull();

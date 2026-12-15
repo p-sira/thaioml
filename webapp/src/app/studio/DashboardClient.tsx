@@ -54,8 +54,8 @@ function ArticleCard({ article, currentUser }: { article: EditorialArticle; curr
               {data.title || 'Untitled'}
             </a>
           </h2>
-          <span className="text-xs px-2 py-1 bg-surface text-foreground-muted rounded-full font-medium max-w-full">
-            Status: {data.review_status || 'unknown'}
+          <span className="article-status text-xs px-2 py-1 bg-surface text-foreground-muted rounded-full font-medium max-w-full" data-status={data.review_status}>
+            Status: {ARTICLE_STATUSES.find(([value]) => value === data.review_status)?.[1] || data.review_status || 'Unknown'}
           </span>
         </div>
         {!published && <div className="flex items-center gap-2 mb-2">
@@ -253,7 +253,8 @@ export default function DashboardClient({ articles, publishedArticles, published
             <select 
               value={statusFilter}
               onChange={(e) => updateView({ statusFilter: e.target.value, visibleCount: EDITORIAL_DISPLAY_SIZE })}
-              className={fieldStyles}
+              className={classNames(fieldStyles, 'article-status')}
+              data-status={statusFilter}
             >
               <option value="all">All Statuses</option>
               {ARTICLE_STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
