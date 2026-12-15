@@ -151,6 +151,7 @@ export default async function EditorRoute({
           key={`${user.id}:${filePath}`}
           initialContent={content}
           initialSha={sha}
+          initialPublishedSha={source.publishedSha}
           initialMediaRevision={source.mediaRevision}
           initialIsStaged={isStaged}
           publication={(publications as Record<string, ArticlePublication>)[filePath.replace(/^editorial\//, '')]}

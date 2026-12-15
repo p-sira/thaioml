@@ -1,12 +1,13 @@
 /** @jest-environment node */
-import { clerkClient, currentUser } from '@clerk/nextjs/server';
+import { auth, clerkClient, currentUser } from '@clerk/nextjs/server';
 import { Octokit } from 'octokit';
 import matter from 'gray-matter';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { getMarkdownFile, getArticleComparison, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia } from '@/lib/studio-github';
 import { articleRevisionFingerprint } from '@/lib/editorial-review';
-import { moveMarkdownFile as publishAction, saveMarkdownFile as saveAction, listArticleRevisions, loadArticleRevision } from '@/app/actions/github';
+import { moveMarkdownFile as publishAction, removeArticleMedia as removeMediaAction, saveMarkdownFile as saveAction, listArticleRevisions, loadArticleRevision } from '@/app/actions/github';
 import { GET } from '@/app/api/studio/articles/route';
+import { POST as uploadMediaRoute } from '@/app/api/media/route';
 import { GET as getMedia } from '@/app/api/media/[slug]/[id]/route';
 import type { EditorialBatch } from '@/lib/editorial';
 import { inspectImage } from '@/lib/image-bytes';
@@ -18,7 +19,7 @@ import { isArticleAssignedTo } from '@/lib/editorial';
 import articleVersions from '../.source/article-versions.json';
 import type { PublishedVersion } from '@/lib/article-publication-index';
 
-jest.mock('@clerk/nextjs/server', () => ({ currentUser: jest.fn(), clerkClient: jest.fn() }));
+jest.mock('@clerk/nextjs/server', () => ({ auth: jest.fn(), currentUser: jest.fn(), clerkClient: jest.fn() }));
 jest.mock('octokit', () => ({ Octokit: jest.fn() }));
 jest.mock('../.source/article-versions.json', () => ({}));
 jest.mock('../.source/media.json', () => ['/api/media/bacteria/f3ec9e14b9c085b55edc96155f7bd26b6fdeda2462f02af4e0279d8319b365e3.png']);
@@ -118,7 +119,7 @@ describe('Editorial server actions', () => {
     jest.mocked(clerkClient).mockResolvedValue({ users: { getUserList, getUser } } as unknown as Awaited<ReturnType<typeof clerkClient>>);
     getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ path }) => {
-      if (path.endsWith('.md')) return stored(draft);
+      if (path.startsWith('editorial/') && path.endsWith('.md')) return stored(draft);
       throw { status: 404 };
     });
     getCommit.mockResolvedValue({ data: { tree: { sha: 'parent-tree' } } });
@@ -679,6 +680,17 @@ describe('Editorial server actions', () => {
     expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
   });
 
+  it('does not retry a validation rejection even when another writer advances the branch', async () => {
+    signIn('sira', ['editor']);
+    getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
+      .mockResolvedValue({ data: { object: { sha: 'advanced' } } });
+    const rejection = Object.assign(new Error('Validation Failed'), { status: 422 });
+    updateRef.mockRejectedValueOnce(rejection);
+    await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toBe(rejection);
+    expect(updateRef).toHaveBeenCalledTimes(1);
+    expect(getRef).toHaveBeenCalledTimes(1);
+  });
+
   it('retries once against the new head after an unrelated branch update', async () => {
     signIn('sira', ['editor']);
     getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
@@ -795,7 +807,7 @@ describe('Editorial server actions', () => {
     signIn('sira', ['editor']);
     getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
       .mockResolvedValue({ data: { object: { sha: 'advanced' } } });
-    updateRef.mockRejectedValueOnce({ status: 422 });
+    updateRef.mockRejectedValueOnce(Object.assign(new Error('Update is not a fast forward'), { status: 422 }));
     getContent.mockImplementation(async ({ path, ref }) => {
       if (path === draftPath) return stored(draft, ref === 'advanced' ? 'newer-draft' : 'saved-sha');
       throw { status: 404 };
@@ -941,7 +953,7 @@ describe('Editorial server actions', () => {
       if (path.endsWith('.md')) return stored(result.content, 'next-sha');
       throw { status: 404 };
     });
-    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(result.content, 'published'), 'Publish', 'next-sha');
+    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(result.content, 'published'), 'Publish', 'next-sha', 'next-sha');
     expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: ['user_prof'] });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
       { path: articlePath, mode: '100644', type: 'blob', content: published.content },
@@ -962,13 +974,55 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     createTree.mockRejectedValueOnce(new Error('GitHub unavailable'));
-    await expect(moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha')).rejects.toThrow('GitHub unavailable');
+    await expect(moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha', 'next-sha')).rejects.toThrow('GitHub unavailable');
     expect(updateRef.mock.calls.filter(([params]) => params.repo === 'private-drafts')).toHaveLength(1);
+  });
+
+  it('rejects a changed publication destination across both automatic and manual retries', async () => {
+    signIn('sira', ['admin']);
+    let head = headCommit;
+    getRef.mockImplementation(async () => ({ data: { object: { sha: head } } }));
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath) return stored(draft);
+      if (path === articlePath) {
+        const before = ref === headCommit;
+        return stored(proposedStatus(draft.replace('Teaching content.', before ? 'Previous version.' : 'Published correction.'), 'published'),
+          before ? 'old-publication' : 'corrected-publication');
+      }
+      throw { status: 404 };
+    });
+    const loaded = await getMarkdownFile(draftPath);
+    expect(loaded).toMatchObject({ sha: 'saved-sha', publishedSha: 'old-publication' });
+    updateRef.mockImplementationOnce(async () => {
+      head = 'advanced';
+      throw { status: 409 };
+    });
+    const publish = () => publishAction(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', loaded.sha, loaded.publishedSha ?? null);
+    await expect(publish()).resolves.toMatchObject({ success: false, code: 'publication_changed' });
+    await expect(publish()).resolves.toMatchObject({ success: false, code: 'publication_changed' });
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers an identical publication after the draft is removed', async () => {
+    signIn('sira', ['admin']);
+    const content = proposedStatus(draft, 'published');
+    const result = await moveMarkdownFile(draftPath, articlePath, content, 'Publish', 'saved-sha', null);
+    const message = createCommit.mock.calls[0][0].message;
+    getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === articlePath) return stored(result.content, result.sha);
+      throw { status: 404 };
+    });
+    listCommits.mockResolvedValue({ data: [{ sha: nextCommit, commit: { message } }] });
+    await expect(publishAction(draftPath, articlePath, content, 'Publish', 'saved-sha', null)).resolves.toMatchObject({
+      success: true, content: result.content, sha: result.sha,
+    });
+    expect(updateRef).toHaveBeenCalledTimes(1);
   });
 
   it('rejects publishing without a saved approval before writing to a branch', async () => {
     signIn('sira', ['editor', 'author']);
-    await expect(moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha')).rejects.toThrow('approved revision');
+    await expect(moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha', null)).rejects.toThrow('approved revision');
     expect(createRef).not.toHaveBeenCalled();
     expect(updateRef).not.toHaveBeenCalled();
   });
@@ -976,7 +1030,7 @@ describe('Editorial server actions', () => {
   it('returns actionable validation and upstream failures through the publication action', async () => {
     signIn('sira', ['editor', 'author']);
     const proposed = proposedStatus(draft, 'published');
-    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha')).resolves.toEqual({
+    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null)).resolves.toEqual({
       success: false, error: 'Publish only a saved approved revision.',
     });
 
@@ -988,7 +1042,7 @@ describe('Editorial server actions', () => {
     updateRef.mockRejectedValueOnce(Object.assign(new Error('private upstream details'), { status: 422 }));
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const result = await publishAction(draftPath, articlePath, proposedStatus(approved, 'published'), 'Publish', 'saved-sha');
+      const result = await publishAction(draftPath, articlePath, proposedStatus(approved, 'published'), 'Publish', 'saved-sha', 'saved-sha');
       expect(result).toMatchObject({ success: false, error: expect.stringContaining('check the editorial branch rules') });
       expect(result).not.toHaveProperty('content');
       expect(JSON.stringify(result)).not.toContain('private upstream details');
@@ -1007,7 +1061,7 @@ describe('Editorial server actions', () => {
     'articles/different.md',
   ])('rejects a publication destination outside the exact article path: %s', async destination => {
     signIn('sira', ['admin']);
-    await expect(publishAction(draftPath, destination, proposedStatus(draft, 'published'), 'Publish', 'saved-sha')).resolves.toMatchObject({ success: false, error: expect.stringMatching(/Invalid (article path|publication destination)/) });
+    await expect(publishAction(draftPath, destination, proposedStatus(draft, 'published'), 'Publish', 'saved-sha', null)).resolves.toMatchObject({ success: false, error: expect.stringMatching(/Invalid (article path|publication destination)/) });
     expect(Octokit).not.toHaveBeenCalled();
   });
 
@@ -1020,7 +1074,7 @@ describe('Editorial server actions', () => {
       if (path.endsWith('.md')) return stored(approved.content, 'next-sha');
       throw { status: 404 };
     });
-    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha');
+    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha', 'next-sha');
     expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: [], student_reviewers: [], review_history: [] });
     expect(matter(published.content).data.last_medical_review).toBeUndefined();
     expect(create).not.toHaveBeenCalled();
@@ -1040,7 +1094,7 @@ describe('Editorial server actions', () => {
       a0: { text: matter.stringify('Published content', { ...metadata, review_status: 'published' }), isTruncated: false },
     }));
     const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', snomed_id: '195967001' });
-    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha')).resolves.toMatchObject({
+    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null)).resolves.toMatchObject({
       success: false, error: expect.stringMatching(/195967001.*articles\/asthma\.md.*Revise the existing article/),
     });
     expect(getCommit).toHaveBeenCalledWith(expect.objectContaining({ commit_sha: headCommit }));
@@ -1053,8 +1107,13 @@ describe('Editorial server actions', () => {
   it('allows a same-slug revision to retain its published concept', async () => {
     signIn('sira', ['admin']);
     publishedTree('bacteria.md');
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(draft);
+      if (path === articlePath) return stored(proposedStatus(draft, 'published'), 'published-sha');
+      throw { status: 404 };
+    });
     const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', id: 195967001 });
-    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha')).resolves.toMatchObject({ success: true });
+    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', 'published-sha')).resolves.toMatchObject({ success: true });
     expect(fetchGitHub).not.toHaveBeenCalled();
     expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
   });
@@ -1067,7 +1126,7 @@ describe('Editorial server actions', () => {
     const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', snomed_id: '195967001' });
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha')).resolves.toMatchObject({
+      await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null)).resolves.toMatchObject({
         success: false, error: expect.stringContaining('Could not check the published SNOMED CT concepts'),
       });
       expect(getBlob).toHaveBeenCalledWith(expect.objectContaining({ file_sha: 'b'.repeat(40) }));
@@ -1081,9 +1140,9 @@ describe('Editorial server actions', () => {
   it.each(['admin', 'editor_in_chief'])('lets %s publish directly from a saved draft with an assigned author', async role => {
     signIn('sira', [role]);
     const proposed = proposedStatus(draft, 'published');
-    await expect(moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'stale-sha')).rejects.toThrow('Reload');
+    await expect(moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'stale-sha', null)).rejects.toThrow('Reload');
     expect(updateRef).not.toHaveBeenCalled();
-    const published = await moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'saved-sha');
+    const published = await moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null);
     expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: [], review_history: [] });
     expect(updateRef).toHaveBeenCalledTimes(1);
   });
@@ -1164,7 +1223,7 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     signIn('sira', ['editor']);
-    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha');
+    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha', null);
     expect(matter(published.content).data.media_inventory).toEqual({ [imageId]: 'retained' });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
       { path: articlePath, mode: '100644', type: 'blob', content: published.content },
@@ -1188,6 +1247,39 @@ describe('Editorial server actions', () => {
     expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
   });
 
+  it.each(['upload', 'remove'])('returns an article conflict when publication removes the draft during image %s', async operation => {
+    signIn('sira', ['author']);
+    jest.mocked(auth).mockResolvedValue({ userId: 'user_sira' } as Awaited<ReturnType<typeof auth>>);
+    const saved = operation === 'remove' ? matter.stringify(matter(draft).content, { ...matter(draft).data, media_inventory: { [imageId]: 'available' } }) : draft;
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath && ref === headCommit) return stored(saved);
+      if (path === articlePath && ref === 'advanced') return stored(proposedStatus(draft, 'published'), 'published-sha');
+      if (path === imageFile && operation === 'remove') return imageRecord;
+      throw { status: 404 };
+    });
+    let head = headCommit;
+    getRef.mockImplementation(async () => ({ data: { object: { sha: head } } }));
+    updateRef.mockImplementationOnce(async () => {
+      head = 'advanced';
+      throw { status: 409 };
+    });
+    if (operation === 'upload') {
+      const form = new FormData();
+      form.set('rightsConfirmed', 'true');
+      form.set('file', new File([imageBytes], 'figure.png', { type: 'image/png' }));
+      form.set('filePath', draftPath);
+      form.set('expectedSha', 'saved-sha');
+      const response = await uploadMediaRoute(new Request('https://example.com/api/media', {
+        method: 'POST', headers: { origin: 'https://example.com' }, body: form,
+      }));
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({ code: 'article_changed' });
+    } else {
+      await expect(removeMediaAction(draftPath, 'saved-sha', imageId)).resolves.toMatchObject({ success: false, code: 'article_changed' });
+    }
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['upload', 'remove', 'publish'] as const)('retries %s against a newer branch head while preserving the atomic changes', async operation => {
     signIn('sira', ['admin']);
     const form = new FormData();
@@ -1204,7 +1296,7 @@ describe('Editorial server actions', () => {
     updateRef.mockRejectedValueOnce({ status: 409 });
     const result = operation === 'upload' ? await uploadArticleMedia(draftPath, 'saved-sha', form)
       : operation === 'remove' ? await removeArticleMedia(draftPath, 'saved-sha', imageId)
-        : await moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha');
+        : await moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha', null);
     const expected = operation === 'upload' ? { path: imageFile, sha: gitBlobSha(imageBytes) }
       : { path: operation === 'remove' ? imageFile : draftPath, sha: null };
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ tree: expect.arrayContaining([expect.objectContaining(expected)]) }));

@@ -295,6 +295,30 @@ describe('Editor revision and recovery', () => {
     expect(browserDraftKeys()).toHaveLength(0);
   });
 
+  it('keeps the original published revision across publish attempts and shows the latest publication on conflict', async () => {
+    const source = stringifyArticleDocument('Original draft content.\n', { title: 'Draft', review_status: 'approved', active_author: 'user_sira', ai_assistance: 'none' });
+    jest.mocked(githubActions.moveMarkdownFile)
+      .mockResolvedValueOnce({ success: false, code: 'busy', error: 'Studio is temporarily busy.' })
+      .mockResolvedValueOnce({ success: false, code: 'publication_changed', error: 'Published article changed.' });
+    jest.mocked(githubActions.loadArticleComparison).mockResolvedValueOnce({
+      success: true, comparison: { body: 'Published correction.', title: 'Published title' },
+    });
+    render(<Editor initialContent={source} initialSha="draft-sha" initialPublishedSha="previous-publication" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+    fireEvent.change(screen.getByDisplayValue('Approved'), { target: { value: 'published' } });
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(await screen.findByText('Studio is temporarily busy.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('The published article has changed');
+    expect(screen.getByLabelText('Compare with')).toHaveValue('published');
+    expect(githubActions.loadArticleComparison).toHaveBeenCalledWith('editorial/test.md', 'published');
+    expect(jest.mocked(githubActions.moveMarkdownFile).mock.calls.map(call => call.slice(4))).toEqual([
+      ['draft-sha', 'previous-publication'], ['draft-sha', 'previous-publication'],
+    ]);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Published title'));
+  });
+
   it('reviews a conflicting save against the latest article without replacing the working Markdown or its baseline', async () => {
     const source = stringifyArticleDocument('Original treatment.\n', { title: 'Draft', review_status: 'drafting' });
     jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({ success: false, code: 'article_changed', error: 'Article changed.' });

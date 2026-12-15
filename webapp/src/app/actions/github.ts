@@ -23,7 +23,7 @@ async function runMutation<T extends object>(initialStage: string, run: (report:
     return { ...result, success: true as const };
   } catch (error) {
     if (error instanceof ArticleRevisionChangedError) {
-      return { success: false as const, code: 'article_changed' as const, error: error.message };
+      return { success: false as const, code: error.revision === 'publication' ? 'publication_changed' as const : 'article_changed' as const, error: error.message };
     }
     if (error instanceof ArticleInputError) {
       return { success: false as const, error: error.message };
@@ -66,8 +66,8 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   return runMutation('verify your Studio session', report => saveDraft(filePath, content, message, expectedSha, reviewRequest, report));
 }
 
-export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null) {
-  return runMutation('verify your Studio session', report => publishDraft(oldPath, newPath, content, message, expectedSha, report));
+export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha: string | null, expectedPublishedSha: string | null) {
+  return runMutation('verify your Studio session', report => publishDraft(oldPath, newPath, content, message, expectedSha, expectedPublishedSha, report));
 }
 
 export async function removeArticleMedia(filePath: string, expectedSha: string, id: string) {

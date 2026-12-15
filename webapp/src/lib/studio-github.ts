@@ -1,5 +1,5 @@
 import 'server-only';
-import { ArticleInputError } from './article-input-error';
+import { ArticleInputError, ArticleRevisionChangedError } from './article-input-error';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Octokit } from 'octokit';
@@ -223,7 +223,7 @@ function commitIdentity(user: NonNullable<Awaited<ReturnType<typeof currentUser>
 async function editableMediaDraft(filePath: string, context: EditorialWriteContext) {
   const { actor, user, octokit, repository, head } = context;
   const draft = await readFile(octokit, repository, filePath, head);
-  if (!draft) throw new ArticleInputError('Save the editorial draft before managing images.');
+  if (!draft) throw new ArticleRevisionChangedError();
   const document = parseArticleDocument(draft.content);
   const { data } = document;
   const editor = canEditEditorialMetadata(data, actor);
@@ -365,7 +365,7 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   }, report);
 }
 
-export async function getMarkdownFile(filePath: string): Promise<{ content: string | null; sha: string | null; isStaged: boolean; forbidden: boolean; mediaRevision?: string | null }> {
+export async function getMarkdownFile(filePath: string): Promise<{ content: string | null; sha: string | null; isStaged: boolean; forbidden: boolean; mediaRevision?: string | null; publishedSha?: string | null }> {
   const { actor } = await editorialUser();
   assertArticlePath(filePath);
   const octokit = getOctokit();
@@ -374,8 +374,13 @@ export async function getMarkdownFile(filePath: string): Promise<{ content: stri
   if (content !== null && !canAccessEditorialDocument(content, actor, !draftSha)) {
     return { content: null, sha: null, isStaged: false, forbidden: true, mediaRevision: null };
   }
-  const sourcePath = draftSha ? filePath : filePath.replace(/^editorial\//, 'articles/');
-  return { content, sha, isStaged: Boolean(draftSha), forbidden: false,
+  const publishedPath = filePath.replace(/^editorial\//, 'articles/');
+  const sourcePath = draftSha ? filePath : publishedPath;
+  let publishedSha = draftSha ? undefined : sha;
+  if (draftSha && content !== null && canAccessEditorialDocument(content, actor, true)) {
+    publishedSha = (await readFile(octokit, repository, publishedPath, head))?.sha ?? null;
+  }
+  return { content, sha, isStaged: Boolean(draftSha), forbidden: false, publishedSha,
     mediaRevision: content === null ? null : comparisonMediaRevision(repository, actor.userId, sourcePath, head, content) ?? null };
 }
 
@@ -495,16 +500,15 @@ export async function getArticleComparison(filePath: string, base: ArticleCompar
   throw new ArticleInputError('The exact reviewed revision could not be located near its recorded review date.');
 }
 
-export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null, report: (stage: string) => void = () => {}): Promise<SavedArticle & { success: boolean }> {
+export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha: string | null, expectedPublishedSha: string | null, report: (stage: string) => void = () => {}): Promise<SavedArticle & { success: boolean }> {
   const proposed = validateCitationDocument(content);
   assertArticlePath(oldPath);
   assertArticlePath(newPath, 'articles');
   if (oldPath.replace(/^editorial\//, 'articles/') !== newPath) throw new ArticleInputError('Invalid publication destination.');
-  let initialPublishedSha: string | null | undefined;
   return retryEditorialWrite('publish', async context => {
     const { user, actor, octokit, repository, head } = context;
     if (!editorialRoleFlags(actor.roles)?.isEditor) throw new ArticleInputError('Only editors may publish articles.');
-    const receipt = writeReceipt(context, ['publish', oldPath, newPath, expectedSha, content]);
+    const receipt = writeReceipt(context, ['publish', oldPath, newPath, expectedSha, expectedPublishedSha, content]);
     report('read the saved article');
     const source = await readEditorialSource(octokit, repository, oldPath, head);
     const published = source.draftSha ? await readFile(octokit, repository, newPath, head)
@@ -515,11 +519,10 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
     }
     assertExpectedRevision(source.sha, expectedSha);
     if (!source.draftSha && !canOverrideEditorialStage(actor.roles)) throw new ArticleInputError('Save the editorial draft before publishing.');
-    const publishedSha = published?.sha ?? null;
-    if (initialPublishedSha === undefined) initialPublishedSha = publishedSha;
-    else assertExpectedRevision(publishedSha, initialPublishedSha);
     report('validate contributor and review details');
     const previous = source.content ? parseArticleDocument(source.content) : null;
+    if (previous && !canEditEditorialMetadata(previous.data, actor)) throw new ArticleInputError('Publish only a saved approved revision.');
+    if ((published?.sha ?? null) !== expectedPublishedSha) throw new ArticleRevisionChangedError('publication');
     const slug = articleSlug(oldPath);
     const inventory = mediaInventory(previous?.data.media_inventory);
     const publishedInventory = publicationMedia(proposed.content, slug, inventory, previous?.content ?? '');

@@ -110,7 +110,9 @@ export async function commitFiles(octokit: Octokit, repository: Repository, bran
     await octokit.rest.git.updateRef({ ...repository, ref: `heads/${branch}`, sha: commit.sha, force: false });
   } catch (error) {
     const status = upstreamStatus(error);
-    const rejected = status === 409 || status === 422;
+    // GitHub also uses 422 for validation and spam protection.
+    const rejected = status === 409 || (status === 422 && error instanceof Error
+      && /^update is not a fast[- ]forward\b/i.test(error.message));
     if (!rejected && status !== undefined && status < 500) throw error;
     const latest = await branchHead(octokit, repository, branch).catch(() => null);
     if (latest === commit.sha) return commit.sha;

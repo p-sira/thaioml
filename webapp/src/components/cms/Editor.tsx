@@ -171,6 +171,7 @@ function initialTreatmentDetailsError(editor: TiptapEditor, body: string, refere
 interface EditorProps {
   initialContent: string;
   initialSha?: string | null;
+  initialPublishedSha?: string | null;
   initialMediaRevision?: string | null;
   initialIsStaged?: boolean;
   publication?: ArticlePublication;
@@ -187,6 +188,7 @@ interface EditorProps {
 export default function Editor({
   initialContent,
   initialSha = null,
+  initialPublishedSha = null,
   initialMediaRevision = null,
   initialIsStaged = false,
   publication,
@@ -261,6 +263,7 @@ export default function Editor({
 
   // Parse containers outside TipTap; malformed storage must never enter the editor.
   const [initialDocument] = useState(() => parseArticleDocument(initialContent));
+  const [publishedSha] = useState(initialPublishedSha);
   const initialBody = stripArticleTitle(initialDocument.content, initialDocument.data.title);
 
   // Frontmatter state
@@ -318,7 +321,7 @@ export default function Editor({
   const [termSearchOpen, setTermSearchOpen] = useState(false);
   const termPosition = useRef<number | null>(null);
   const [saveError, setSaveError] = useState('');
-  const [saveConflict, setSaveConflict] = useState(false);
+  const [saveConflict, setSaveConflict] = useState<'article_changed' | 'publication_changed' | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const isNarrow = useSyncExternalStore(subscribeToWorkspace, isNarrowWorkspace, serverWorkspace);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
@@ -737,7 +740,7 @@ export default function Editor({
       if (!entry || entry.key !== key) {
         // The initial unstaged source is either a published article or a new
         // article. The editor already has everything needed for that baseline.
-        const known = base === 'published' && !initialIsStaged
+        const known = base === 'published' && !initialIsStaged && saveConflict !== 'publication_changed'
           ? (initialSha ? { body: initialBody, title: initialDocument.data.title, mediaRevision: initialMediaRevision ?? undefined } : null)
           : base === 'reviewed' && !review ? null : undefined;
         const promise = known !== undefined ? Promise.resolve(known) : loadArticleComparison(filePath, base).then(result => {
@@ -822,6 +825,11 @@ export default function Editor({
     setMediaOpen(false);
     delete diffCache.current.latest;
     setDiffMode(true);
+    if (saveConflict === 'publication_changed') {
+      delete diffCache.current.published;
+      void loadDiff('published');
+      return;
+    }
     // Show changes made since our saved revision first, without touching the working copy.
     void (savedSha ? loadDiff('saved', 'latest') : loadDiff('latest'));
   }
@@ -1055,7 +1063,7 @@ export default function Editor({
       terminologyLinks(dataToSave.snomed_links);
 
       const publishing = !reviewRequest && dataToSave.review_status === 'published' && filePath.startsWith('editorial/');
-      const publishArgs = [filePath, filePath.replace(/^editorial\//, 'articles/'), fileContent, `Publish ${filePath} to articles`, savedSha] as const;
+      const publishArgs = [filePath, filePath.replace(/^editorial\//, 'articles/'), fileContent, `Publish ${filePath} to articles`, savedSha, publishedSha] as const;
       const saveArgs = [
         filePath,
         fileContent,
@@ -1071,14 +1079,14 @@ export default function Editor({
         throw new Error('Studio could not confirm whether your changes were saved. Your edits are still open. Check whether your changes appear in another tab before retrying. If you need to reload, copy your edits first or recover them from Browser drafts.');
       });
       if (!result.success) {
-        if ('code' in result && result.code === 'article_changed') {
-          setSaveConflict(true);
+        if ('code' in result && (result.code === 'article_changed' || result.code === 'publication_changed')) {
+          setSaveConflict(result.code);
           return;
         }
         throw new Error(result.error);
       }
       const canonical = acceptSavedArticle(result.content, result.sha ?? null, result.mediaRevision);
-      setSaveConflict(false);
+      setSaveConflict(null);
       delete diffCache.current.latest;
       browserDrafts.saved();
       notifyStudioDashboardChanged(normalizedUser.id);
@@ -1122,7 +1130,7 @@ export default function Editor({
         throw new Error('Studio could not confirm whether the image was uploaded. Check the saved article before retrying.');
       });
       if (!response.ok) {
-        if (result.code === 'article_changed') setSaveConflict(true);
+        if (result.code === 'article_changed') setSaveConflict('article_changed');
         throw new Error(result.error || 'Image upload failed.');
       }
       acceptSavedArticle(result.content, result.sha, result.mediaRevision);
@@ -1140,7 +1148,7 @@ export default function Editor({
         throw new Error('Studio could not confirm whether the image was removed. Check the saved article before retrying.');
       });
       if (!result.success) {
-        if ('code' in result && result.code === 'article_changed') setSaveConflict(true);
+        if ('code' in result && result.code === 'article_changed') setSaveConflict('article_changed');
         throw new Error(result.error);
       }
       acceptSavedArticle(result.content, result.sha, result.mediaRevision);
@@ -1354,7 +1362,7 @@ export default function Editor({
       <div className="flex-1 flex flex-col min-w-0 min-h-0" inert={isOverlayOpen}>
         {saveError && <p role="alert" className="p-3 text-red-600 whitespace-pre-line">{saveError}</p>}
         {saveConflict && <div className="p-3 border-b border-border text-sm">
-          <p role="alert" className="text-red-600">This article has changed since you opened or last saved it. Your edits are still open. Review the changes, then open the article in another tab and apply your edits to the latest version. If asked to recover unsaved edits, choose Keep editing.</p>
+          <p role="alert" className="text-red-600">{saveConflict === 'publication_changed' ? 'The published article has changed since you opened this tab.' : 'This article has changed since you opened or last saved it.'} Your edits are still open. Review the changes, then open the article in another tab and apply your edits to the latest version. If asked to recover unsaved edits, choose Keep editing.</p>
           {!diffMode && <button type="button" onClick={reviewSaveConflict} disabled={isSaving || isLinking || isSuggesting || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null} className="mt-2 rounded-md border border-border bg-surface px-3 py-1.5 font-medium text-foreground disabled:opacity-50">Review changes</button>}
           {diffMode && <p className="mt-1 text-foreground-muted">The comparison shows the title and body. Check article details and references separately in the latest article.</p>}
         </div>}
@@ -1674,7 +1682,7 @@ export default function Editor({
             <button
               type="button"
               onClick={() => handleSave()}
-              disabled={isSaving || saveConflict || isLinking || isSuggesting || diffMode}
+              disabled={isSaving || Boolean(saveConflict) || isLinking || isSuggesting || diffMode}
               title={isSaving ? savingLabel : showSaved ? 'Saved!' : 'Save to GitHub'}
               className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
                 showSaved

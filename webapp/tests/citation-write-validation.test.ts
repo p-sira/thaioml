@@ -10,7 +10,7 @@ describe('Citation validation before GitHub writes', () => {
   it('rejects invalid content before either save or publish can have external side effects', async () => {
     const invalid = stringifyArticleDocument('[@missing]', { title: 'Invalid', references: [{ id: 'x', text: 'Source', url: 'javascript:alert(1)' }] });
     await expect(saveMarkdownFile('editorial/test.md', invalid, 'Save')).rejects.toThrow('Missing reference: missing');
-    await expect(moveMarkdownFile('editorial/test.md', 'articles/test.md', invalid, 'Publish')).rejects.toThrow('URL must be an absolute HTTP(S) URL');
+    await expect(moveMarkdownFile('editorial/test.md', 'articles/test.md', invalid, 'Publish', null, null)).rejects.toThrow('URL must be an absolute HTTP(S) URL');
     expect(Octokit).not.toHaveBeenCalled();
     expect(currentUser).not.toHaveBeenCalled();
   });
