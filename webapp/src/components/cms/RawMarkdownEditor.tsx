@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { tags } from '@lezer/highlight';
@@ -28,7 +28,11 @@ const theme = EditorView.theme({
 });
 
 function editingAccess(editable: boolean) {
-  return [EditorState.readOnly.of(!editable), EditorView.editable.of(editable)];
+  return [
+    EditorState.readOnly.of(!editable),
+    EditorView.editable.of(editable),
+    ...(editable ? [EditorView.contentAttributes.of({ 'aria-description': 'Tab indents, Shift+Tab outdents. Press Escape then Tab or Shift+Tab to move focus out of the editor.' })] : []),
+  ];
 }
 
 export default function RawMarkdownEditor({ value, editable, onChange, hidden = false }: {
@@ -50,7 +54,7 @@ export default function RawMarkdownEditor({ value, editable, onChange, hidden = 
       extensions: [
         theme, lineNumbers(), highlightActiveLineGutter(), EditorView.lineWrapping,
         history(), markdown({ base: markdownLanguage, addKeymap: false, pasteURLAsLink: false, completeHTMLTags: false }), syntaxHighlighting(highlighting),
-        keymap.of([...markdownKeymap, ...defaultKeymap, ...historyKeymap]),
+        keymap.of([indentWithTab, ...markdownKeymap, ...defaultKeymap, ...historyKeymap]),
         access.current.of(editingAccess(initial.current.editable)),
         EditorView.contentAttributes.of({ 'aria-label': 'Article Markdown', 'aria-multiline': 'true' }),
         EditorView.updateListener.of(update => {
