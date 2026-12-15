@@ -5,6 +5,7 @@ import type { Editor as TiptapEditor, Range } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
+import { ArrowInput } from './extensions/ArrowInput';
 import { Markdown } from 'tiptap-markdown';
 import RawMarkdownEditor from './RawMarkdownEditor';
 import BrowserDraftRecovery from './BrowserDraftRecovery';
@@ -313,6 +314,7 @@ export default function Editor({
             },
           },
         }),
+        ArrowInput,
         Markdown,
         MarkdownImage,
         ...markdownTableExtensions,
