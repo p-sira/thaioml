@@ -8,6 +8,8 @@ import StarterKit from '@tiptap/starter-kit';
 import { ArrowInput } from './extensions/ArrowInput';
 import { Markdown } from 'tiptap-markdown';
 import RawMarkdownEditor from './RawMarkdownEditor';
+import type { EditorView as MarkdownEditorView } from '@codemirror/view';
+import { markdownScrollOffset, restoreRichScroll } from './editor-scroll';
 import BrowserDraftRecovery from './BrowserDraftRecovery';
 import ImportMarkdownDialog from './ImportMarkdownDialog';
 import { useBrowserDrafts, type BrowserDraft } from './useBrowserDrafts';
@@ -154,7 +156,7 @@ function serverWorkspace() { return false; }
 
 // Keep the blank line separating YAML and teaching text in the stored body.
 // Markdown mode edits only the teaching text, starting at line one.
-function rawMarkdownBody(body: string) {
+function rawMarkdownBody(body: string): { separator: string; text: string; scrollOffset?: number } {
   const separator = body.match(/^[ \t]*\r?\n/)?.[0] ?? '';
   return { separator, text: body.slice(separator.length) };
 }
@@ -360,6 +362,10 @@ export default function Editor({
 
   // Container ref for click-to-focus and scroll synchronization
   const editorContainerRef = useRef<HTMLDivElement>(null);
+  const editorScrollRef = useRef<HTMLDivElement>(null);
+  const markdownViewRef = useRef<MarkdownEditorView | null>(null);
+  const onMarkdownViewChange = useCallback((view: MarkdownEditorView | null) => { markdownViewRef.current = view; }, []);
+  const pendingRichScroll = useRef<{ source: string; offset: number } | null>(null);
 
   const openTermSearch = useCallback((editor: TiptapEditor, range: Range) => {
     if (!editor.isEditable || !editor.chain().deleteRange(range).run()) return;
@@ -414,6 +420,17 @@ export default function Editor({
     },
     [initialBody]
   );
+
+  useLayoutEffect(() => {
+    const scroller = editorScrollRef.current;
+    if (!scroller || !editor) return;
+    if (rawMode) scroller.scrollTop = 0;
+    else if (pendingRichScroll.current) {
+      const { source, offset } = pendingRichScroll.current;
+      pendingRichScroll.current = null;
+      restoreRichScroll(editor, scroller, source, offset);
+    }
+  }, [editor, rawMode]);
 
   useLayoutEffect(() => {
     if (!editor) return;
@@ -708,6 +725,11 @@ export default function Editor({
     try {
       if (rawMarkdown !== null) {
         validateTreatmentDetailsSource(editor, body, frontmatter.references);
+        const view = markdownViewRef.current;
+        const offset = view?.scrollDOM.scrollTop ? view.posAtCoords({
+          x: view.contentDOM.getBoundingClientRect().left + 1,
+          y: view.scrollDOM.getBoundingClientRect().top + 1,
+        }, false) : 0;
         if (body !== richBody) {
           editor.commands.setContent(body);
           // @ts-expect-error tiptap-markdown extends storage dynamically
@@ -716,6 +738,7 @@ export default function Editor({
           citationRange.current = null;
           setEditingCitationIds(null);
         }
+        pendingRichScroll.current = { source: rawMarkdown.text, offset };
         setRawMarkdown(null);
       } else {
         if (richBodyChanged) {
@@ -725,7 +748,9 @@ export default function Editor({
           validateTreatmentDetailsRoundTrip(editor, richBody);
         }
         setMediaOpen(false);
-        setRawMarkdown(rawMarkdownBody(richBody));
+        const source = rawMarkdownBody(richBody);
+        const scroller = editorScrollRef.current;
+        setRawMarkdown({ ...source, scrollOffset: scroller ? markdownScrollOffset(editor, scroller, source.text) : 0 });
       }
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Unable to switch editor mode.');
@@ -1776,7 +1801,7 @@ export default function Editor({
               </>}
           </div>
         </div>}
-        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain flex flex-col">
+        <div ref={editorScrollRef} className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain flex flex-col">
         {mediaOpen && richMode && <MediaPanel editor={editor} slug={articleSlug(filePath)} inventory={mediaInventory(savedDocument.data.media_inventory)}
           busy={isSaving || isLinking || isSuggesting}
           canInsert={canEditBody} canManage={canEditBody && isStaged && Boolean(savedSha) && !hasUnsavedChanges && !saveConflict}
@@ -1932,7 +1957,7 @@ export default function Editor({
         {diffMode && revisionPair && <div className="flex-1 min-w-0 bg-background [&>div]:min-h-full" aria-label="Historical article comparison">
           <HistoricalArticleDiff key={revisionPair.request} pair={revisionPair} onResult={onHistoricalDiffResult} />
         </div>}
-        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} hidden={previewMode || diffMode} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
+        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} initialScrollOffset={rawMarkdown.scrollOffset} onViewChange={onMarkdownViewChange} hidden={previewMode || diffMode} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
         {previewMode && !diffMode && <Suspense fallback={<p role="status" className="p-4 text-sm text-foreground-muted">Loading preview…</p>}>
           <ArticlePreview body={body} metadata={frontmatter} filePath={filePath} />
         </Suspense>}

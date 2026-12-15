@@ -35,22 +35,25 @@ function editingAccess(editable: boolean) {
   ];
 }
 
-export default function RawMarkdownEditor({ value, editable, onChange, hidden = false }: {
+export default function RawMarkdownEditor({ value, editable, onChange, hidden = false, initialScrollOffset = 0, onViewChange }: {
   value: string;
   editable: boolean;
   onChange: (value: string) => void;
   hidden?: boolean;
+  initialScrollOffset?: number;
+  onViewChange?: (view: EditorView | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const access = useRef(new Compartment());
-  const initial = useRef({ value, editable });
+  const initial = useRef({ value, editable, initialScrollOffset });
 
   useLayoutEffect(() => {
     if (!host.current) return;
     const instance = new EditorView({
       parent: host.current,
       doc: initial.current.value,
+      scrollTo: initial.current.initialScrollOffset > 0 ? EditorView.scrollIntoView(initial.current.initialScrollOffset, { y: 'start', yMargin: 0 }) : undefined,
       extensions: [
         theme, lineNumbers(), highlightActiveLineGutter(), EditorView.lineWrapping,
         history(), markdown({ base: markdownLanguage, addKeymap: false, pasteURLAsLink: false, completeHTMLTags: false }), syntaxHighlighting(highlighting),
@@ -65,8 +68,9 @@ export default function RawMarkdownEditor({ value, editable, onChange, hidden = 
       ],
     });
     view.current = instance;
-    return () => { instance.destroy(); view.current = null; };
-  }, [onChange]);
+    onViewChange?.(instance);
+    return () => { instance.destroy(); view.current = null; onViewChange?.(null); };
+  }, [onChange, onViewChange]);
 
   useLayoutEffect(() => {
     const instance = view.current;

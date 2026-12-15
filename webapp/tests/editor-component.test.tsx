@@ -1,6 +1,6 @@
 import { sampleMarkdown, mockCurrentUser } from './editor-fixtures';
 import '@testing-library/jest-dom';
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
 import { getSnomedSuggestion } from '@/app/actions/medical';
@@ -9,6 +9,41 @@ import { EditorState } from '@codemirror/state';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 
 describe('Editor content and interface', () => {
+  it('transfers the visible article section between rich text and Markdown', () => {
+    const body = 'Introduction.\n\n<!-- A source-only comment. -->\n\n## Evaluation\n\nEvaluation text.\n\n## Treatment\n\nTreatment text.\n';
+    const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting' });
+    const { container } = render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const rich = container.querySelector('.ProseMirror')!;
+    const scroller = rich.closest<HTMLElement>('.overflow-y-auto')!;
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const geometry = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === scroller) return new DOMRect(0, 0, 500, 300);
+      if (this.parentElement === rich) {
+        const index = Array.from(rich.children).indexOf(this);
+        return new DOMRect(0, 100 + index * 100 - scroller.scrollTop, 500, 90);
+      }
+      return originalRect.call(this);
+    });
+    const scrollIntoView = jest.spyOn(EditorView, 'scrollIntoView');
+    try {
+      scroller.scrollTop = 200;
+      const toggle = screen.getByRole('button', { name: 'Markdown' });
+      fireEvent.click(toggle);
+      expect(scrollIntoView).toHaveBeenCalledWith(body.indexOf('## Evaluation'), { y: 'start', yMargin: 0 });
+      expect(scroller.scrollTop).toBe(0);
+
+      const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+      act(() => view.dispatch({ changes: { from: body.indexOf('## Treatment'), insert: 'Added paragraph.\n\n' } }));
+      view.scrollDOM.scrollTop = 100;
+      jest.spyOn(view, 'posAtCoords').mockReturnValue(view.state.doc.toString().indexOf('## Treatment'));
+      fireEvent.click(toggle);
+      expect(scroller.scrollTop).toBe(500);
+    } finally {
+      geometry.mockRestore();
+      scrollIntoView.mockRestore();
+    }
+  });
+
   it('edits the shared title from either location and saves it only in frontmatter', async () => {
     const { container } = render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     const heading = screen.getByLabelText('Article heading');
