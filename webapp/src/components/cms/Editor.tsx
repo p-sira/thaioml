@@ -25,7 +25,7 @@ import { notifyStudioDashboardChanged } from '@/lib/studio-dashboard-events';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { stripArticleTitle } from '@/lib/article-title';
-import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia, loadArticleComparison } from '@/app/actions/github';
+import { saveMarkdownFile, moveMarkdownFile, removeArticleMedia, loadArticleComparison, loadArticleRevision } from '@/app/actions/github';
 import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import SnomedCandidateList from './SnomedCandidateList';
 import { SlashCommand, updateSlashCommandStorage } from './extensions/SlashCommand';
@@ -49,7 +49,8 @@ import { aiAssistanceDeclaration, aiAssistanceLabels, aiAssistanceValues } from 
 import { defaultMatchCase, mappingTarget, mergeTerminologySuggestions, overlappingMapping, terminologyLinks, terminologyMatcher, terminologyTarget } from '@/lib/terminology';
 import { SnomedMappings, updateSnomedMappings } from './extensions/SnomedMappings';
 import { ArticleDiff, showArticleDiff, clearArticleDiff, lockArticleDiff } from './extensions/ArticleDiff';
-import type { ArticleComparison, ArticleComparisonBase } from '@/lib/article-comparison';
+import type { ArticleComparison } from '@/lib/article-comparison';
+import { RevisionOptions, RevisionHistoryControls, revisionValue, useArticleRevisionHistory } from './ArticleRevisionHistory';
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
 import { contributorIds, latestArticleReview, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
@@ -99,6 +100,36 @@ import {
 } from 'lucide-react';
 
 const ArticlePreview = lazy(() => import('./ArticlePreview'));
+
+function articleEditorExtensions() {
+  return [
+    StarterKit.configure({ link: { openOnClick: false, protocols: ['snomed'], HTMLAttributes: { class: 'editor-link' } } }),
+    ArrowInput, Markdown, MarkdownImage, ...markdownTableExtensions, SlashCommand,
+    CommentMark, HighlightMark, TextColorMark, Citation, ArticleInfo, SnomedMappings, ArticleDiff,
+  ];
+}
+
+const articleEditorClass = 'prose max-w-none focus:outline-none min-h-full p-4 sm:p-8 text-foreground text-base leading-relaxed break-words';
+type DiffResult = { count: number; reviewedAt?: string; title?: string; targetTitle?: string } | { message: string };
+type RevisionPair = { request: number; baseline: ArticleComparison; target: ArticleComparison };
+
+// Historical targets have their own read-only document. Never replace the
+// live editor's document, selection, undo history or browser draft.
+function HistoricalArticleDiff({ pair, onResult }: { pair: RevisionPair; onResult: (result: DiffResult) => void }) {
+  const editor = useEditor({
+    extensions: articleEditorExtensions(), content: pair.target.body,
+    editable: false, immediatelyRender: false, editorProps: { attributes: { class: articleEditorClass } },
+  });
+  useLayoutEffect(() => {
+    if (!editor) return;
+    try {
+      onResult({ count: showArticleDiff(editor, pair.baseline.body), title: pair.baseline.title, targetTitle: pair.target.title, reviewedAt: pair.baseline.reviewedAt });
+    } catch (error) {
+      onResult({ message: error instanceof Error ? error.message : 'Unable to render the comparison.' });
+    }
+  }, [editor, pair, onResult]);
+  return <EditorContent editor={editor} />;
+}
 
 // Match Tailwind's xl breakpoint: below it the panel overlays the workspace.
 const narrowWorkspace = '(width < 80rem)';
@@ -165,10 +196,16 @@ export default function Editor({
   const rawMode = rawMarkdown !== null;
   const [previewMode, setPreviewMode] = useState(false);
   const [diffMode, setDiffMode] = useState(false);
-  const [diffBase, setDiffBase] = useState<ArticleComparisonBase | 'saved'>('published');
-  const [diffResult, setDiffResult] = useState<{ count: number; reviewedAt?: string; title?: string } | { message: string } | null>(null);
+  const [diffBase, setDiffBase] = useState('published');
+  const [diffTarget, setDiffTarget] = useState('working');
+  const [diffResult, setDiffResult] = useState<DiffResult | null>(null);
+  const [revisionPair, setRevisionPair] = useState<RevisionPair | null>(null);
   const diffRequest = useRef(0);
-  const diffCache = useRef<Partial<Record<ArticleComparisonBase, { key: string; promise: Promise<ArticleComparison | null> }>>>({});
+  const diffCache = useRef<Partial<Record<string, { key: string; promise: Promise<ArticleComparison | null> }>>>({});
+  const revisionHistory = useArticleRevisionHistory(filePath);
+  const onHistoricalDiffResult = useCallback((result: DiffResult) => {
+    if (revisionPair?.request === diffRequest.current) setDiffResult(result);
+  }, [revisionPair]);
   const richMode = !rawMode && !previewMode && !diffMode;
   const [reviewKind, setReviewKind] = useState<ReviewKind>('professional');
   const [reviewer, setReviewer] = useState('');
@@ -305,34 +342,11 @@ export default function Editor({
 
   const editor = useEditor(
     {
-      extensions: [
-        StarterKit.configure({
-          link: {
-            openOnClick: false,
-            protocols: ['snomed'],
-            HTMLAttributes: {
-              class: 'editor-link',
-            },
-          },
-        }),
-        ArrowInput,
-        Markdown,
-        MarkdownImage,
-        ...markdownTableExtensions,
-        SlashCommand,
-        CommentMark,
-        HighlightMark,
-        TextColorMark,
-        Citation,
-        ArticleInfo,
-        SnomedMappings,
-        ArticleDiff,
-      ],
+      extensions: articleEditorExtensions(),
       content: initialBody,
       editorProps: {
         attributes: {
-          class:
-            'prose max-w-none focus:outline-none min-h-full p-4 sm:p-8 text-foreground text-base leading-relaxed break-words',
+          class: articleEditorClass,
         },
       },
       editable: canEditBody,
@@ -586,19 +600,11 @@ export default function Editor({
     }
   };
 
-  const loadDiff = async (base: typeof diffBase) => {
-    const request = ++diffRequest.current;
-    setDiffBase(base);
-    setDiffResult(null);
-    lockArticleDiff(editor);
-    try {
-      if (base === 'saved') {
-        setDiffResult(savedSha ? {
-          count: showArticleDiff(editor, stripArticleTitle(savedDocument.content, savedDocument.data.title)),
-          title: savedDocument.data.title,
-        } : { message: 'This article has no saved revision.' });
-        return;
-      }
+  function resolveComparison(base: string): ArticleComparison | null | Promise<ArticleComparison | null> {
+    if (base === 'saved') return savedSha ? {
+      body: stripArticleTitle(savedDocument.content, savedDocument.data.title), title: savedDocument.data.title,
+    } : null;
+    if (base === 'published' || base === 'reviewed') {
       const review = latestArticleReview(savedDocument.data.review_history);
       const key = base === 'published' ? 'published' : JSON.stringify(review ?? null);
       let entry = diffCache.current[base];
@@ -620,17 +626,50 @@ export default function Editor({
           if (diffCache.current[base] === pending) delete diffCache.current[base];
         });
       }
-      const comparison = await entry.promise;
-      if (request !== diffRequest.current || editor.isDestroyed) return;
-      if (!comparison) {
-        setDiffResult({ message: base === 'published' ? 'This article has no published revision.' : 'This article has no recorded review.' });
-      } else {
-        setDiffResult({
-          count: showArticleDiff(editor, comparison.body),
-          title: comparison.title,
-          reviewedAt: comparison.reviewedAt,
-        });
+      return entry.promise;
+    }
+    const revision = revisionHistory.revisions.find(item => revisionValue(item) === base);
+    if (!revision) throw new Error('Select a revision from the article history.');
+    let entry = diffCache.current[base];
+    if (!entry) {
+      const promise = loadArticleRevision(filePath, revision.version).then(result => {
+        if (!result.success) throw new Error(result.error);
+        return result.comparison;
+      });
+      entry = { key: base, promise };
+      diffCache.current[base] = entry;
+      const pending = entry;
+      void promise.catch(() => { if (diffCache.current[base] === pending) delete diffCache.current[base]; });
+    }
+    return entry.promise;
+  }
+
+  const missingComparison = (base: string) => base === 'published' ? 'This article has no published revision.'
+    : base === 'reviewed' ? 'This article has no recorded review.'
+      : base === 'saved' ? 'This article has no saved revision.' : 'This article does not exist at the selected revision.';
+
+  const loadDiff = async (base: string, target = 'working') => {
+    const request = ++diffRequest.current;
+    setDiffBase(base);
+    setDiffTarget(target);
+    setDiffResult(null);
+    setRevisionPair(null);
+    lockArticleDiff(editor);
+    try {
+      const source = resolveComparison(base);
+      if (target === 'working') {
+        // Keep the saved baseline synchronous; no network or editor replacement.
+        const comparison = source instanceof Promise ? await source : source;
+        if (request !== diffRequest.current || editor.isDestroyed) return;
+        setDiffResult(comparison ? {
+          count: showArticleDiff(editor, comparison.body), title: comparison.title, reviewedAt: comparison.reviewedAt,
+        } : { message: missingComparison(base) });
+        return;
       }
+      const [baseline, selected] = await Promise.all([source, resolveComparison(target)]);
+      if (request !== diffRequest.current || editor.isDestroyed) return;
+      if (!baseline || !selected) setDiffResult({ message: missingComparison(!baseline ? base : target) });
+      else setRevisionPair({ request, baseline, target: selected });
     } catch (error) {
       if (request === diffRequest.current && !editor.isDestroyed) setDiffResult({ message: error instanceof Error ? error.message : 'Unable to load the comparison revision. Try again.' });
     }
@@ -642,6 +681,8 @@ export default function Editor({
       diffRequest.current++;
       clearArticleDiff(editor);
       setDiffMode(false);
+      setRevisionPair(null);
+      revisionHistory.reset();
       return;
     }
     setMediaOpen(false);
@@ -1407,7 +1448,7 @@ export default function Editor({
               aria-pressed={diffMode}
               disabled={!diffMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
               className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${diffMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
-              title="Compare the article body with its saved, published or reviewed revision"
+              title="Compare the article body with saved, reviewed or published versions"
             >
               <GitCompare className="w-4 h-4" />
               <span>Show changes</span>
@@ -1471,21 +1512,33 @@ export default function Editor({
         </div>
 
         {diffMode && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs border-b border-border bg-surface text-foreground-muted">
-          <label className="flex items-center gap-2">
-            Compare with
-            <select value={diffBase} onChange={event => void loadDiff(event.target.value as typeof diffBase)} className="rounded-md border border-border bg-background px-2 py-1 text-foreground">
+          <label className="flex min-w-0 items-center gap-2">
+            Compare version
+            <select value={diffTarget} onChange={event => void loadDiff(diffBase, event.target.value)} className="min-w-0 max-w-64 rounded-md border border-border bg-background px-2 py-1 text-foreground">
+              <option value="working">Working article</option>
               <option value="published">Last published</option>
               <option value="reviewed">Last reviewed</option>
               <option value="saved">Last saved</option>
+              <RevisionOptions revisions={revisionHistory.revisions} />
             </select>
           </label>
+          <label className="flex min-w-0 items-center gap-2">
+            Compare with
+            <select value={diffBase} onChange={event => void loadDiff(event.target.value, diffTarget)} className="min-w-0 max-w-64 rounded-md border border-border bg-background px-2 py-1 text-foreground">
+              <option value="published">Last published</option>
+              <option value="reviewed">Last reviewed</option>
+              <option value="saved">Last saved</option>
+              <RevisionOptions revisions={revisionHistory.revisions} />
+            </select>
+          </label>
+          {savedSha && <RevisionHistoryControls {...revisionHistory} />}
           <span>Read-only</span>
           <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {diffResult === null ? <span className="flex items-center gap-1"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading comparison…</span>
               : 'message' in diffResult ? <span>{diffResult.message}</span>
               : <>
                 {diffResult.reviewedAt && <span>Reviewed {diffResult.reviewedAt.slice(0, 10)}</span>}
-                {diffResult.count > 0 || (diffResult.title !== undefined && diffResult.title !== frontmatter.title) ? <>
+                {diffResult.count > 0 || (diffResult.title !== undefined && diffResult.title !== (diffTarget === 'working' ? frontmatter.title : diffResult.targetTitle)) ? <>
                   <span className="theme-highlight-emerald px-1 rounded">Added or changed</span>
                   <del className="theme-highlight-rose theme-text-red px-1 rounded">Removed</del>
                 </> : <span>No changes in the rich-text body.</span>}
@@ -1608,7 +1661,7 @@ export default function Editor({
         )}
 
         {/* The article title belongs to frontmatter, outside both body editors. */}
-        {!previewMode && <h1 className="px-4 sm:px-8 pt-4 sm:pt-8 pb-2 text-4xl font-semibold leading-tight text-foreground shrink-0 wrap-anywhere">
+        {!previewMode && (!diffMode || diffTarget === 'working' || revisionPair) && <h1 className="px-4 sm:px-8 pt-4 sm:pt-8 pb-2 text-4xl font-semibold leading-tight text-foreground shrink-0 wrap-anywhere">
           {canEditTitle ? <textarea
             aria-label="Article heading"
             rows={1}
@@ -1617,9 +1670,9 @@ export default function Editor({
             onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
             placeholder="Untitled article"
             className="block w-full resize-none overflow-hidden field-sizing-content bg-transparent rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-          /> : diffMode && diffResult && 'count' in diffResult && diffResult.title !== undefined && diffResult.title !== frontmatter.title
-            ? <><del className="theme-highlight-rose theme-text-red">{diffResult.title}</del>{' '}<span className="theme-highlight-emerald">{frontmatter.title}</span></>
-            : frontmatter.title || 'Untitled article'}
+          /> : diffMode && diffResult && 'count' in diffResult && diffResult.title !== undefined && diffResult.title !== (diffTarget === 'working' ? frontmatter.title : diffResult.targetTitle)
+            ? <><del className="theme-highlight-rose theme-text-red">{diffResult.title}</del>{' '}<span className="theme-highlight-emerald">{diffTarget === 'working' ? frontmatter.title : diffResult.targetTitle}</span></>
+            : (diffMode && diffTarget !== 'working' ? revisionPair?.target.title : frontmatter.title) || 'Untitled article'}
         </h1>}
         {/* Editor Content Area */}
         {frontmatter.review_status === 'pitch' ? (
@@ -1637,12 +1690,15 @@ export default function Editor({
         ) : (
           <div
             ref={editorContainerRef}
-            hidden={rawMode || previewMode}
+            hidden={rawMode || previewMode || (diffMode && diffTarget !== 'working')}
             className="flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full"
           >
             <EditorContent editor={editor} />
           </div>
         )}
+        {diffMode && revisionPair && <div className="flex-1 min-w-0 bg-background [&>div]:min-h-full" aria-label="Historical article comparison">
+          <HistoricalArticleDiff key={revisionPair.request} pair={revisionPair} onResult={onHistoricalDiffResult} />
+        </div>}
         {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} hidden={previewMode} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
         {previewMode && <Suspense fallback={<p role="status" className="p-4 text-sm text-foreground-muted">Loading preview…</p>}>
           <ArticlePreview body={body} metadata={frontmatter} filePath={filePath} />

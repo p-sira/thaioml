@@ -11,6 +11,8 @@ jest.mock('@/app/actions/github', () => ({
   saveMarkdownFile: jest.fn(async (_path: string, content: string) => ({ success: true, content, sha: 'saved-sha' })),
   moveMarkdownFile: jest.fn(),
   loadArticleComparison: jest.fn(),
+  listArticleRevisions: jest.fn(),
+  loadArticleRevision: jest.fn(),
 }));
 
 // Mock medical actions

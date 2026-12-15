@@ -10,6 +10,47 @@ import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-do
 const browserDraftKeys = () => Object.keys(localStorage).filter(key => key.startsWith('thaioml.studio.draft.'));
 
 describe('Editor revision and recovery', () => {
+  it('compares numbered published versions without changing the working article', async () => {
+    const source = stringifyArticleDocument('Working treatment.\n', { title: 'Working title', review_status: 'drafting' });
+    jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body: 'Current publication.', title: 'Published title' } });
+    jest.mocked(githubActions.listArticleRevisions).mockResolvedValue({ success: true, history: {
+      revisions: [{ version: 2, date: '2026-12-12' }, { version: 1, date: '2026-12-01' }], hasMore: false,
+    } });
+    jest.mocked(githubActions.loadArticleRevision).mockImplementation(async (_path, version) => ({
+      success: true, comparison: version === 2 ? { body: 'Updated treatment.', title: 'Second title' } : { body: 'Original treatment.', title: 'First title' },
+    }));
+    const { container } = render(<Editor initialContent={source} initialSha="working-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'Unsaved treatment.' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const live = container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor };
+    const working = live.editor.state.doc;
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    await screen.findByText('Added or changed');
+    fireEvent.click(screen.getByRole('button', { name: 'Published versions' }));
+    await screen.findAllByRole('option', { name: 'Version 1 · 2026-12-01' });
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'version:1' } });
+    await waitFor(() => expect(live.querySelector('.article-diff-removed')).toHaveTextContent('Original'));
+    fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'version:2' } });
+    const historical = await screen.findByLabelText('Historical article comparison');
+    await waitFor(() => expect(historical.querySelector('.article-diff-added')).toHaveTextContent('Updated'));
+    expect(historical.querySelector('.article-diff-removed')).toHaveTextContent('Original');
+    expect(historical.querySelector('.ProseMirror')).toHaveAttribute('contenteditable', 'false');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('First title Second title');
+    expect(githubActions.listArticleRevisions).toHaveBeenCalledWith('editorial/test.md', 1);
+    expect(githubActions.loadArticleRevision).toHaveBeenCalledTimes(2);
+    expect(githubActions.loadArticleRevision).toHaveBeenNthCalledWith(1, 'editorial/test.md', 1);
+    expect(githubActions.loadArticleRevision).toHaveBeenNthCalledWith(2, 'editorial/test.md', 2);
+    expect(live.editor.state.doc.eq(working)).toBe(true);
+    expect(screen.getByRole('button', { name: /save to github/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(live.editor.state.doc.eq(working)).toBe(true);
+    expect(live).toHaveTextContent('Unsaved treatment.');
+    expect(live).toHaveAttribute('contenteditable', 'true');
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+  });
+
   it('compares against the published body by default and can switch to the reviewed body', async () => {
     const body = '# Heading\n\nUse aspirin for treatment.\n\n[Drug](snomed:123) is **important**.\n';
     const edited = body.replace('aspirin', 'ibuprofen').replace('snomed:123', 'snomed:456').replace('**important**', '*important*');

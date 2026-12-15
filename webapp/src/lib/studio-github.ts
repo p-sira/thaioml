@@ -18,7 +18,9 @@ import {
   prepareEditorialDocument, articleRevisionFingerprint, legacyArticleRevisionFingerprint, preDeclarationRevisionFingerprints, type ReviewRequest,
 } from '@/lib/editorial-review';
 import { latestArticleReview } from '@/lib/editorial';
-import type { ArticleComparison, ArticleComparisonBase } from '@/lib/article-comparison';
+import type { ArticleComparison, ArticleComparisonBase, ArticleRevisionPage } from '@/lib/article-comparison';
+import type { PublishedVersion } from '@/lib/article-publication-index';
+import articleVersions from '../../.source/article-versions.json';
 import { stripArticleTitle } from '@/lib/article-title';
 
 const getOctokit = () => new Octokit({
@@ -243,13 +245,8 @@ export async function getMarkdownFile(filePath: string) {
   return { content, sha, isStaged: Boolean(draftSha), forbidden: false };
 }
 
-/** Resolve comparison targets from the authorized article at a pinned Git head.
- * Review fingerprints describe content, not Git objects, so verify the
- * fingerprint of a historical file rather than treating it as a blob SHA.
- */
-export async function getArticleComparison(filePath: string, base: ArticleComparisonBase): Promise<ArticleComparison | null> {
+async function authorizedComparisonSource(filePath: string) {
   assertArticlePath(filePath);
-  if (base !== 'published' && base !== 'reviewed') throw new ArticleInputError('Invalid comparison revision.');
   const { actor } = await editorialUser();
   const octokit = getOctokit();
   const { repository, sha: head } = await getEditorialStore(octokit);
@@ -263,6 +260,53 @@ export async function getArticleComparison(filePath: string, base: ArticleCompar
   if (!(draft ? canAccessEditorialMetadata(data, actor) : canEditEditorialMetadata(data, actor))) {
     throw new ArticleInputError('The article is unavailable or you do not have access.', 403);
   }
+  return { octokit, repository, head, publishedPath, draft, source, data };
+}
+
+const revisionPageSize = 20;
+
+function deployedVersions(filePath: string): readonly PublishedVersion[] {
+  const file = filePath.slice('editorial/'.length);
+  const index: Record<string, PublishedVersion[]> = articleVersions;
+  return Object.hasOwn(index, file) ? index[file] : [];
+}
+
+export async function listArticleRevisions(filePath: string, page: number): Promise<ArticleRevisionPage> {
+  if (!Number.isSafeInteger(page) || page < 1) throw new ArticleInputError('Invalid article history page.');
+  await authorizedComparisonSource(filePath);
+  const versions = deployedVersions(filePath);
+  const end = Math.max(0, versions.length - (page - 1) * revisionPageSize);
+  const start = Math.max(0, end - revisionPageSize);
+  return {
+    revisions: versions.slice(start, end).reverse().map(({ version, date }) => ({ version, date })),
+    hasMore: start > 0,
+  };
+}
+
+export async function loadArticleRevision(filePath: string, version: number): Promise<ArticleComparison | null> {
+  if (!Number.isSafeInteger(version) || version < 1) throw new ArticleInputError('Invalid comparison revision.');
+  const { octokit, repository } = await authorizedComparisonSource(filePath);
+  // Only the build-time published version for this authorized exact path is
+  // eligible for lookup. No client-supplied Git identifiers are accepted.
+  const member = deployedVersions(filePath).find(candidate => candidate.version === version);
+  if (!member) return null;
+  const bytes = await readGitBlob(octokit, repository, member.oid).catch(error => {
+    if (upstreamStatus(error) === 404) return null;
+    throw error;
+  });
+  if (!bytes) return null;
+  const { content, data } = parseHistoricalArticleDocument(bytes.toString('utf8'));
+  if (data.review_status !== 'published') return null;
+  return { body: stripArticleTitle(content, data.title), title: typeof data.title === 'string' ? data.title : undefined };
+}
+
+/** Resolve comparison targets from the authorized article at a pinned Git head.
+ * Review fingerprints describe content, not Git objects, so verify the
+ * fingerprint of a historical file rather than treating it as a blob SHA.
+ */
+export async function getArticleComparison(filePath: string, base: ArticleComparisonBase): Promise<ArticleComparison | null> {
+  if (base !== 'published' && base !== 'reviewed') throw new ArticleInputError('Invalid comparison revision.');
+  const { octokit, repository, head, publishedPath, draft, source, data } = await authorizedComparisonSource(filePath);
   if (base === 'published') {
     const published = draft ? await readFile(octokit, repository, publishedPath, head) : source;
     if (!published) return null;

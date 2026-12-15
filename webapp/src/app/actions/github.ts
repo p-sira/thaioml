@@ -5,6 +5,8 @@ import {
   moveMarkdownFile as publishDraft,
   removeArticleMedia as removeMedia,
   getArticleComparison,
+  listArticleRevisions as listRevisions,
+  loadArticleRevision as loadRevision,
 } from '@/lib/studio-github';
 import { ArticleInputError } from '@/lib/article-input-error';
 import type { ReviewRequest } from '@/lib/editorial-review';
@@ -71,6 +73,26 @@ export async function loadArticleComparison(filePath: string, base: ArticleCompa
   } catch (error) {
     if (error instanceof ArticleInputError) return { success: false as const, error: error.message };
     console.error('Studio comparison lookup failed', { status: upstreamStatus(error), name: error instanceof Error ? error.name : 'Unknown error' });
+    return { success: false as const, error: 'Unable to load the comparison revision. Try again.' };
+  }
+}
+
+export async function listArticleRevisions(filePath: string, page: number) {
+  try {
+    return { success: true as const, history: await listRevisions(filePath, page) };
+  } catch (error) {
+    if (error instanceof ArticleInputError) return { success: false as const, error: error.message };
+    console.error('Studio history lookup failed', { status: upstreamStatus(error), name: error instanceof Error ? error.name : 'Unknown error' });
+    return { success: false as const, error: 'Unable to load the article history. Try again.' };
+  }
+}
+
+export async function loadArticleRevision(filePath: string, version: number) {
+  try {
+    return { success: true as const, comparison: await loadRevision(filePath, version) };
+  } catch (error) {
+    if (error instanceof ArticleInputError) return { success: false as const, error: error.message };
+    console.error('Studio revision lookup failed', { status: upstreamStatus(error), name: error instanceof Error ? error.name : 'Unknown error' });
     return { success: false as const, error: 'Unable to load the comparison revision. Try again.' };
   }
 }

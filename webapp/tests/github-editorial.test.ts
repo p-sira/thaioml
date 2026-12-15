@@ -5,7 +5,7 @@ import matter from 'gray-matter';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { getMarkdownFile, getArticleComparison, moveMarkdownFile, saveMarkdownFile, uploadArticleMedia, removeArticleMedia, readArticleMedia } from '@/lib/studio-github';
 import { articleRevisionFingerprint } from '@/lib/editorial-review';
-import { moveMarkdownFile as publishAction, saveMarkdownFile as saveAction } from '@/app/actions/github';
+import { moveMarkdownFile as publishAction, saveMarkdownFile as saveAction, listArticleRevisions, loadArticleRevision } from '@/app/actions/github';
 import { GET } from '@/app/api/studio/articles/route';
 import type { EditorialBatch } from '@/lib/editorial';
 import { inspectImage } from '@/lib/image-bytes';
@@ -14,9 +14,14 @@ import { gitBlobSha } from '@/lib/github-media';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { mediaPath, privateMediaFile, publicMediaFile } from '@/lib/article-media';
 import { isArticleAssignedTo } from '@/lib/editorial';
+import articleVersions from '../.source/article-versions.json';
+import type { PublishedVersion } from '@/lib/article-publication-index';
 
 jest.mock('@clerk/nextjs/server', () => ({ currentUser: jest.fn(), clerkClient: jest.fn() }));
 jest.mock('octokit', () => ({ Octokit: jest.fn() }));
+jest.mock('../.source/article-versions.json', () => ({}));
+
+const versionManifest = articleVersions as Record<string, PublishedVersion[]>;
 
 const draftPath = 'editorial/bacteria.md';
 const articlePath = 'articles/bacteria.md';
@@ -92,6 +97,7 @@ describe('Editorial server actions', () => {
   const originalFetch = globalThis.fetch;
   beforeEach(() => {
     jest.resetAllMocks();
+    versionManifest['bacteria.md'] = Array.from({ length: 21 }, (_, i) => ({ version: i + 1, date: '2026-12-10', oid: 'a'.repeat(40) }));
     globalThis.fetch = fetchGitHub;
     process.env.THAIOML_BOT_GITHUB_TOKEN = 'test-token';
     process.env.THAIOML_EDITORIAL_REPOSITORY = 'test-owner/private-drafts';
@@ -153,6 +159,74 @@ describe('Editorial server actions', () => {
     await expect(getArticleComparison(draftPath, 'published')).resolves.toEqual({ body: parseArticleDocument(published).content, title: 'Bacteria' });
     expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: articlePath, ref: 'commit', repo: 'private-drafts' }));
     expect(listCommits).not.toHaveBeenCalled();
+  });
+
+  it('lists deployed published versions newest first in bounded pages without exposing blob identifiers', async () => {
+    signIn('sira', ['author']);
+    const date = '2026-12-10';
+    await expect(listArticleRevisions(draftPath, 1)).resolves.toEqual({
+      success: true, history: { revisions: Array.from({ length: 20 }, (_, i) => ({ version: 21 - i, date })), hasMore: true },
+    });
+    await expect(listArticleRevisions(draftPath, 2)).resolves.toEqual({
+      success: true, history: { revisions: [{ version: 1, date }], hasMore: false },
+    });
+    await expect(listArticleRevisions(draftPath, 3)).resolves.toEqual({ success: true, history: { revisions: [], hasMore: false } });
+    expect(listCommits).not.toHaveBeenCalled();
+    expect(getBlob).not.toHaveBeenCalled();
+  });
+
+  it('loads only a verified historical file and preserves the comparison title and body', async () => {
+    signIn('sira', ['author']);
+    const historical = matter.stringify('# Former title\n\nEarlier teaching.\n', { title: 'Former title', review_status: 'published', references: [] });
+    const sha = gitBlobSha(Buffer.from(historical));
+    versionManifest['bacteria.md'][2].oid = sha;
+    getBlob.mockResolvedValue({ data: { encoding: 'base64', content: Buffer.from(historical).toString('base64') } });
+    const result = await loadArticleRevision(draftPath, 3);
+    expect(result).toEqual({ success: true, comparison: { body: 'Earlier teaching.\n', title: 'Former title' } });
+    expect(getBlob).toHaveBeenCalledWith({ owner: 'test-owner', repo: 'private-drafts', file_sha: sha });
+    expect(getContent.mock.calls.map(([{ path, ref }]) => [path, ref])).toEqual([[draftPath, 'commit']]);
+    getBlob.mockRejectedValueOnce({ status: 404 });
+    await expect(loadArticleRevision(draftPath, 3)).resolves.toEqual({ success: true, comparison: null });
+    expect(listCommits).not.toHaveBeenCalled();
+  });
+
+  it('rejects undeployed versions and rechecks current article authorization before reading history', async () => {
+    signIn('sira', ['author']);
+    await expect(loadArticleRevision(draftPath, 22)).resolves.toEqual({ success: true, comparison: null });
+    expect(getContent).toHaveBeenCalledTimes(1);
+    await expect(loadArticleRevision('editorial/unpublished.md', 1)).resolves.toEqual({ success: true, comparison: null });
+    await expect(listArticleRevisions('editorial/unpublished.md', 1)).resolves.toEqual({ success: true, history: { revisions: [], hasMore: false } });
+    signIn('outsider', ['reviewer']);
+    await expect(listArticleRevisions(draftPath, 1)).resolves.toMatchObject({ success: false, error: expect.stringContaining('do not have access') });
+    await expect(loadArticleRevision(draftPath, 1)).resolves.toMatchObject({ success: false, error: expect.stringContaining('do not have access') });
+    expect(listCommits).not.toHaveBeenCalled();
+    expect(getBlob).not.toHaveBeenCalled();
+  });
+
+  it('requires editor access to history of an unstaged published article', async () => {
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === articlePath) return stored(proposedStatus(draft, 'published'));
+      throw { status: 404 };
+    });
+    signIn('sira', ['author']);
+    await expect(listArticleRevisions(draftPath, 1)).resolves.toMatchObject({ success: false });
+    expect(listCommits).not.toHaveBeenCalled();
+    signIn('sira', ['editor']);
+    await expect(listArticleRevisions(draftPath, 2)).resolves.toEqual({ success: true, history: { revisions: [{ version: 1, date: '2026-12-10' }], hasMore: false } });
+  });
+
+  it('rejects malformed history parameters before accessing GitHub', async () => {
+    signIn('sira', ['admin']);
+    for (const page of [0, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      await expect(listArticleRevisions(draftPath, page)).resolves.toMatchObject({ success: false });
+      await expect(loadArticleRevision(draftPath, page)).resolves.toMatchObject({ success: false });
+    }
+    await expect(listArticleRevisions('../private.md', 1)).resolves.toMatchObject({ success: false });
+    await expect(loadArticleRevision('../private.md', 1)).resolves.toMatchObject({ success: false });
+    await expect(loadArticleRevision(draftPath, 'a'.repeat(40) as never)).resolves.toMatchObject({ success: false });
+    await expect(loadArticleRevision(draftPath, { version: 1, commit: 'editorial' } as never)).resolves.toMatchObject({ success: false });
+    await expect(loadArticleRevision(draftPath, null as never)).resolves.toMatchObject({ success: false });
+    expect(Octokit).not.toHaveBeenCalled();
   });
 
   it('finds the most recently reviewed content by verifying the recorded fingerprint in Git history', async () => {

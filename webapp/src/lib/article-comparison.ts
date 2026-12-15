@@ -5,3 +5,13 @@ export interface ArticleComparison {
   title?: string;
   reviewedAt?: string;
 }
+
+export interface ArticleRevision {
+  version: number;
+  date: string;
+}
+
+export interface ArticleRevisionPage {
+  revisions: ArticleRevision[];
+  hasMore: boolean;
+}

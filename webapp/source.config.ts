@@ -6,7 +6,7 @@ import { buildPublishedMediaIndex } from './src/lib/published-media';
 import { articleRevisionDates, buildContributionIndex, writeContributionAssets } from './src/lib/contribution-index';
 import { CONTRIBUTION_ASSET_DIRECTORY } from './src/lib/contributions';
 import { editorialUserId } from './src/lib/editorial-access';
-import { buildArticlePublicationIndex, publicArticleHistory } from './src/lib/article-publication-index';
+import { buildArticlePublicationData, publicArticleHistory } from './src/lib/article-publication-index';
 import { buildPublishedArticleCatalog } from './src/lib/published-article-catalog';
 import { defineDocs, defineConfig } from 'fumadocs-mdx/config';
 import { remarkThaiOMLLinker } from './src/lib/remark-thaioml-linker';
@@ -38,9 +38,15 @@ if (!fs.existsSync(studioCatalogPath) || fs.readFileSync(studioCatalogPath, 'utf
 const contentRepository = process.env.THAIOML_CONTENT_REPOSITORY_DIR;
 const articleHistory = publicArticleHistory(articleDirectory, contentRepository);
 const publicationIndexPath = path.resolve('.source/article-publications.json');
-const publications = JSON.stringify(buildArticlePublicationIndex(articleDirectory, articleHistory, contentRepository));
+const publicationData = buildArticlePublicationData(articleDirectory, articleHistory, contentRepository);
+const publications = JSON.stringify(publicationData.publications);
 if (!fs.existsSync(publicationIndexPath) || fs.readFileSync(publicationIndexPath, 'utf8') !== publications) {
   fs.writeFileSync(publicationIndexPath, publications);
+}
+const articleVersionsPath = path.resolve('.source/article-versions.json');
+const articleVersions = JSON.stringify(publicationData.versions);
+if (!fs.existsSync(articleVersionsPath) || fs.readFileSync(articleVersionsPath, 'utf8') !== articleVersions) {
+  fs.writeFileSync(articleVersionsPath, articleVersions);
 }
 writeContributionAssets(
   buildContributionIndex(articleDirectory, articleRevisionDates(articleDirectory, articleHistory)),

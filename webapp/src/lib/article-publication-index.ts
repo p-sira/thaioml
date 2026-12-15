@@ -4,6 +4,11 @@ import { execFileSync } from 'node:child_process';
 import { parseArticleDocument, parseHistoricalArticleDocument } from './article-document';
 import { articleRevisionFingerprint } from './editorial-review';
 import type { ArticlePublication } from './article-publication';
+import type { ArticleRevision } from './article-comparison';
+
+export interface PublishedVersion extends ArticleRevision {
+  oid: string;
+}
 
 interface Revision {
   file: string;
@@ -63,8 +68,9 @@ function readBlobs(directory: string, oids: string[]): Map<string, string> {
 
 /** Derive reader-facing publication versions only from committed public
  * articles. The medical review fingerprint defines substantive changes. */
-export function buildArticlePublicationIndex(directory: string, history = publicArticleHistory(directory), repository = directory): Record<string, ArticlePublication> {
+export function buildArticlePublicationData(directory: string, history = publicArticleHistory(directory), repository = directory) {
   const result: Record<string, ArticlePublication> = Object.create(null);
+  const versions: Record<string, PublishedVersion[]> = Object.create(null);
   const state = new Map<string, { publication: ArticlePublication; fingerprint: string }>();
   // Ignore historical files that are absent from the current checkout.
   const present = new Set(history.map(entry => entry.file).filter(file => fs.existsSync(path.join(directory, file))));
@@ -84,6 +90,9 @@ export function buildArticlePublicationIndex(directory: string, history = public
       const publication = !prior ? { version: 1, first_published: date, last_modified: date }
         : prior.fingerprint === fingerprint ? prior.publication
         : { ...prior.publication, version: prior.publication.version + 1, last_modified: date };
+      if (!prior || publication.version !== prior.publication.version) {
+        (versions[file] ??= []).push({ version: publication.version, date, oid });
+      }
       state.set(file, { publication, fingerprint });
       result[file] = publication;
     }
@@ -93,5 +102,12 @@ export function buildArticlePublicationIndex(directory: string, history = public
     const { data, content } = parseArticleDocument(fs.readFileSync(path.join(directory, file), 'utf8'));
     if (data.review_status !== 'published' || articleRevisionFingerprint(content, data) !== state.get(file)?.fingerprint) delete result[file];
   }
-  return result;
+  for (const file of Object.keys(versions)) {
+    if (!Object.hasOwn(result, file)) delete versions[file];
+  }
+  return { publications: result, versions };
+}
+
+export function buildArticlePublicationIndex(directory: string, history = publicArticleHistory(directory), repository = directory): Record<string, ArticlePublication> {
+  return buildArticlePublicationData(directory, history, repository).publications;
 }
