@@ -281,6 +281,7 @@ export default function Editor({
   const [pendingComment, setPendingComment] = useState<{
     highlightedText: string;
   } | null>(null);
+  const pendingCommentRange = useRef<Range | null>(null);
 
   // Sidebar controls
   const [sidebarTab, setSidebarTab] = useState<'metadata' | 'comments' | 'references'>('metadata');
@@ -365,6 +366,12 @@ export default function Editor({
         }
       },
       onTransaction: ({ transaction }) => {
+        const commentRange = pendingCommentRange.current;
+        if (commentRange && transaction.docChanged) {
+          const from = transaction.mapping.map(commentRange.from, 1);
+          const to = transaction.mapping.map(commentRange.to, -1);
+          pendingCommentRange.current = from < to ? { from, to } : null;
+        }
         if (termPosition.current !== null && transaction.docChanged) {
           termPosition.current = transaction.mapping.map(termPosition.current);
         }
@@ -472,12 +479,13 @@ export default function Editor({
   const handleTriggerAddComment = useCallback(() => {
     if (!editor || isSaving || !richMode) return;
     const { from, to } = editor.state.selection;
-    if (from === to) {
+    const selectedText = editor.state.doc.textBetween(from, to, ' ');
+    if (!selectedText.trim()) {
       setMessageDialog({ title: 'Select text', message: 'Please select text in the article first to add a comment.' });
       return;
     }
 
-    const selectedText = editor.state.doc.textBetween(from, to, ' ');
+    pendingCommentRange.current = { from, to };
     setPendingComment({ highlightedText: selectedText });
     setSidebarTab('comments');
     setIsSidebarOpen(true);
@@ -540,7 +548,7 @@ export default function Editor({
     setFrontmatter(data);
     setComments(Array.isArray(data.comments) ? data.comments : []);
     setReviewConfirmed(false);
-    setPendingComment(null);
+    handleCancelPendingComment();
     setActiveCommentId(null);
     citationRange.current = null;
     setEditingCitationIds(null);
@@ -726,13 +734,16 @@ export default function Editor({
 
   // Submit new pending comment
   const handleSubmitPendingComment = (content: string) => {
-    if (!editor) return;
+    if (!editor || !pendingComment) return false;
 
+    const range = pendingCommentRange.current;
+    const { highlightedText } = pendingComment;
     const threadId = generateCommentId();
-    const highlightedText = pendingComment?.highlightedText || '';
-
-    // Apply TipTap comment mark to current selection
-    editor.commands.setComment({ commentId: threadId, resolved: false });
+    if (!range || editor.state.doc.textBetween(range.from, range.to, ' ') !== highlightedText
+      || !editor.commands.setComment(threadId, range)) {
+      setMessageDialog({ title: 'Select the comment text again', message: 'Studio could not anchor this comment. Select the intended text and click Comment again to keep writing your note.' });
+      return false;
+    }
 
     const newThread: CommentThread = {
       id: threadId,
@@ -754,11 +765,13 @@ export default function Editor({
 
     setComments(prev => [newThread, ...prev]);
     setActiveCommentId(threadId);
-    setPendingComment(null);
+    handleCancelPendingComment();
+    return true;
   };
 
   // Cancel pending comment
   const handleCancelPendingComment = () => {
+    pendingCommentRange.current = null;
     setPendingComment(null);
   };
 

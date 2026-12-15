@@ -24,7 +24,7 @@ interface CommentsSidebarProps {
   activeCommentId: string | null;
   pendingComment: { highlightedText: string } | null;
   onSelectComment: (id: string) => void;
-  onSubmitPendingComment: (content: string) => void;
+  onSubmitPendingComment: (content: string) => boolean;
   onCancelPendingComment: () => void;
   onResolve: (id: string) => void;
   onReopen: (id: string) => void;
@@ -89,8 +89,7 @@ export default function CommentsSidebar({
 
   const handleCreateComment = () => {
     if (!newCommentText.trim()) return;
-    onSubmitPendingComment(newCommentText.trim());
-    setNewCommentText('');
+    if (onSubmitPendingComment(newCommentText.trim())) setNewCommentText('');
   };
 
   const renderCurrentUserAvatar = () => {

@@ -1,4 +1,4 @@
-import { Mark, mergeAttributes } from '@tiptap/core';
+import { Mark, mergeAttributes, type Range } from '@tiptap/core';
 
 export interface CommentOptions {
   HTMLAttributes: Record<string, unknown>;
@@ -8,9 +8,9 @@ declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     comment: {
       /**
-       * Set a comment mark on current selection
+       * Set a comment mark on the range captured by the composer
        */
-      setComment: (options: { commentId: string; resolved?: boolean } | string) => ReturnType;
+      setComment: (commentId: string, range: Range) => ReturnType;
       /**
        * Unset a comment mark either for current selection or globally for a specific commentId
        */
@@ -91,11 +91,12 @@ export const CommentMark = Mark.create<CommentOptions>({
   addCommands() {
     return {
       setComment:
-        options =>
-        ({ commands }) => {
-          const commentId = typeof options === 'string' ? options : options.commentId;
-          const resolved = typeof options === 'object' && options.resolved ? true : false;
-          return commands.setMark(this.name, { commentId, resolved });
+        (commentId, { from, to }) =>
+        ({ tr, dispatch }) => {
+          if (!dispatch) return from < to;
+          const steps = tr.steps.length;
+          tr.addMark(from, to, this.type.create({ commentId, resolved: false }));
+          return tr.steps.length > steps;
         },
 
       unsetComment:

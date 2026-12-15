@@ -29,6 +29,42 @@ describe('Editor editorial workflow', () => {
       actor: { userId: reviewer.id, roles: ['reviewer'] }, reviewerRoles: async () => ['reviewer'] })).resolves.toBeDefined();
   });
 
+  it('anchors the comment to the original passage after edits and a selection change', async () => {
+    const source = stringifyArticleDocument('First second.\n', { title: 'Article', review_status: 'drafting' });
+    const { container } = render(<Editor initialContent={source} filePath="editorial/article.md"
+      isEditor currentUser={mockCurrentUser} />);
+    const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
+    await act(async () => { editor.commands.setTextSelection({ from: 1, to: 6 }); });
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await act(async () => {
+      editor.commands.insertContentAt(1, 'New ');
+      editor.commands.setTextSelection({ from: 11, to: 17 });
+    });
+    const composer = screen.getByPlaceholderText(/Add your review comment/);
+    fireEvent.change(composer, { target: { value: 'About the first word' } });
+    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save to GitHub' })); });
+    const proposed = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
+    expect(proposed.data.comments[0].highlightedText).toBe('First');
+    expect(proposed.content).toMatch(/New <mark [^>]+>First<\/mark> second/);
+  });
+
+  it('keeps the note in the composer when the selected text was deleted', async () => {
+    const source = stringifyArticleDocument('First second.\n', { title: 'Article', review_status: 'drafting' });
+    const { container } = render(<Editor initialContent={source} filePath="editorial/article.md"
+      isEditor currentUser={mockCurrentUser} />);
+    const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
+    await act(async () => { editor.commands.setTextSelection({ from: 1, to: 6 }); });
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    const composer = screen.getByPlaceholderText(/Add your review comment/);
+    fireEvent.change(composer, { target: { value: 'Keep this note' } });
+    await act(async () => { editor.commands.deleteRange({ from: 1, to: 6 }); });
+    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+    expect(screen.getByRole('alertdialog', { name: 'Select the comment text again' })).toBeInTheDocument();
+    expect(composer).toHaveValue('Keep this note');
+    expect(container.querySelector('mark[data-comment-id]')).toBeNull();
+  });
+
   it('warns when another active author has permission to edit', () => {
     render(
       <Editor
