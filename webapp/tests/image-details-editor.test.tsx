@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom';
 import { Editor } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ImageDetailsGestures } from '@/components/cms/ImageDetailsDialog';
 import { MarkdownImage, imageSnapshot, validateMarkdownImageRoundTrip } from '@/components/cms/extensions/MarkdownImage';
 import { mediaPath } from '@/lib/article-media';
@@ -80,7 +81,7 @@ it('refuses to edit a stale target when the document changes while the dialog is
   } finally { view.unmount(); editor.destroy(); }
 });
 
-it('opens the exact image occurrence on double-click without a toolbar button', () => {
+it('opens the exact image occurrence on double-click and suppresses the action when editing is disabled', () => {
   const editor = makeEditor(`![First](${src} "${title}")\n\n![Second](${src} "${title}")`);
   const view = render(<ImageDetailsGestures editor={editor} disabled={false} />);
   try {
@@ -89,10 +90,75 @@ it('opens the exact image occurrence on double-click without a toolbar button', 
     expect(screen.getByRole('dialog', { name: 'Edit image details' })).toBeInTheDocument();
     expect(screen.getByLabelText('Alternative text')).toHaveValue('Second');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('button', { name: 'Edit image details' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit image details' })).toBeInTheDocument();
     view.rerender(<ImageDetailsGestures editor={editor} disabled />);
+    expect(screen.queryByRole('button', { name: 'Edit image details' })).not.toBeInTheDocument();
     fireEvent.doubleClick(captions[0]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  } finally { view.unmount(); editor.destroy(); }
+});
+
+it('opens the selected image with Enter or the keyboard-focusable action and restores its selection and focus', async () => {
+  const editor = makeEditor(`Before ![First](${src} "${title}") between ![Second](${src} "${title}") after`);
+  const view = render(<ImageDetailsGestures editor={editor} disabled={false} />);
+  const dom = editor.view.dom;
+  document.body.append(dom);
+  // JSDOM has no text layout. Exercise ProseMirror's in-line arrow navigation.
+  const lineBoundary = jest.spyOn(editor.view, 'endOfTextblock').mockReturnValue(false);
+  const coordinates = jest.spyOn(editor.view, 'coordsAtPos').mockReturnValue(new DOMRect());
+  try {
+    const second = editor.view.posAtDOM(dom.querySelectorAll('.editor-media-image')[1], 0);
+    act(() => {
+      editor.commands.setTextSelection(second);
+      editor.view.focus();
+    });
+    expect(screen.queryByRole('button', { name: 'Edit image details' })).not.toBeInTheDocument();
+    fireEvent.keyDown(dom, { key: 'ArrowRight', keyCode: 39 });
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect(editor.state.selection.from).toBe(second);
+    expect(screen.getByRole('status')).toHaveTextContent('Press Enter to edit details');
+    const before = editor.getJSON();
+    expect(fireEvent.keyDown(dom, { key: 'Enter', keyCode: 13 })).toBe(false);
+    expect(screen.getByLabelText('Alternative text')).toHaveValue('Second');
+    expect(screen.getByLabelText('Alternative text')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(dom).toHaveFocus());
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect(editor.state.selection.from).toBe(second);
+    expect(editor.getJSON()).toEqual(before);
+
+    fireEvent.keyDown(dom, { key: 'Tab', keyCode: 9 });
+    const action = screen.getByRole('button', { name: 'Edit image details' });
+    expect(action).toHaveFocus();
+    fireEvent.click(action);
+    fireEvent.change(screen.getByLabelText('Alternative text'), { target: { value: 'Revised second' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
+    await waitFor(() => expect(dom).toHaveFocus());
+    expect(editor.state.selection).toBeInstanceOf(NodeSelection);
+    expect(editor.state.selection.from).toBe(second);
+    expect(imageSnapshot(editor.state.doc).map(image => image.alt)).toEqual(['First', 'Revised second']);
+  } finally {
+    coordinates.mockRestore();
+    lineBoundary.mockRestore();
+    view.unmount();
+    editor.destroy();
+    dom.remove();
+  }
+});
+
+it('leaves Enter to the editor when a managed image is unselected or editing is disabled', () => {
+  const editor = makeEditor(`Before ![Figure](${src} "${title}")`);
+  const view = render(<ImageDetailsGestures editor={editor} disabled={false} />);
+  try {
+    const dom = editor.view.dom;
+    fireEvent.keyDown(dom, { key: 'Enter', keyCode: 13 });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(() => { editor.commands.setNodeSelection(editor.view.posAtDOM(dom.querySelector('.editor-media-image')!, 0)); });
+    expect(screen.getByRole('button', { name: 'Edit image details' })).toBeInTheDocument();
+    view.rerender(<ImageDetailsGestures editor={editor} disabled />);
+    fireEvent.keyDown(dom, { key: 'Enter', keyCode: 13 });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit image details' })).not.toBeInTheDocument();
   } finally { view.unmount(); editor.destroy(); }
 });
 

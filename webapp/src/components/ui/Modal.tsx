@@ -10,6 +10,7 @@ interface ModalProps {
   description?: string;
   children: ReactNode;
   onClose: () => void;
+  restoreFocus?: () => void;
   dismissible?: boolean;
   closeOnOutside?: boolean;
   alert?: boolean;
@@ -17,7 +18,7 @@ interface ModalProps {
   wide?: boolean;
 }
 
-export function Modal({ title, description, children, onClose, dismissible = true, closeOnOutside = true, alert = false, showClose = true, wide = false }: ModalProps) {
+export function Modal({ title, description, children, onClose, restoreFocus, dismissible = true, closeOnOutside = true, alert = false, showClose = true, wide = false }: ModalProps) {
   const previousFocus = useRef<HTMLElement | null>(null);
   return (
     <Dialog.Root open onOpenChange={open => { if (!open && dismissible) onClose(); }}>
@@ -37,7 +38,9 @@ export function Modal({ title, description, children, onClose, dismissible = tru
           }}
           onCloseAutoFocus={event => {
             event.preventDefault();
-            if (document.activeElement === document.body && previousFocus.current?.isConnected) previousFocus.current.focus();
+            if (document.activeElement !== document.body) return;
+            if (restoreFocus) restoreFocus();
+            else if (previousFocus.current?.isConnected) previousFocus.current.focus();
           }}
           onClick={event => event.stopPropagation()}
           onKeyDown={event => { if (event.key !== 'Escape') event.stopPropagation(); }}
