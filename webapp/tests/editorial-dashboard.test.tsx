@@ -380,6 +380,63 @@ describe('Studio dashboard session cache', () => {
     expect(window.sessionStorage.getItem('thaioml.studio.index')).toBeNull();
   });
 
+  async function conflictDuringSearch(refresh: () => Promise<unknown>) {
+    fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard))
+      .mockResolvedValueOnce(batch({ articles: [second], hubs: [], nextCursor: { tree, offset: 40 } }))
+      .mockResolvedValueOnce({ status: 409, ok: false })
+      .mockImplementationOnce(refresh);
+    dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    const search = screen.getByPlaceholderText('Search articles...');
+    fireEvent.change(search, { target: { value: 'topic' } });
+    await screen.findByRole('heading', { name: 'Second topic' });
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(fetchBatch.mock.lastCall[0]).toBe(`/api/studio/articles?q=topic&tree=${tree}&offset=40`);
+    return search;
+  }
+
+  it('keeps results during search revalidation and restarts from the first page at the new revision', async () => {
+    let finishRefresh!: (value: unknown) => void;
+    const search = await conflictDuringSearch(() => new Promise(resolve => { finishRefresh = resolve; }));
+    await waitFor(() => expect(fetchBatch).toHaveBeenCalledTimes(4));
+    expect(fetchBatch.mock.lastCall).toEqual(['/api/studio/articles', expect.objectContaining({
+      headers: expect.objectContaining({ 'X-Studio-Revision': revision }),
+    })]);
+    expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+
+    const newCursor = { tree: 'e'.repeat(40), offset: 20 };
+    const third = draft('third', 'Third topic');
+    fetchBatch.mockResolvedValueOnce(batch({ articles: [third], hubs: [], nextCursor: null }, newer));
+    finishRefresh(batch({ ...partial, nextCursor: newCursor }, newer, firstShard));
+    await screen.findByRole('heading', { name: 'Third topic' });
+    expect(search).toHaveValue('topic');
+    expect(fetchBatch.mock.lastCall).toEqual(['/api/studio/articles?q=topic', expect.objectContaining({
+      headers: expect.objectContaining({ 'X-Studio-Revision': newer }),
+    })]);
+    expect(screen.queryByRole('heading', { name: 'Second topic' })).not.toBeInTheDocument();
+    expect(fetchBatch).toHaveBeenCalledTimes(5);
+  });
+
+  it.each(['failed', 'unchanged'] as const)('shows reload and keeps search pagination paused after a %s revision check', async outcome => {
+    const search = await conflictDuringSearch(async () => outcome === 'unchanged' ? unchanged : { ok: false, status: 503 });
+    expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
+    expect(search).toHaveValue('topic');
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(fetchBatch).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([401, 403])('clears protected search results and cache when revalidation returns %s', async status => {
+    const search = await conflictDuringSearch(async () => ({ ok: false, status }));
+    expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Second topic' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'First topic' })).not.toBeInTheDocument();
+    expect(window.sessionStorage.getItem('thaioml.studio.index')).toBeNull();
+    expect(search).toHaveValue('topic');
+    expect(fetchBatch).toHaveBeenCalledTimes(4);
+  });
+
   it('validates a partial cache before displaying it and resumes from the saved cursor', async () => {
     fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard));
     const firstVisit = dashboard();

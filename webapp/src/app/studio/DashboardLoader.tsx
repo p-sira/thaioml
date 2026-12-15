@@ -82,6 +82,8 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const [error, setError] = useState(false);
   const [query, setQuery] = useState('');
   const [searchState, setSearchState] = useState<{ query: string; loading: boolean; error: boolean }>();
+  const [searchRecovery, setSearchRecovery] = useState<'refreshing' | 'failed'>();
+  const rejectedSearchRevision = useRef<string | undefined>(undefined);
   const browseRequest = useRef<AbortController | null>(null);
   const searchRequest = useRef<AbortController | null>(null);
   const pendingRefresh = useRef(false);
@@ -89,6 +91,10 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const scoped = Boolean(props.actor && isScopedEditor(props.actor.roles));
 
   const commit = useCallback((next: DashboardCache, persist = true) => {
+    if (rejectedSearchRevision.current !== undefined && rejectedSearchRevision.current !== next.revision) {
+      rejectedSearchRevision.current = undefined;
+      setSearchRecovery(undefined);
+    }
     current.current = next;
     setCache(next);
     if (persist && studioRevision.test(next.revision)) saveDashboardCache(viewer, next);
@@ -104,9 +110,11 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     const clearDrafts = () => {
       searchRequest.current?.abort();
       searchRequest.current = null;
+      rejectedSearchRevision.current = undefined;
       current.current = undefined;
       setCache(undefined);
       setSearchState(undefined);
+      setSearchRecovery(undefined);
     };
     if (initial && !background) clearDrafts();
     if (!background) setLoading(true);
@@ -156,6 +164,8 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       }
       if (signal.aborted) return;
       const revision = effective.headers?.get('X-Studio-Revision') ?? '';
+      if (background && rejectedSearchRevision.current !== undefined &&
+        (!studioRevision.test(revision) || revision === rejectedSearchRevision.current)) return;
       if (!initial && previous?.revision && revision !== previous.revision) {
         refresh = true;
         return;
@@ -203,7 +213,10 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
           pendingRefresh.current = false;
           void loadBrowse('background');
         } else if (resume) void loadBrowse('more', resume);
-        else if (!signal.aborted) setLoading(false);
+        else if (!signal.aborted) {
+          if (background && rejectedSearchRevision.current !== undefined) setSearchRecovery('failed');
+          setLoading(false);
+        }
       }
     }
   }, [commit, scoped, viewer]);
@@ -247,7 +260,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const loadSearch = useCallback(async (search: string) => {
     const before = current.current;
     const previous = before && Object.hasOwn(before.searches, search) ? before.searches[search] : undefined;
-    if (!before?.browse.nextCursor || previous?.nextCursor === null || searchRequest.current) return;
+    if (!before?.browse.nextCursor || before.revision === rejectedSearchRevision.current || previous?.nextCursor === null || searchRequest.current) return;
     const controller = new AbortController();
     const { signal } = controller;
     searchRequest.current = controller;
@@ -262,7 +275,8 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       });
       if (signal.aborted || current.current?.revision !== before.revision) return;
       if (response.status === 409) {
-        setSearchState({ query: search, loading: false, error: false });
+        rejectedSearchRevision.current = before.revision;
+        setSearchRecovery('refreshing');
         refreshInBackground();
         return;
       }
@@ -345,8 +359,9 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     publishedLoading={publishedLoading} publishedError={publishedError} onSearch={setQuery} foldersComplete={!hasMore && !loading && !error}
     pagination={search ? {
       hasMore: matched?.nextCursor !== null,
-      loading: queryState?.loading ?? !matched,
-      error: queryState?.error ?? false,
+      loading: searchRecovery ? searchRecovery === 'refreshing' : queryState?.loading ?? !matched,
+      error: searchRecovery ? searchRecovery === 'failed' : queryState?.error ?? false,
+      paused: Boolean(searchRecovery),
       loadMore: () => void loadSearch(search),
     } : { hasMore, loading, error, loadMore: () => { if (browse?.nextCursor) void loadBrowse('more'); } }} />;
 }

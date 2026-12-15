@@ -32,7 +32,7 @@ export interface DashboardClientProps {
   newArticleForm?: React.ReactNode;
   onSearch?: (query: string) => void;
   foldersComplete?: boolean;
-  pagination?: { hasMore: boolean; loading: boolean; error: boolean; loadMore: () => void };
+  pagination?: { hasMore: boolean; loading: boolean; error: boolean; paused?: boolean; loadMore: () => void };
 }
 
 const isPublished = (article: EditorialArticle) => article.path.startsWith('articles/');
@@ -197,7 +197,7 @@ export default function DashboardClient({ articles, publishedArticles, published
   const displayedArticles = searching ? filteredArticles : activeTab === 'active' ? myActiveArticles : archivedArticles;
   const showPublishedState = isEditor && (searching || activeTab === 'archived');
   const pageArticles = displayedArticles.slice(0, visibleCount);
-  const canReveal = displayedArticles.length > visibleCount;
+  const canReveal = !pagination?.paused && displayedArticles.length > visibleCount;
   const shouldRefill = displayedArticles.length <= visibleCount + EDITORIAL_DISPLAY_SIZE;
   const { hasMore = false, loading = false, error = false, loadMore } = pagination ?? {};
   const draftsComplete = !hasMore && !loading && !error;
