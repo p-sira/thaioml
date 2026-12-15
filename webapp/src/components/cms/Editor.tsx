@@ -1472,9 +1472,9 @@ export default function Editor({
           <label className="flex items-center gap-2">
             Compare with
             <select value={diffBase} onChange={event => void loadDiff(event.target.value as typeof diffBase)} className="rounded-md border border-border bg-background px-2 py-1 text-foreground">
-              <option value="saved">Last saved</option>
               <option value="published">Last published</option>
               <option value="reviewed">Last reviewed</option>
+              <option value="saved">Last saved</option>
             </select>
           </label>
           <span>Read-only</span>
