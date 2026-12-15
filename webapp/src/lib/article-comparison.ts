@@ -1,4 +1,4 @@
-export type ArticleComparisonBase = 'published' | 'reviewed';
+export type ArticleComparisonBase = 'published' | 'reviewed' | 'latest';
 
 export interface ArticleComparison {
   body: string;

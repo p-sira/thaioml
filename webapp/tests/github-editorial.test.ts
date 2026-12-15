@@ -42,6 +42,7 @@ const draft = matter.stringify('# Bacteria\n\nTeaching content.\n', {
 });
 const getContent = jest.fn();
 const listCommits = jest.fn();
+const compareCommits = jest.fn();
 const getRepo = jest.fn();
 const getTree = jest.fn();
 const getRef = jest.fn();
@@ -58,7 +59,7 @@ const create = jest.fn();
 const requestReviewers = jest.fn();
 const getUserList = jest.fn();
 const getUser = jest.fn();
-const mockClient = { rest: { repos: { get: getRepo, getContent, listCommits },
+const mockClient = { rest: { repos: { get: getRepo, getContent, listCommits, compareCommitsWithBasehead: compareCommits },
   git: { getRef, getTree, createRef, getCommit, createBlob, createTree, createCommit, updateRef, getBlob }, pulls: { list, create, requestReviewers } } };
 const stored = (content: string, sha = 'saved-sha') => ({
   data: { type: 'file', content: Buffer.from(content).toString('base64'), sha },
@@ -111,6 +112,7 @@ describe('Editorial server actions', () => {
     process.env.THAIOML_BOT_GITHUB_TOKEN = 'test-token';
     process.env.THAIOML_EDITORIAL_REPOSITORY = 'test-owner/private-drafts';
     getRepo.mockResolvedValue({ data: { private: true, visibility: 'private' } });
+    listCommits.mockResolvedValue({ data: [] });
     getRef.mockResolvedValue({ data: { object: { sha: headCommit } } });
     jest.mocked(Octokit).mockImplementation(() => mockClient as unknown as Octokit);
     jest.mocked(clerkClient).mockResolvedValue({ users: { getUserList, getUser } } as unknown as Awaited<ReturnType<typeof clerkClient>>);
@@ -155,6 +157,7 @@ describe('Editorial server actions', () => {
     await expect(getMarkdownFile(draftPath)).resolves.toMatchObject({ content: null, forbidden: true });
     await expect(getArticleComparison(draftPath, 'published')).rejects.toThrow('do not have access');
     await expect(getArticleComparison(draftPath, 'reviewed')).rejects.toThrow('do not have access');
+    await expect(getArticleComparison(draftPath, 'latest')).rejects.toThrow('do not have access');
     expect(listCommits).not.toHaveBeenCalled();
     await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('not assigned');
     expect(createRef).not.toHaveBeenCalled();
@@ -168,6 +171,17 @@ describe('Editorial server actions', () => {
     await expect(getArticleComparison(draftPath, 'published')).resolves.toEqual({ body: parseArticleDocument(published).content, title: 'Bacteria' });
     expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: articlePath, ref: headCommit, repo: 'private-drafts' }));
     expect(listCommits).not.toHaveBeenCalled();
+  });
+
+  it('compares the latest saved draft at the current authorized head', async () => {
+    signIn('sira', ['author']);
+    const latest = matter.stringify(imageBody, { ...matter(draft).data, media_inventory: { [imageId]: 'available' } });
+    getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath && ref === nextCommit) return stored(latest);
+      throw { status: 404 };
+    });
+    await expect(getArticleComparison(draftPath, 'latest')).resolves.toMatchObject({ body: imageBody, title: 'Bacteria', mediaRevision: expect.stringContaining(`v1.draft.${nextCommit}.`) });
   });
 
   it('lists deployed published versions newest first in bounded pages without exposing blob identifiers', async () => {
@@ -668,7 +682,7 @@ describe('Editorial server actions', () => {
   it('retries once against the new head after an unrelated branch update', async () => {
     signIn('sira', ['editor']);
     getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
-      .mockResolvedValueOnce({ data: { object: { sha: 'advanced' } } });
+      .mockResolvedValue({ data: { object: { sha: 'advanced' } } });
     updateRef.mockRejectedValueOnce({ status: 409 });
     await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
     expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, ref: 'advanced' }));
@@ -679,17 +693,115 @@ describe('Editorial server actions', () => {
     }
   });
 
+  it('preserves both articles and the rebuilt index when two saves race on the same branch', async () => {
+    signIn('sira', ['editor']);
+    const otherPath = 'editorial/mastitis.md';
+    const other = draft.replaceAll('Bacteria', 'Mastitis');
+    const snapshots = new Map<string, Map<string, string>>();
+    const listings = new Map<string, { path: string; sha: string; type: string; mode: string }[]>();
+    const blobs = new Map<string, string>();
+    const commits = new Map<string, { tree: string; parent?: string }>();
+    const hash = (value: unknown) => gitBlobSha(Buffer.from(JSON.stringify(value)));
+    const snapshot = (files: Map<string, string>) => {
+      const id = hash([...files]);
+      const entries = [...files].filter(([path]) => path.startsWith('editorial/')).map(([path, content]) => {
+        const sha = gitBlobSha(Buffer.from(content));
+        blobs.set(sha, content);
+        return { path: path.slice('editorial/'.length), sha, type: 'blob', mode: '100644' };
+      }).sort((a, b) => a.path.localeCompare(b.path));
+      const directory = hash(entries);
+      snapshots.set(id, files);
+      listings.set(directory, entries);
+      listings.set(id, [{ path: 'editorial', sha: directory, type: 'tree', mode: '040000' }]);
+      return { sha: id, tree: listings.get(id), truncated: false };
+    };
+    const initial = snapshot(new Map([[draftPath, draft], [otherPath, other]]));
+    commits.set(headCommit, { tree: initial.sha });
+    let head = headCommit;
+    getRef.mockImplementation(async () => ({ data: { object: { sha: head } } }));
+    getContent.mockImplementation(async ({ path, ref }) => {
+      const content = snapshots.get(commits.get(ref)!.tree)!.get(path);
+      if (content === undefined) throw { status: 404 };
+      return { data: { ...stored(content, gitBlobSha(Buffer.from(content))).data, encoding: 'base64' } };
+    });
+    getCommit.mockImplementation(async ({ commit_sha }) => ({ data: { tree: { sha: commits.get(commit_sha)!.tree } } }));
+    getTree.mockImplementation(async ({ tree_sha }) => ({ data: { tree: listings.get(tree_sha), truncated: false } }));
+    getBlob.mockImplementation(async ({ file_sha }) => ({ data: { encoding: 'base64', content: Buffer.from(blobs.get(file_sha)!).toString('base64') } }));
+    fetchGitHub.mockImplementation(async () => githubResult({}));
+    createTree.mockImplementation(async ({ base_tree, tree }) => {
+      const files = new Map(snapshots.get(base_tree)!);
+      for (const entry of tree) {
+        if (entry.sha === null) files.delete(entry.path);
+        else files.set(entry.path, entry.content);
+      }
+      return { data: snapshot(files) };
+    });
+    createCommit.mockImplementation(async ({ tree, parents: [parent] }) => {
+      const sha = hash([tree, parent]);
+      commits.set(sha, { tree, parent });
+      return { data: { sha } };
+    });
+    updateRef.mockImplementation(async ({ sha, force }) => {
+      expect(force).toBe(false);
+      if (commits.get(sha)!.parent !== head) throw { status: 409 };
+      head = sha;
+      return { data: { object: { sha } } };
+    });
+    const [first, second] = await Promise.all([
+      saveMarkdownFile(draftPath, draft.replace('Teaching content.', 'First edit.'), 'Save', gitBlobSha(Buffer.from(draft))),
+      saveMarkdownFile(otherPath, other.replace('Teaching content.', 'Second edit.'), 'Save', gitBlobSha(Buffer.from(other))),
+    ]);
+    const final = snapshots.get(commits.get(head)!.tree)!;
+    expect(final.get(draftPath)).toBe(first.content);
+    expect(final.get(otherPath)).toBe(second.content);
+    expect(JSON.parse(final.get(shardPath(0))!).map((entry: { path: string }) => entry.path)).toEqual([draftPath, otherPath]);
+    expect(JSON.parse(final.get(manifestPath)!).shards).toEqual([gitBlobSha(Buffer.from(final.get(shardPath(0))!))]);
+    expect(updateRef).toHaveBeenCalledTimes(3);
+  });
+
+  it('allows three successive branch collisions and rebuilds against each current head', async () => {
+    signIn('sira', ['editor']);
+    let head = headCommit;
+    let collisions = 0;
+    getRef.mockImplementation(async () => ({ data: { object: { sha: head } } }));
+    getCommit.mockImplementation(async ({ commit_sha }) => ({ data: { tree: { sha: `tree-${commit_sha}` } } }));
+    updateRef.mockImplementation(async () => {
+      if (collisions < 3) {
+        head = `advance-${++collisions}`;
+        throw { status: 409 };
+      }
+      return { data: { object: { sha: nextCommit } } };
+    });
+    await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(createCommit.mock.calls.map(([params]) => params.parents)).toEqual([[headCommit], ['advance-1'], ['advance-2'], ['advance-3']]);
+    expect(createTree.mock.calls.map(([params]) => params.base_tree)).toEqual(expect.arrayContaining([`tree-${headCommit}`, 'tree-advance-1', 'tree-advance-2', 'tree-advance-3']));
+    expect(updateRef.mock.calls.every(([params]) => params.force === false)).toBe(true);
+  });
+
+  it('returns a busy result after the fourth rejected write instead of retrying indefinitely', async () => {
+    signIn('sira', ['editor']);
+    let head = headCommit;
+    let collisions = 0;
+    getRef.mockImplementation(async () => ({ data: { object: { sha: head } } }));
+    updateRef.mockImplementation(async () => {
+      head = `advance-${++collisions}`;
+      throw { status: 409 };
+    });
+    await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: false, code: 'busy', error: expect.stringContaining('Studio is temporarily busy') });
+    expect(updateRef).toHaveBeenCalledTimes(4);
+  });
+
   it('preserves the other writer’s draft when the article changes during a save', async () => {
     signIn('sira', ['editor']);
     getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
-      .mockResolvedValueOnce({ data: { object: { sha: 'advanced' } } });
+      .mockResolvedValue({ data: { object: { sha: 'advanced' } } });
     updateRef.mockRejectedValueOnce({ status: 422 });
     getContent.mockImplementation(async ({ path, ref }) => {
       if (path === draftPath) return stored(draft, ref === 'advanced' ? 'newer-draft' : 'saved-sha');
       throw { status: 404 };
     });
     await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({
-      success: false, error: expect.stringContaining('Copy any unsaved edits'),
+      success: false, code: 'article_changed', error: expect.stringContaining('Copy any unsaved edits'),
     });
     expect(updateRef).toHaveBeenCalledTimes(1);
   });
@@ -700,6 +812,61 @@ describe('Editorial server actions', () => {
       .mockResolvedValueOnce({ data: { object: { sha: nextCommit } } });
     updateRef.mockRejectedValueOnce({ status: 503 });
     await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms a lost response when another writer has already advanced beyond the committed save', async () => {
+    signIn('sira', ['editor']);
+    getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
+      .mockResolvedValueOnce({ data: { object: { sha: 'advanced' } } });
+    updateRef.mockRejectedValueOnce({ status: 503 });
+    compareCommits.mockResolvedValueOnce({ data: { status: 'ahead' } });
+    await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(compareCommits).toHaveBeenCalledWith(expect.objectContaining({ basehead: `${nextCommit}...advanced` }));
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
+  it('never replays an unconfirmed write when its commit cannot be found on the branch', async () => {
+    signIn('sira', ['editor']);
+    getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
+      .mockResolvedValueOnce({ data: { object: { sha: 'advanced' } } });
+    updateRef.mockRejectedValueOnce({ status: 503 });
+    compareCommits.mockResolvedValueOnce({ data: { status: 'diverged' } });
+    await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: false, code: 'unconfirmed' });
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers a repeated identical save from the current article and commit receipt without another write', async () => {
+    signIn('sira', ['editor']);
+    const proposed = draft.replace('Teaching content.', 'New teaching content.');
+    const result = await saveMarkdownFile(draftPath, proposed, 'Save', 'saved-sha');
+    const message = createCommit.mock.calls[0][0].message;
+    expect(message).toMatch(/\nStudio-Operation: [a-f0-9]{64}$/);
+    getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(result.content, result.sha);
+      throw { status: 404 };
+    });
+    listCommits.mockResolvedValue({ data: [{ sha: nextCommit, commit: { message } }] });
+    await expect(saveMarkdownFile(draftPath, proposed, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true, content: result.content, sha: result.sha });
+    expect(updateRef).toHaveBeenCalledTimes(1);
+    await expect(saveAction(draftPath, proposed.replace('New teaching', 'Different teaching'), 'Save', 'saved-sha')).resolves.toMatchObject({ success: false, code: 'article_changed' });
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers a repeated review submission without recording another review', async () => {
+    signIn('prof', ['reviewer']);
+    const result = await saveMarkdownFile(draftPath, draft, 'Review', 'saved-sha', request);
+    const message = createCommit.mock.calls[0][0].message;
+    getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(result.content, result.sha);
+      throw { status: 404 };
+    });
+    listCommits.mockResolvedValue({ data: [{ sha: nextCommit, commit: { message } }] });
+    const recovered = await saveMarkdownFile(draftPath, draft, 'Review', 'saved-sha', request);
+    expect(recovered.sha).toBe(result.sha);
+    expect(matter(recovered.content).data.review_history).toHaveLength(1);
     expect(updateRef).toHaveBeenCalledTimes(1);
   });
 
@@ -1010,7 +1177,7 @@ describe('Editorial server actions', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('does not retry or force a concurrent media commit', async () => {
+  it('does not retry a media commit rejected with an unchanged branch head', async () => {
     signIn('sira', ['author']);
     const form = new FormData();
     form.set('rightsConfirmed', 'true');
@@ -1019,6 +1186,31 @@ describe('Editorial server actions', () => {
     await expect(uploadArticleMedia(draftPath, 'saved-sha', form)).rejects.toMatchObject({ status: 422 });
     expect(updateRef).toHaveBeenCalledTimes(1);
     expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
+  });
+
+  it.each(['upload', 'remove', 'publish'] as const)('retries %s against a newer branch head while preserving the atomic changes', async operation => {
+    signIn('sira', ['admin']);
+    const form = new FormData();
+    form.set('rightsConfirmed', 'true');
+    form.set('file', new File([imageBytes], 'figure.png', { type: 'image/png' }));
+    const saved = operation === 'remove' ? matter.stringify(matter(draft).content, { ...matter(draft).data, media_inventory: { [imageId]: 'available' } }) : draft;
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(saved);
+      if (operation === 'remove' && path === imageFile) return imageRecord;
+      throw { status: 404 };
+    });
+    getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
+      .mockResolvedValue({ data: { object: { sha: 'advanced' } } });
+    updateRef.mockRejectedValueOnce({ status: 409 });
+    const result = operation === 'upload' ? await uploadArticleMedia(draftPath, 'saved-sha', form)
+      : operation === 'remove' ? await removeArticleMedia(draftPath, 'saved-sha', imageId)
+        : await moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha');
+    const expected = operation === 'upload' ? { path: imageFile, sha: gitBlobSha(imageBytes) }
+      : { path: operation === 'remove' ? imageFile : draftPath, sha: null };
+    expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ tree: expect.arrayContaining([expect.objectContaining(expected)]) }));
+    expect(result.sha).toBe(gitBlobSha(Buffer.from(result.content)));
+    expect(createCommit.mock.calls.map(([params]) => params.parents)).toEqual([[headCommit], ['advanced']]);
+    expect(updateRef.mock.calls.every(([params]) => params.force === false)).toBe(true);
   });
 });
 

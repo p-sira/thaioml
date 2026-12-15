@@ -286,13 +286,69 @@ describe('Editor revision and recovery', () => {
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nUnsaved addition.\n' } }));
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('verify the saved revision in another tab');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check whether your changes appear in another tab before retrying');
     expect(view.state.doc.toString()).toContain('Unsaved addition.');
     expect(browserDraftKeys()).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(browserDraftKeys()).toHaveLength(0);
+  });
+
+  it('reviews a conflicting save against the latest article without replacing the working Markdown or its baseline', async () => {
+    const source = stringifyArticleDocument('Original treatment.\n', { title: 'Draft', review_status: 'drafting' });
+    jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({ success: false, code: 'article_changed', error: 'Article changed.' });
+    jest.mocked(githubActions.loadArticleComparison).mockResolvedValueOnce({
+      success: true, comparison: { body: 'Remote treatment.', title: 'Revised draft' },
+    });
+    render(<Editor initialContent={source} initialSha="original" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'Local treatment.' } }));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    const review = await screen.findByRole('button', { name: 'Review changes' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Your edits are still open.');
+    const backup = localStorage.getItem(browserDraftKeys()[0]);
+    expect(JSON.parse(backup!)).toMatchObject({ baseSha: 'original', body: expect.stringContaining('Local treatment.') });
+    fireEvent.click(review);
+    expect(screen.getByLabelText('Compare version')).toHaveValue('latest');
+    expect(screen.getByLabelText('Compare with')).toHaveValue('saved');
+    const comparison = await screen.findByLabelText('Historical article comparison');
+    await waitFor(() => expect(comparison.querySelector('.article-diff-added')).toHaveTextContent('Remote'));
+    expect(comparison.querySelector('.article-diff-removed')).toHaveTextContent('Original');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Draft Revised draft');
+    expect(githubActions.loadArticleComparison).toHaveBeenCalledWith('editorial/test.md', 'latest');
+    expect(screen.getByRole('button', { name: /save to github/i })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'latest' } });
+    fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'working' } });
+    await waitFor(() => expect(screen.getByLabelText('Historical article comparison').querySelector('.article-diff-added')).toHaveTextContent('Local'));
+    expect(screen.getByLabelText('Historical article comparison').querySelector('.article-diff-removed')).toHaveTextContent('Remote');
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(screen.getByLabelText('Article Markdown')).toBeVisible();
+    expect(view.state.doc.toString()).toContain('Local treatment.');
+    expect(localStorage.getItem(browserDraftKeys()[0])).toBe(backup);
+    expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Review changes' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /save to github/i })).toBeDisabled();
+  });
+
+  it('shows visible save feedback and preserves edits when Studio is busy', async () => {
+    let complete!: (result: Awaited<ReturnType<typeof githubActions.saveMarkdownFile>>) => void;
+    jest.mocked(githubActions.saveMarkdownFile).mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+    render(<Editor initialContent={sampleMarkdown} initialSha="original" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nLocal edit.' } }));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
+    expect(screen.getByText('Saving...')).toBeVisible();
+    await act(async () => complete({ success: false, code: 'busy', error: 'Studio is temporarily busy. Your edits are preserved. Please try again.' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Studio is temporarily busy.');
+    expect(screen.queryByRole('button', { name: 'Review changes' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /save to github/i })).toBeEnabled();
+    expect(view.state.doc.toString()).toContain('Local edit.');
+    expect(JSON.parse(localStorage.getItem(browserDraftKeys()[0])!)).toMatchObject({ baseSha: 'original', body: expect.stringContaining('Local edit.') });
   });
 
   it('stops showing Saved and backs up new edits against the confirmed revision', async () => {

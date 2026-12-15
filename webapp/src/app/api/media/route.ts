@@ -1,6 +1,7 @@
 import { uploadArticleMedia } from '@/lib/studio-github';
 import { maxImageBytes } from '@/lib/article-media';
-import { ArticleInputError } from '@/lib/article-input-error';
+import { ArticleInputError, ArticleRevisionChangedError } from '@/lib/article-input-error';
+import { EditorialBranchChangedError, EditorialWriteUnconfirmedError } from '@/lib/github-media';
 import { auth } from '@clerk/nextjs/server';
 
 export async function POST(request: Request) {
@@ -44,6 +45,16 @@ export async function POST(request: Request) {
     const result = await uploadArticleMedia(path, sha, form);
     return Response.json(result, { headers });
   } catch (error) {
+    if (error instanceof ArticleRevisionChangedError) {
+      return Response.json({ code: 'article_changed', error: error.message }, { status: 409, headers });
+    }
+    if (error instanceof EditorialBranchChangedError) {
+      return Response.json({ code: 'busy', error: 'Studio is temporarily busy. Your edits are preserved. Please try again.' }, { status: 409, headers });
+    }
+    if (error instanceof EditorialWriteUnconfirmedError) {
+      console.warn('Studio image upload unconfirmed');
+      return Response.json({ code: 'unconfirmed', error: error.message }, { status: 503, headers });
+    }
     // Do not include upstream request objects, GitHub responses or credentials.
     const message = error instanceof Error && !('status' in error) ? error.message : 'Image upload failed. Check the draft and storage configuration.';
     return Response.json({ error: message }, { status: error instanceof ArticleInputError ? error.httpStatus ?? 400 : 400, headers });

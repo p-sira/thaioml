@@ -120,7 +120,7 @@ export function articleEditorExtensions() {
 
 const articleEditorClass = 'prose max-w-none focus:outline-none min-h-full p-4 sm:p-8 text-foreground text-base leading-relaxed break-words';
 type DiffResult = { count: number; reviewedAt?: string; title?: string; targetTitle?: string } | { message: string };
-type RevisionPair = { request: number; baseline: ArticleComparison; target: ArticleComparison };
+type RevisionPair = { request: number; baseline: ArticleComparison; target: ArticleComparison; workingTarget?: boolean };
 
 // Historical targets have their own read-only document. Never replace the
 // live editor's document, selection, undo history or browser draft.
@@ -132,7 +132,7 @@ function HistoricalArticleDiff({ pair, onResult }: { pair: RevisionPair; onResul
   useLayoutEffect(() => {
     if (!editor) return;
     try {
-      onResult({ count: showArticleDiff(editor, pair.baseline.body, { baseline: pair.baseline.mediaRevision, target: pair.target.mediaRevision, historicalTarget: true }), title: pair.baseline.title, targetTitle: pair.target.title, reviewedAt: pair.baseline.reviewedAt });
+      onResult({ count: showArticleDiff(editor, pair.baseline.body, { baseline: pair.baseline.mediaRevision, target: pair.target.mediaRevision, historicalTarget: !pair.workingTarget }), title: pair.baseline.title, targetTitle: pair.target.title, reviewedAt: pair.baseline.reviewedAt });
     } catch (error) {
       onResult({ message: error instanceof Error ? error.message : 'Unable to render the comparison.' });
     }
@@ -201,6 +201,13 @@ export default function Editor({
 }: EditorProps) {
   const router = useRouter();
   const [isSaving, setIsSaving] = useState(false);
+  const [slowSaving, setSlowSaving] = useState(false);
+  useEffect(() => {
+    if (!isSaving) return;
+    const timer = setTimeout(() => setSlowSaving(true), 4000);
+    return () => { clearTimeout(timer); setSlowSaving(false); };
+  }, [isSaving]);
+  const savingLabel = slowSaving ? 'Still saving...' : 'Saving...';
   const [mediaOpen, setMediaOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isLinking, setIsLinking] = useState(false);
@@ -311,6 +318,7 @@ export default function Editor({
   const [termSearchOpen, setTermSearchOpen] = useState(false);
   const termPosition = useRef<number | null>(null);
   const [saveError, setSaveError] = useState('');
+  const [saveConflict, setSaveConflict] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const isNarrow = useSyncExternalStore(subscribeToWorkspace, isNarrowWorkspace, serverWorkspace);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
@@ -685,7 +693,7 @@ export default function Editor({
   const reviewCandidates = effectiveReviewKind === 'student' ? studentCandidates : professionalCandidates;
   const selectedReviewer = reviewCandidates.includes(reviewer) ? reviewer : reviewCandidates.length === 1 ? reviewCandidates[0] : '';
   const activeAuthorCredited = contributorIds(frontmatter.authors).includes(contributorIds(frontmatter.active_author)[0]);
-  const canRecordReview = isStaged && Boolean(savedSha) && !hasUnsavedChanges && !isSaving && !isLinking && !isSuggesting
+  const canRecordReview = isStaged && Boolean(savedSha) && !hasUnsavedChanges && !isSaving && !saveConflict && !isLinking && !isSuggesting
     && Boolean(selectedReviewer) && reviewConfirmed && activeAuthorCredited
     && ['in_review', 'approved'].includes(frontmatter.review_status);
 
@@ -722,9 +730,9 @@ export default function Editor({
     if (base === 'saved') return savedSha ? {
       body: stripArticleTitle(savedDocument.content, savedDocument.data.title), title: savedDocument.data.title, mediaRevision: savedMediaRevision,
     } : null;
-    if (base === 'published' || base === 'reviewed') {
+    if (base === 'published' || base === 'reviewed' || base === 'latest') {
       const review = latestArticleReview(savedDocument.data.review_history);
-      const key = base === 'published' ? 'published' : JSON.stringify(review ?? null);
+      const key = base === 'reviewed' ? JSON.stringify(review ?? null) : base;
       let entry = diffCache.current[base];
       if (!entry || entry.key !== key) {
         // The initial unstaged source is either a published article or a new
@@ -764,7 +772,8 @@ export default function Editor({
 
   const missingComparison = (base: string) => base === 'published' ? 'This article has no published revision.'
     : base === 'reviewed' ? 'This article has no recorded review.'
-      : base === 'saved' ? 'This article has no saved revision.' : 'This article does not exist at the selected revision.';
+      : base === 'saved' ? 'This article has no saved revision.'
+        : base === 'latest' ? 'The latest saved article is unavailable.' : 'This article does not exist at the selected revision.';
 
   const loadDiff = async (base: string, target = 'working') => {
     const request = ++diffRequest.current;
@@ -775,7 +784,7 @@ export default function Editor({
     lockArticleDiff(editor);
     try {
       const source = resolveComparison(base);
-      if (target === 'working') {
+      if (target === 'working' && !rawMode && frontmatter.review_status !== 'pitch') {
         // Keep the saved baseline synchronous; no network or editor replacement.
         const comparison = source instanceof Promise ? await source : source;
         if (request !== diffRequest.current || editor.isDestroyed) return;
@@ -784,10 +793,11 @@ export default function Editor({
         } : { message: missingComparison(base) });
         return;
       }
-      const [baseline, selected] = await Promise.all([source, resolveComparison(target)]);
+      const [baseline, selected] = await Promise.all([source, target === 'working'
+        ? { body, title: frontmatter.title } : resolveComparison(target)]);
       if (request !== diffRequest.current || editor.isDestroyed) return;
       if (!baseline || !selected) setDiffResult({ message: missingComparison(!baseline ? base : target) });
-      else setRevisionPair({ request, baseline, target: selected });
+      else setRevisionPair({ request, baseline, target: selected, workingTarget: target === 'working' });
     } catch (error) {
       if (request === diffRequest.current && !editor.isDestroyed) setDiffResult({ message: error instanceof Error ? error.message : 'Unable to load the comparison revision. Try again.' });
     }
@@ -807,6 +817,14 @@ export default function Editor({
     setDiffMode(true);
     void loadDiff('published');
   };
+
+  function reviewSaveConflict() {
+    setMediaOpen(false);
+    delete diffCache.current.latest;
+    setDiffMode(true);
+    // Show changes made since our saved revision first, without touching the working copy.
+    void (savedSha ? loadDiff('saved', 'latest') : loadDiff('latest'));
+  }
 
   // Submit new pending comment
   const handleSubmitPendingComment = (content: string) => {
@@ -1006,7 +1024,7 @@ export default function Editor({
 
   // Save to GitHub
   const handleSave = async (reviewRequest?: { kind: ReviewKind; reviewer: string; confirmed: true }) => {
-    if (isSaving || diffMode || (reviewRequest && !canRecordReview)) return;
+    if (isSaving || saveConflict || diffMode || (reviewRequest && !canRecordReview)) return;
     setIsSaving(true);
     setSaveSuccess(false);
     setSaveError('');
@@ -1050,10 +1068,18 @@ export default function Editor({
         throw new Error('This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.');
       }
       const result = await (publishing ? moveMarkdownFile(...publishArgs) : saveMarkdownFile(...saveArgs)).catch(() => {
-        throw new Error('Studio did not receive a save confirmation. Your edits are still open. Please verify the saved revision in another tab before retrying. If you need to reload, copy your edits first or recover them from Browser drafts.');
+        throw new Error('Studio could not confirm whether your changes were saved. Your edits are still open. Check whether your changes appear in another tab before retrying. If you need to reload, copy your edits first or recover them from Browser drafts.');
       });
-      if (!result.success) throw new Error(result.error);
+      if (!result.success) {
+        if ('code' in result && result.code === 'article_changed') {
+          setSaveConflict(true);
+          return;
+        }
+        throw new Error(result.error);
+      }
       const canonical = acceptSavedArticle(result.content, result.sha ?? null, result.mediaRevision);
+      setSaveConflict(false);
+      delete diffCache.current.latest;
       browserDrafts.saved();
       notifyStudioDashboardChanged(normalizedUser.id);
       if (publishing) {
@@ -1092,9 +1118,13 @@ export default function Editor({
       }
       form.set('filePath', filePath);
       form.set('expectedSha', savedSha);
-      const response = await fetch('/api/media', { method: 'POST', body: form });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Image upload failed.');
+      const { response, result } = await fetch('/api/media', { method: 'POST', body: form }).then(async response => ({ response, result: await response.json() })).catch(() => {
+        throw new Error('Studio could not confirm whether the image was uploaded. Check the saved article before retrying.');
+      });
+      if (!response.ok) {
+        if (result.code === 'article_changed') setSaveConflict(true);
+        throw new Error(result.error || 'Image upload failed.');
+      }
       acceptSavedArticle(result.content, result.sha, result.mediaRevision);
       return result.src as string;
     } finally {
@@ -1106,8 +1136,13 @@ export default function Editor({
     if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody) throw new Error('Save the draft before deleting images.');
     setIsSaving(true);
     try {
-      const result = await removeArticleMedia(filePath, savedSha, id);
-      if (!result.success) throw new Error(result.error);
+      const result = await removeArticleMedia(filePath, savedSha, id).catch(() => {
+        throw new Error('Studio could not confirm whether the image was removed. Check the saved article before retrying.');
+      });
+      if (!result.success) {
+        if ('code' in result && result.code === 'article_changed') setSaveConflict(true);
+        throw new Error(result.error);
+      }
       acceptSavedArticle(result.content, result.sha, result.mediaRevision);
     } finally {
       setIsSaving(false);
@@ -1318,6 +1353,11 @@ export default function Editor({
       {/* Main Document & Editor Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0" inert={isOverlayOpen}>
         {saveError && <p role="alert" className="p-3 text-red-600 whitespace-pre-line">{saveError}</p>}
+        {saveConflict && <div className="p-3 border-b border-border text-sm">
+          <p role="alert" className="text-red-600">This article has changed since you opened or last saved it. Your edits are still open. Review the changes, then open the article in another tab and apply your edits to the latest version. If asked to recover unsaved edits, choose Keep editing.</p>
+          {!diffMode && <button type="button" onClick={reviewSaveConflict} disabled={isSaving || isLinking || isSuggesting || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null} className="mt-2 rounded-md border border-border bg-surface px-3 py-1.5 font-medium text-foreground disabled:opacity-50">Review changes</button>}
+          {diffMode && <p className="mt-1 text-foreground-muted">The comparison shows the title and body. Check article details and references separately in the latest article.</p>}
+        </div>}
         {browserDrafts.backupFailed && <p role="status" className="px-3 py-2 text-sm text-foreground-muted">Browser storage is unavailable. Copy any unsaved edits before closing or reloading.</p>}
         <BrowserDraftRecovery drafts={browserDrafts.drafts} savedSha={savedSha} busy={isSaving || isLinking || isSuggesting || diffMode}
           dirty={hasUnsavedChanges} onRestore={restoreBrowserDraft} onDiscard={browserDrafts.discard} />
@@ -1592,7 +1632,7 @@ export default function Editor({
               <Code className="w-4 h-4" />
               <span className="sr-only">Markdown</span>
             </button>}
-            {!rawMode && !previewMode && <button
+            {(diffMode || (!rawMode && !previewMode)) && <button
               type="button"
               onClick={toggleDiffMode}
               aria-pressed={diffMode}
@@ -1634,8 +1674,8 @@ export default function Editor({
             <button
               type="button"
               onClick={() => handleSave()}
-              disabled={isSaving || isLinking || isSuggesting || diffMode}
-              title={isSaving ? 'Saving...' : showSaved ? 'Saved!' : 'Save to GitHub'}
+              disabled={isSaving || saveConflict || isLinking || isSuggesting || diffMode}
+              title={isSaving ? savingLabel : showSaved ? 'Saved!' : 'Save to GitHub'}
               className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
                 showSaved
                   ? 'bg-emerald-600 text-white'
@@ -1645,7 +1685,7 @@ export default function Editor({
               {isSaving ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span className="sr-only">Saving...</span>
+                  <span>{savingLabel}</span>
                 </>
               ) : showSaved ? (
                 <>
@@ -1669,7 +1709,8 @@ export default function Editor({
               <option value="working">Working article</option>
               <option value="published">Last published</option>
               <option value="reviewed">Last reviewed</option>
-              <option value="saved">Last saved</option>
+              <option value="saved">{saveConflict ? 'Last saved in this tab' : 'Last saved'}</option>
+              {saveConflict && <option value="latest">Latest saved article</option>}
               <RevisionOptions revisions={revisionHistory.revisions} />
             </select>
           </label>
@@ -1678,7 +1719,8 @@ export default function Editor({
             <select value={diffBase} onChange={event => void loadDiff(event.target.value, diffTarget)} className="min-w-0 max-w-64 rounded-md border border-border bg-background px-2 py-1 text-foreground">
               <option value="published">Last published</option>
               <option value="reviewed">Last reviewed</option>
-              <option value="saved">Last saved</option>
+              <option value="saved">{saveConflict ? 'Last saved in this tab' : 'Last saved'}</option>
+              {saveConflict && <option value="latest">Latest saved article</option>}
               <RevisionOptions revisions={revisionHistory.revisions} />
             </select>
           </label>
@@ -1699,7 +1741,7 @@ export default function Editor({
         <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain flex flex-col">
         {mediaOpen && richMode && <MediaPanel editor={editor} slug={articleSlug(filePath)} inventory={mediaInventory(savedDocument.data.media_inventory)}
           busy={isSaving || isLinking || isSuggesting}
-          canInsert={canEditBody} canManage={canEditBody && isStaged && Boolean(savedSha) && !hasUnsavedChanges}
+          canInsert={canEditBody} canManage={canEditBody && isStaged && Boolean(savedSha) && !hasUnsavedChanges && !saveConflict}
           onUpload={uploadMedia} onRemove={removeMedia} onClose={() => setMediaOpen(false)} />}
         {/* Warning Banner for Active Author */}
         {showActiveAuthorWarning &&
@@ -1812,7 +1854,7 @@ export default function Editor({
         )}
 
         {/* The article title belongs to frontmatter, outside both body editors. */}
-        {!previewMode && (!diffMode || diffTarget === 'working' || revisionPair) && <h1 className="px-4 sm:px-8 pt-4 sm:pt-8 pb-2 text-4xl font-semibold leading-tight text-foreground shrink-0 wrap-anywhere">
+        {(!previewMode || diffMode) && (!diffMode || diffTarget === 'working' || revisionPair) && <h1 className="px-4 sm:px-8 pt-4 sm:pt-8 pb-2 text-4xl font-semibold leading-tight text-foreground shrink-0 wrap-anywhere">
           {canEditTitle ? <textarea
             aria-label="Article heading"
             rows={1}
@@ -1826,7 +1868,7 @@ export default function Editor({
             : (diffMode && diffTarget !== 'working' ? revisionPair?.target.title : frontmatter.title) || 'Untitled article'}
         </h1>}
         {/* Editor Content Area */}
-        {frontmatter.review_status === 'pitch' ? (
+        {frontmatter.review_status === 'pitch' ? (!diffMode &&
           <div className="p-4 sm:p-8 bg-background flex-1 flex flex-col items-center justify-center text-foreground-muted">
             <Info className="w-12 h-12 text-foreground-muted mb-4" />
             <h3 className="text-lg font-medium text-foreground">
@@ -1841,7 +1883,7 @@ export default function Editor({
         ) : (
           <div
             ref={editorContainerRef}
-            hidden={rawMode || previewMode || (diffMode && diffTarget !== 'working')}
+            hidden={rawMode || (previewMode && !diffMode) || (diffMode && diffTarget !== 'working')}
             className="flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full"
           >
             <EditorContent editor={editor} />
@@ -1852,8 +1894,8 @@ export default function Editor({
         {diffMode && revisionPair && <div className="flex-1 min-w-0 bg-background [&>div]:min-h-full" aria-label="Historical article comparison">
           <HistoricalArticleDiff key={revisionPair.request} pair={revisionPair} onResult={onHistoricalDiffResult} />
         </div>}
-        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} hidden={previewMode} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
-        {previewMode && <Suspense fallback={<p role="status" className="p-4 text-sm text-foreground-muted">Loading preview…</p>}>
+        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} hidden={previewMode || diffMode} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
+        {previewMode && !diffMode && <Suspense fallback={<p role="status" className="p-4 text-sm text-foreground-muted">Loading preview…</p>}>
           <ArticlePreview body={body} metadata={frontmatter} filePath={filePath} />
         </Suspense>}
         </div>

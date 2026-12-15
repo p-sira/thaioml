@@ -6,3 +6,9 @@ export class ArticleInputError extends Error {
     super(message);
   }
 }
+
+export class ArticleRevisionChangedError extends ArticleInputError {
+  constructor() {
+    super('This article has changed since you opened it. Review the latest version before saving. Copy any unsaved edits if browser storage is unavailable. Reload to apply your edits to the latest version.', 409);
+  }
+}

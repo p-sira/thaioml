@@ -17,6 +17,12 @@ export class EditorialBranchChangedError extends Error {
   }
 }
 
+export class EditorialWriteUnconfirmedError extends Error {
+  constructor(cause: unknown) {
+    super('Studio could not confirm your save. Your edits are preserved.', { cause });
+  }
+}
+
 export { gitBlobSha } from './git-blob';
 function missing(error: unknown) {
   return typeof error === 'object' && error !== null && 'status' in error && error.status === 404;
@@ -109,7 +115,20 @@ export async function commitFiles(octokit: Octokit, repository: Repository, bran
     const latest = await branchHead(octokit, repository, branch).catch(() => null);
     if (latest === commit.sha) return commit.sha;
     if (rejected && latest && latest !== head) throw new EditorialBranchChangedError(latest);
-    throw error;
+    if (rejected) throw error;
+    // The ref update may have succeeded before the connection failed, and
+    // another writer may already have advanced the branch again.
+    if (latest && latest !== head) {
+      const comparison = await octokit.rest.repos.compareCommitsWithBasehead({
+        ...repository, basehead: `${commit.sha}...${latest}`, per_page: 1,
+      }).catch(() => null);
+      if (comparison?.data.status === 'ahead' || comparison?.data.status === 'identical') {
+        console.info('Studio write confirmed in branch history');
+        return commit.sha;
+      }
+    }
+    // An ambiguous write must never be replayed automatically.
+    throw new EditorialWriteUnconfirmedError(error);
   }
   return commit.sha;
 }

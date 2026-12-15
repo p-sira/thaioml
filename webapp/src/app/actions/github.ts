@@ -8,10 +8,10 @@ import {
   listArticleRevisions as listRevisions,
   loadArticleRevision as loadRevision,
 } from '@/lib/studio-github';
-import { ArticleInputError } from '@/lib/article-input-error';
+import { ArticleInputError, ArticleRevisionChangedError } from '@/lib/article-input-error';
 import type { ReviewRequest } from '@/lib/editorial-review';
 import type { ArticleComparisonBase } from '@/lib/article-comparison';
-import { EditorialBranchChangedError } from '@/lib/github-media';
+import { EditorialBranchChangedError, EditorialWriteUnconfirmedError } from '@/lib/github-media';
 import { isRateLimited, upstreamStatus } from '@/lib/github-query';
 
 /** Return expected failures through the Server Action transport. React masks thrown
@@ -22,11 +22,18 @@ async function runMutation<T extends object>(initialStage: string, run: (report:
     const result = await run(value => { stage = value; });
     return { ...result, success: true as const };
   } catch (error) {
+    if (error instanceof ArticleRevisionChangedError) {
+      return { success: false as const, code: 'article_changed' as const, error: error.message };
+    }
     if (error instanceof ArticleInputError) {
       return { success: false as const, error: error.message };
     }
     if (error instanceof EditorialBranchChangedError) {
-      return { success: false as const, error: 'Another write updated the editorial branch. Try again. Studio will check your article’s revision before saving.' };
+      return { success: false as const, code: 'busy' as const, error: 'Studio is temporarily busy. Your edits are preserved. Please try again.' };
+    }
+    if (error instanceof EditorialWriteUnconfirmedError) {
+      console.warn('Studio write unconfirmed', { stage, status: upstreamStatus(error.cause) });
+      return { success: false as const, code: 'unconfirmed' as const, error: error.message };
     }
     const reference = crypto.randomUUID();
     const status = upstreamStatus(error);
