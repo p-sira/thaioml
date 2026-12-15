@@ -14,6 +14,7 @@ import { useBrowserDrafts, type BrowserDraft } from './useBrowserDrafts';
 import { markdownTableExtensions, validateMarkdownTableRoundTrip } from './extensions/MarkdownTable';
 import TableToolbar from './TableToolbar';
 import MediaPanel from './MediaPanel';
+import { ImageDetailsGestures } from './ImageDetailsDialog';
 import { MarkdownImage, validateMarkdownImageRoundTrip } from './extensions/MarkdownImage';
 import { articleSlug, mediaInventory } from '@/lib/article-media';
 import { importImageUrl } from '@/lib/import-image';
@@ -1552,7 +1553,7 @@ export default function Editor({
           </div>
         </div>}
         <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain flex flex-col">
-        {mediaOpen && <MediaPanel editor={editor} slug={articleSlug(filePath)} inventory={mediaInventory(savedDocument.data.media_inventory)}
+        {mediaOpen && richMode && <MediaPanel editor={editor} slug={articleSlug(filePath)} inventory={mediaInventory(savedDocument.data.media_inventory)}
           busy={isSaving || isLinking || isSuggesting}
           canInsert={canEditBody} canManage={canEditBody && isStaged && Boolean(savedSha) && !hasUnsavedChanges}
           onUpload={uploadMedia} onRemove={removeMedia} onClose={() => setMediaOpen(false)} />}
@@ -1700,6 +1701,7 @@ export default function Editor({
             className="flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full"
           >
             <EditorContent editor={editor} />
+            {richMode && <ImageDetailsGestures editor={editor} disabled={!canEditBody || isLinking || isSuggesting} />}
           </div>
         )}
         {diffMode && revisionPair && <div className="flex-1 min-w-0 bg-background [&>div]:min-h-full" aria-label="Historical article comparison">

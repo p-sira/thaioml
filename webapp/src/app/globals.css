@@ -527,6 +527,9 @@ body {
 @media print {
   .article-page .article-media-print-credits { display: block; font-size: 8pt; overflow-wrap: anywhere; }
 }
+.ProseMirror[contenteditable="true"] .editor-media-image {
+  touch-action: manipulation;
+}
 .editor-media-image.ProseMirror-selectednode {
   outline: 2px solid var(--md-accent-fg-color);
   outline-offset: 3px;
