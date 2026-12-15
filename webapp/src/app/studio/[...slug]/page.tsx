@@ -4,15 +4,19 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { clerkClient } from '@clerk/nextjs/server';
 import { requireEditorialUser } from '@/lib/auth';
+import { ArticleInputError } from '@/lib/article-input-error';
 import { readArticleFrontmatter } from '@/lib/article-frontmatter';
 import { stringifyArticleDocument } from '@/lib/article-document';
 import { notFound } from 'next/navigation';
 import { isArticleAssignedTo } from '@/lib/editorial';
 import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor } from '@/lib/editorial-access';
 import publications from '../../../../.source/article-publications.json';
+import publishedArticles from '../../../../public/studio-articles.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import { RecordStudioVisit } from '../studio-history';
 import { studioArticleFilePath } from '@/lib/studio-article-route';
+
+const publishedCatalog = publishedArticles as readonly { path: string; data: Parameters<typeof canEditEditorialMetadata>[0] }[];
 
 async function activeAuthorCanEdit(content: string, currentUserId: string) {
   const { data } = readArticleFrontmatter(content);
@@ -52,13 +56,35 @@ export default async function EditorRoute({
   const filePath = studioArticleFilePath(resolvedParams.slug);
   if (!filePath) notFound();
 
-  const source = await getMarkdownFile(filePath);
-  if (source.forbidden) notFound();
+  const actor = editorialActor(user.id, user.publicMetadata);
+  const revising = resolvedSearchParams.revise === '1';
+  const publishedPath = filePath.replace(/^editorial\//, 'articles/');
+  const published = revising && hasEditorRole && publishedCatalog
+    .find(article => article.path === publishedPath && canEditEditorialMetadata(article.data, actor));
+  const unavailable = () => {
+    if (!published) notFound();
+    return (
+      <main className="mx-auto max-w-xl space-y-4 p-8 text-foreground">
+        <h1 className="text-xl font-semibold">Revision unavailable</h1>
+        <p>Studio couldn’t open this article for revision.</p>
+        <nav aria-label="Article navigation" className="flex flex-wrap gap-4">
+          <Link href={`/${published.path.replace(/\.md$/, '')}`} className="text-accent underline">View published article</Link>
+          <Link href="/studio" className="text-accent underline">Back to Studio</Link>
+        </nav>
+      </main>
+    );
+  };
+
+  const source = await getMarkdownFile(filePath).catch(error => {
+    if (!published || (error instanceof ArticleInputError && (error.httpStatus === 401 || error.httpStatus === 403))) throw error;
+    return null;
+  });
+  if (!source || source.forbidden) return unavailable();
   const { sha, isStaged } = source;
   let content = source.content;
   
   if (content === null) {
-    if (resolvedSearchParams.revise === '1' || (!isAuthor && !hasEditorRole)) notFound();
+    if (revising || (!isAuthor && !hasEditorRole)) return unavailable();
     // Generate boilerplate for new files
     const requestedTitle = resolvedSearchParams.title;
     const requestedSnomedId = resolvedSearchParams.snomed_id;
@@ -85,10 +111,9 @@ export default async function EditorRoute({
     });
   }
 
-  const actor = editorialActor(user.id, user.publicMetadata);
   const data = readArticleFrontmatter(content).data;
   const isEditor = sha ? canEditEditorialMetadata(data, actor) : hasEditorRole;
-  if (!isEditor && (sha && !isStaged || !isArticleAssignedTo({ path: filePath, data }, actor.userId, { isAuthor, isEditor, isReviewer, isStudentReviewer }))) notFound();
+  if (!isEditor && (sha && !isStaged || !isArticleAssignedTo({ path: filePath, data }, actor.userId, { isAuthor, isEditor, isReviewer, isStudentReviewer }))) return unavailable();
 
   const currentAuthor = {
     id: user.id,
