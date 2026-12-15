@@ -22,4 +22,4 @@ fi
 
 # Tests create their own Git repositories; do not pass this commit's index to them.
 unset $(git rev-parse --local-env-vars)
-exec ./scripts/test-ci.sh "$@"
+exec ./scripts/test-ci.sh --commit "$@"

@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
 
-# Run the full CI suite locally before publishing commits.
+# Run the local regression gate; GitHub Actions runs the complete suite.
 unset $(git rev-parse --local-env-vars)
-exec ./scripts/test-ci.sh </dev/null
+exec ./scripts/test-ci.sh --push </dev/null

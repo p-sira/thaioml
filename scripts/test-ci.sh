@@ -4,7 +4,20 @@ set -eu
 cd "$(dirname "$0")/.."
 export CI=1 DATABASE_URL=''
 
+mode=full
+case "${1-}" in
+  --commit) mode=commit; shift ;;
+  --push) mode=push; shift ;;
+esac
+
 run_backend() (
+  if [ "$mode" = commit ]; then
+    # Do not contact a developer's database or start Docker for a quick check.
+    export SNOMED_TEST_DATABASE_URL=''
+    cd backend
+    exec uv run pytest
+  fi
+
   # Match CI's PostgreSQL service without using a developer's database.
   container=$(docker run --rm -d -p 127.0.0.1::5432 \
     -e POSTGRES_USER=thaioml_test -e POSTGRES_PASSWORD=thaioml_test \
@@ -28,8 +41,30 @@ run_backend() (
   uv run pytest
 )
 
-# With no arguments, run the complete local CI suite.
-[ "$#" -gt 0 ] || set -- backend webapp e2e
+run_webapp() (
+  cd webapp
+  case "$mode" in
+    commit)
+      npm run test -- --maxWorkers=4 --testPathPatterns='\.test\.(ts|js)$'
+      ;;
+    push)
+      # Add the main editing, revision, access, dashboard and preview workflows.
+      npm run test -- --maxWorkers=4 --testPathPatterns='\.test\.(ts|js)$|/(editor-workflow|editor-revisions|editorial-dashboard|studio-access|studio-shell|studio-revise|article-preview)\.test\.tsx$'
+      ;;
+    full)
+      npm run test -- --maxWorkers=6
+      ;;
+  esac
+)
+
+# With no arguments, run the complete local CI suite; hook modes omit Chromium.
+if [ "$#" -eq 0 ]; then
+  if [ "$mode" = full ]; then
+    set -- backend webapp e2e
+  else
+    set -- backend webapp
+  fi
+fi
 backend=false webapp=false e2e=false
 for suite do
   case "$suite" in
@@ -51,7 +86,7 @@ fi
 
 status=0
 if "$webapp"; then
-  (cd webapp && npm run test -- --maxWorkers=6) || status=$?
+  run_webapp || status=$?
 fi
 if "$e2e" && [ "$status" -eq 0 ]; then
   npm run test:e2e -- --project=chromium --reporter=line --retries=0 || status=$?
