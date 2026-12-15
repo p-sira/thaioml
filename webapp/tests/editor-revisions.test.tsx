@@ -7,6 +7,8 @@ import { EditorView } from '@codemirror/view';
 import type { Editor as TiptapEditor } from '@tiptap/core';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { prepareEditorialDocument } from '@/lib/editorial-review';
+import { mediaPath } from '@/lib/article-media';
+import { formatImageAttribution } from '@/lib/image-attribution';
 
 const browserDraftKeys = () => Object.keys(localStorage).filter(key => key.startsWith('thaioml.studio.draft.'));
 
@@ -14,6 +16,67 @@ const browserDraftKeys = () => Object.keys(localStorage).filter(key => key.start
 jest.setTimeout(15_000);
 
 describe('Editor revision and recovery', () => {
+  it('compares replaced, removed and added images visually and opens the exact image credits', async () => {
+    const image = (id: string) => mediaPath('test', id.repeat(64) + '.png');
+    const figure = (id: string, alt: string, creator = 'Original artist') => `![${alt}](${image(id)} "${formatImageAttribution({ caption: `${alt} caption`, creator, source: 'Original work', license: 'Public domain', notes: '' })}")`;
+    const body = ['## Replacement', figure('a', 'Original figure'), '## Removal', figure('b', 'Removed figure'), '## Addition', '## Unchanged', figure('c', 'Unchanged figure')].join('\n\n');
+    const edited = ['## Replacement', figure('d', 'Revised figure', 'Revised artist'), '## Removal', '## Addition', figure('e', 'Added figure'), '## Unchanged', figure('c', 'Unchanged figure')].join('\n\n');
+    const source = stringifyArticleDocument(edited, { title: 'Draft', review_status: 'drafting' });
+    jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body, mediaRevision: 'publication/token' } });
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialMediaRevision="saved/token" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const dom = container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor };
+    const working = dom.editor.state.doc;
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    const original = await screen.findByRole('button', { name: 'Enlarge original image and view credits: Original figure' });
+    const pair = original.closest('.article-diff-image-pair')!;
+    expect(pair).not.toBeNull();
+    const revised = within(pair as HTMLElement).getByRole('button', { name: 'Enlarge revised image and view credits: Revised figure' });
+    expect(original.querySelector('img')).toHaveAttribute('src', image('a') + '?revision=publication%2Ftoken');
+    expect(revised.querySelector('img')).toHaveAttribute('src', image('d'));
+    expect(pair.querySelector('.article-diff-image-removed')).toHaveTextContent('Creator: Original artist');
+    expect(pair.querySelector('.article-diff-image-added')).toHaveTextContent('Creator: Revised artist');
+    expect(screen.getByRole('button', { name: 'Enlarge removed image and view credits: Removed figure' }).querySelector('img')).toHaveAttribute('src', image('b') + '?revision=publication%2Ftoken');
+    expect(screen.getByRole('button', { name: 'Enlarge added image and view credits: Added figure' }).querySelector('img')).toHaveAttribute('src', image('e'));
+    expect(dom.querySelector('.editor-media-image[data-media-src="' + image('c') + '"]')).not.toHaveClass('article-diff-image-hidden');
+    expect(dom.querySelector('.article-diff-removed')).toBeNull();
+
+    fireEvent.click(original);
+    let dialog = screen.getByRole('dialog', { name: 'Image details' });
+    expect(within(dialog).getByRole('img', { name: 'Original figure' })).toHaveAttribute('src', image('a') + '?revision=publication%2Ftoken');
+    expect(within(dialog).getByText('Original artist')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+    fireEvent.click(revised);
+    dialog = screen.getByRole('dialog', { name: 'Image details' });
+    expect(within(dialog).getByText('Revised artist')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+
+    fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'saved' } });
+    const historical = await screen.findByLabelText('Historical article comparison');
+    await waitFor(() => expect(within(historical).getByRole('button', { name: 'Enlarge image and view credits: Unchanged figure' }).querySelector('img')).toHaveAttribute('src', image('c') + '?revision=saved%2Ftoken'));
+    expect(within(historical).getByRole('button', { name: 'Enlarge revised image and view credits: Revised figure' }).querySelector('img')).toHaveAttribute('src', image('d') + '?revision=saved%2Ftoken');
+    expect(dom.editor.state.doc.eq(working)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    expect(dom.querySelector('.article-diff-images, .article-diff-image-hidden')).toBeNull();
+    expect(dom.editor.state.doc.eq(working)).toBe(true);
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+  });
+
+  it('shows attribution-only changes and does not substitute current bytes when historical media is unavailable', async () => {
+    const src = mediaPath('test', 'f'.repeat(64) + '.png');
+    const body = `![Figure](${src} "Old caption")`;
+    const edited = `![Figure](${src}#size=large "New caption")`;
+    jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body } });
+    const source = stringifyArticleDocument(edited, { title: 'Draft', review_status: 'drafting' });
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    await screen.findByText('Historical image unavailable');
+    const pair = container.querySelector('.article-diff-image-pair')!;
+    expect(pair.querySelector('.article-diff-image-removed')).toHaveTextContent('Old caption');
+    expect(pair.querySelector('.article-diff-image-removed img')).toBeNull();
+    expect(pair.querySelector('.article-diff-image-added')).toHaveTextContent('New caption');
+    expect(pair.querySelector('.article-diff-image-added')).toHaveTextContent('Display size: large');
+  });
+
   it('compares numbered published versions without changing the working article', async () => {
     const source = stringifyArticleDocument('Working treatment.\n', { title: 'Working title', review_status: 'drafting' });
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body: 'Current publication.', title: 'Published title' } });

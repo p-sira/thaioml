@@ -4,6 +4,8 @@ export interface ArticleComparison {
   body: string;
   title?: string;
   reviewedAt?: string;
+  /** Authorizes image reads from this exact, server-selected revision. */
+  mediaRevision?: string;
 }
 
 export interface ArticleRevision {

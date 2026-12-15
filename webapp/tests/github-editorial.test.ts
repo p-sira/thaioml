@@ -7,6 +7,7 @@ import { getMarkdownFile, getArticleComparison, moveMarkdownFile, saveMarkdownFi
 import { articleRevisionFingerprint } from '@/lib/editorial-review';
 import { moveMarkdownFile as publishAction, saveMarkdownFile as saveAction, listArticleRevisions, loadArticleRevision } from '@/app/actions/github';
 import { GET } from '@/app/api/studio/articles/route';
+import { GET as getMedia } from '@/app/api/media/[slug]/[id]/route';
 import type { EditorialBatch } from '@/lib/editorial';
 import { inspectImage } from '@/lib/image-bytes';
 import { indexJson, indexVersion, manifestPath, shardPath } from '@/lib/editorial-index';
@@ -20,11 +21,14 @@ import type { PublishedVersion } from '@/lib/article-publication-index';
 jest.mock('@clerk/nextjs/server', () => ({ currentUser: jest.fn(), clerkClient: jest.fn() }));
 jest.mock('octokit', () => ({ Octokit: jest.fn() }));
 jest.mock('../.source/article-versions.json', () => ({}));
+jest.mock('../.source/media.json', () => ['/api/media/bacteria/f3ec9e14b9c085b55edc96155f7bd26b6fdeda2462f02af4e0279d8319b365e3.png']);
 
 const versionManifest = articleVersions as Record<string, PublishedVersion[]>;
 
 const draftPath = 'editorial/bacteria.md';
 const articlePath = 'articles/bacteria.md';
+const headCommit = '1'.repeat(40);
+const nextCommit = '2'.repeat(40);
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=', 'base64');
 const imageId = inspectImage(imageBytes).id;
 const imageFile = privateMediaFile('bacteria', imageId);
@@ -59,6 +63,11 @@ const mockClient = { rest: { repos: { get: getRepo, getContent, listCommits },
 const stored = (content: string, sha = 'saved-sha') => ({
   data: { type: 'file', content: Buffer.from(content).toString('base64'), sha },
 });
+const imageRequest = (revision?: string, id = imageId, slug = 'bacteria') => {
+  const url = new URL(`https://example.com${mediaPath(slug, id)}`);
+  if (revision !== undefined) url.searchParams.set('revision', revision);
+  return getMedia(new Request(url), { params: Promise.resolve({ slug, id }) });
+};
 const proposedStatus = (content: string, review_status: string) => {
   const parsed = matter(content, {});
   return matter.stringify(parsed.content, { ...parsed.data, review_status });
@@ -97,12 +106,12 @@ describe('Editorial server actions', () => {
   const originalFetch = globalThis.fetch;
   beforeEach(() => {
     jest.resetAllMocks();
-    versionManifest['bacteria.md'] = Array.from({ length: 21 }, (_, i) => ({ version: i + 1, date: '2026-12-10', oid: 'a'.repeat(40) }));
+    versionManifest['bacteria.md'] = Array.from({ length: 21 }, (_, i) => ({ version: i + 1, date: '2026-12-10', oid: 'a'.repeat(40), commit: '3'.repeat(40) }));
     globalThis.fetch = fetchGitHub;
     process.env.THAIOML_BOT_GITHUB_TOKEN = 'test-token';
     process.env.THAIOML_EDITORIAL_REPOSITORY = 'test-owner/private-drafts';
     getRepo.mockResolvedValue({ data: { private: true, visibility: 'private' } });
-    getRef.mockResolvedValue({ data: { object: { sha: 'commit' } } });
+    getRef.mockResolvedValue({ data: { object: { sha: headCommit } } });
     jest.mocked(Octokit).mockImplementation(() => mockClient as unknown as Octokit);
     jest.mocked(clerkClient).mockResolvedValue({ users: { getUserList, getUser } } as unknown as Awaited<ReturnType<typeof clerkClient>>);
     getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
@@ -113,8 +122,8 @@ describe('Editorial server actions', () => {
     getCommit.mockResolvedValue({ data: { tree: { sha: 'parent-tree' } } });
     createBlob.mockImplementation(async ({ content }) => ({ data: { sha: gitBlobSha(Buffer.from(content, 'base64')) } }));
     createTree.mockResolvedValue({ data: stagedRoot });
-    createCommit.mockResolvedValue({ data: { sha: 'next-commit' } });
-    updateRef.mockResolvedValue({ data: { object: { sha: 'next-commit' } } });
+    createCommit.mockResolvedValue({ data: { sha: nextCommit } });
+    updateRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
     getTree.mockImplementation(async ({ tree_sha }) => {
       const nodes: Record<string, string> = { 'parent-tree': 'editorial', 'next-tree': 'editorial' };
       const folder = nodes[tree_sha];
@@ -157,7 +166,7 @@ describe('Editorial server actions', () => {
     const published = stringifyArticleDocument('Published text.\n', { title: 'Bacteria', review_status: 'published' });
     getContent.mockImplementation(async ({ path }) => path === draftPath ? stored(draft) : stored(published));
     await expect(getArticleComparison(draftPath, 'published')).resolves.toEqual({ body: parseArticleDocument(published).content, title: 'Bacteria' });
-    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: articlePath, ref: 'commit', repo: 'private-drafts' }));
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: articlePath, ref: headCommit, repo: 'private-drafts' }));
     expect(listCommits).not.toHaveBeenCalled();
   });
 
@@ -184,7 +193,7 @@ describe('Editorial server actions', () => {
     const result = await loadArticleRevision(draftPath, 3);
     expect(result).toEqual({ success: true, comparison: { body: 'Earlier teaching.\n', title: 'Former title' } });
     expect(getBlob).toHaveBeenCalledWith({ owner: 'test-owner', repo: 'private-drafts', file_sha: sha });
-    expect(getContent.mock.calls.map(([{ path, ref }]) => [path, ref])).toEqual([[draftPath, 'commit']]);
+    expect(getContent.mock.calls.map(([{ path, ref }]) => [path, ref])).toEqual([[draftPath, headCommit]]);
     getBlob.mockRejectedValueOnce({ status: 404 });
     await expect(loadArticleRevision(draftPath, 3)).resolves.toEqual({ success: true, comparison: null });
     expect(listCommits).not.toHaveBeenCalled();
@@ -238,14 +247,14 @@ describe('Editorial server actions', () => {
     const older = { ...record, reviewed_at: '2026-12-01T12:00:00Z', revision: articleRevisionFingerprint(original.content, original.data) };
     const current = stringifyArticleDocument('New draft text.\n', { ...original.data, review_history: [record, older] });
     getContent.mockImplementation(async ({ path, ref }) => {
-      if (path === draftPath && ref === 'commit') return stored(current);
+      if (path === draftPath && ref === headCommit) return stored(current);
       if (path === draftPath && ref === 'old-review') return stored(draft, 'old-sha');
       if (path === draftPath && ref === 'latest-review') return stored(reviewed, 'review-sha');
       throw { status: 404 };
     });
     listCommits.mockResolvedValue({ data: [{ sha: 'old-review' }, { sha: 'latest-review' }] });
     await expect(getArticleComparison(draftPath, 'reviewed')).resolves.toEqual({ body: parsed.content, title: 'Bacteria', reviewedAt: record.reviewed_at });
-    expect(listCommits).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, sha: 'commit', until: '2026-12-10T12:00:00.000Z', per_page: 2 }));
+    expect(listCommits).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, sha: headCommit, until: '2026-12-10T12:00:00.000Z', per_page: 2 }));
   });
 
   it('reads a newly recorded review directly from the trusted saved commit without searching history', async () => {
@@ -279,6 +288,114 @@ describe('Editorial server actions', () => {
     await expect(getArticleComparison(draftPath, 'reviewed')).resolves.toBeNull();
     expect(listCommits).not.toHaveBeenCalled();
     await expect(getArticleComparison('../private.md', 'published')).rejects.toThrow('Invalid article path');
+  });
+
+  it('loads a saved figure from the original commit after deletion and checks current access and exact image membership', async () => {
+    signIn('sira', ['author']);
+    const original = matter.stringify(imageBody, { ...matter(draft).data, media_inventory: { [imageId]: 'available', [obsoleteId]: 'available' } });
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath && ref === headCommit) return stored(original);
+      if (path === draftPath && ref === nextCommit) return stored(draft);
+      if (path === imageFile && ref === headCommit) return imageRecord;
+      throw { status: 404 };
+    });
+    const source = await getMarkdownFile(draftPath);
+    expect(source.mediaRevision).toBeTruthy();
+    const token = source.mediaRevision!;
+    getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
+    const response = await imageRequest(token);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(imageBytes);
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: imageFile, ref: headCommit }));
+    expect(getContent).not.toHaveBeenCalledWith(expect.objectContaining({ path: imageFile, ref: nextCommit }));
+    getContent.mockClear();
+    expect((await imageRequest(token, obsoleteId)).status).toBe(404);
+    expect(getContent).not.toHaveBeenCalledWith(expect.objectContaining({ path: privateMediaFile('bacteria', obsoleteId) }));
+    expect((await imageRequest(token.replace(headCommit, 'f'.repeat(40)))).status).toBe(404);
+    expect(getContent).not.toHaveBeenCalledWith(expect.objectContaining({ ref: 'f'.repeat(40) }));
+    expect((await imageRequest('')).status).toBe(404);
+    expect((await imageRequest()).status).toBe(302); // current public media still redirects normally
+    signIn('other', ['editor']);
+    expect((await imageRequest(token)).status).toBe(404); // another authorized account cannot replay the token
+    signIn('sira', ['author']);
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath && ref === nextCommit) return stored(draft.replaceAll('user_sira', 'user_other'));
+      if (path === draftPath && ref === headCommit) return stored(original);
+      if (path === imageFile && ref === headCommit) return imageRecord;
+      throw { status: 404 };
+    });
+    expect((await imageRequest(token)).status).toBe(404);
+  });
+
+  it('pins a numbered publication and the last published comparison independently of a later draft', async () => {
+    signIn('sira', ['author']);
+    const publication = matter.stringify(imageBody, { ...matter(draft).data, review_status: 'published', media_inventory: { [imageId]: 'retained' } });
+    const oldCommit = '3'.repeat(40);
+    versionManifest['bacteria.md'][0].oid = gitBlobSha(Buffer.from(publication));
+    getBlob.mockResolvedValue({ data: { encoding: 'base64', content: Buffer.from(publication).toString('base64') } });
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath) return stored(draft);
+      if (path === articlePath && [headCommit, oldCommit].includes(ref)) return stored(publication);
+      if (path === publicImage && [headCommit, oldCommit].includes(ref)) return imageRecord;
+      throw { status: 404 };
+    });
+    const numbered = await loadArticleRevision(draftPath, 1);
+    const published = await getArticleComparison(draftPath, 'published');
+    expect(numbered).toMatchObject({ success: true, comparison: { mediaRevision: expect.any(String) } });
+    expect(published?.mediaRevision).toBeTruthy();
+    getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
+    if (!numbered.success || !numbered.comparison?.mediaRevision) throw new Error('Missing numbered publication token');
+    expect((await imageRequest(numbered.comparison.mediaRevision)).status).toBe(200);
+    expect((await imageRequest(published!.mediaRevision!)).status).toBe(200);
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: publicImage, ref: oldCommit }));
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: publicImage, ref: headCommit }));
+    expect(getContent).not.toHaveBeenCalledWith(expect.objectContaining({ path: publicImage, ref: nextCommit }));
+    delete versionManifest['bacteria.md'][0].commit;
+    const legacyManifest = await loadArticleRevision(draftPath, 1);
+    expect(legacyManifest).toMatchObject({ success: true, comparison: { body: expect.stringContaining(mediaPath('bacteria', imageId)) } });
+    if (legacyManifest.success) expect(legacyManifest.comparison?.mediaRevision).toBeUndefined();
+  });
+
+  it('pins reviewed figures and confirmed saved changes to their actual commits', async () => {
+    signIn('sira', ['author']);
+    const original = matter.stringify(imageBody, { ...matter(draft).data, media_inventory: { [imageId]: 'retained' } });
+    const parsed = parseArticleDocument(original);
+    const legacyRecord = { reviewer: 'user_prof', recorded_by: 'user_prof', kind: 'professional', reviewed_at: '2026-12-10T12:00:00Z', revision: articleRevisionFingerprint(parsed.content, parsed.data) };
+    const record = { ...legacyRecord, source_commit: headCommit };
+    const current = stringifyArticleDocument('New text.\n', { ...parsed.data, review_history: [record] });
+    getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath && ref === headCommit) return stored(original);
+      if (path === draftPath && ref === nextCommit) return stored(current);
+      if (path === publicImage && ref === headCommit) return imageRecord;
+      throw { status: 404 };
+    });
+    const reviewed = await getArticleComparison(draftPath, 'reviewed');
+    expect(reviewed?.mediaRevision).toBeTruthy();
+    expect((await imageRequest(reviewed!.mediaRevision!)).status).toBe(200);
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: publicImage, ref: headCommit }));
+    const legacy = stringifyArticleDocument('New text.\n', { ...parsed.data, review_history: [legacyRecord] });
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath && ref === headCommit) return stored(original, gitBlobSha(Buffer.from(original)));
+      if (path === draftPath && ref === nextCommit) return stored(legacy);
+      if (path === publicImage && ref === headCommit) return imageRecord;
+      throw { status: 404 };
+    });
+    listCommits.mockResolvedValue({ data: [{ sha: headCommit }] });
+    const legacyReviewed = await getArticleComparison(draftPath, 'reviewed');
+    expect(legacyReviewed?.mediaRevision).toBe(reviewed?.mediaRevision);
+    getRef.mockResolvedValue({ data: { object: { sha: headCommit } } });
+    const saved = await saveMarkdownFile(draftPath, original.replace('Gram stain', 'Updated figure'), 'Save', gitBlobSha(Buffer.from(original)));
+    expect(saved.mediaRevision).toBeTruthy();
+    getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
+    getContent.mockImplementation(async ({ path, ref }) => {
+      if (path === draftPath && ref === nextCommit) return stored(saved.content, saved.sha);
+      if (path === publicImage && ref === nextCommit) return imageRecord;
+      throw { status: 404 };
+    });
+    expect((await imageRequest(saved.mediaRevision!)).status).toBe(200);
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: publicImage, ref: nextCommit }));
   });
 
   it('fails closed when private storage is missing, public, or inaccessible', async () => {
@@ -506,8 +623,8 @@ describe('Editorial server actions', () => {
     await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
     expect(fetchGitHub).not.toHaveBeenCalled();
     expect(createTree).toHaveBeenCalledTimes(1);
-    expect(createCommit).toHaveBeenCalledWith(expect.objectContaining({ tree: 'next-tree', parents: ['commit'] }));
-    expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ sha: 'next-commit', force: false }));
+    expect(createCommit).toHaveBeenCalledWith(expect.objectContaining({ tree: 'next-tree', parents: [headCommit] }));
+    expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ sha: nextCommit, force: false }));
   });
 
   it('fetches the root separately when GitHub truncates the staged tree', async () => {
@@ -543,14 +660,14 @@ describe('Editorial server actions', () => {
     signIn('sira', ['editor', 'author']);
     updateRef.mockRejectedValueOnce({ status: 422 });
     await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toMatchObject({ status: 422 });
-    expect(createCommit).toHaveBeenCalledWith(expect.objectContaining({ parents: ['commit'] }));
+    expect(createCommit).toHaveBeenCalledWith(expect.objectContaining({ parents: [headCommit] }));
     expect(updateRef).toHaveBeenCalledTimes(1);
     expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
   });
 
   it('retries once against the new head after an unrelated branch update', async () => {
     signIn('sira', ['editor']);
-    getRef.mockResolvedValueOnce({ data: { object: { sha: 'commit' } } })
+    getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
       .mockResolvedValueOnce({ data: { object: { sha: 'advanced' } } });
     updateRef.mockRejectedValueOnce({ status: 409 });
     await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
@@ -564,7 +681,7 @@ describe('Editorial server actions', () => {
 
   it('preserves the other writer’s draft when the article changes during a save', async () => {
     signIn('sira', ['editor']);
-    getRef.mockResolvedValueOnce({ data: { object: { sha: 'commit' } } })
+    getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
       .mockResolvedValueOnce({ data: { object: { sha: 'advanced' } } });
     updateRef.mockRejectedValueOnce({ status: 422 });
     getContent.mockImplementation(async ({ path, ref }) => {
@@ -579,8 +696,8 @@ describe('Editorial server actions', () => {
 
   it('confirms a save when GitHub lost the response after updating the branch', async () => {
     signIn('sira', ['editor']);
-    getRef.mockResolvedValueOnce({ data: { object: { sha: 'commit' } } })
-      .mockResolvedValueOnce({ data: { object: { sha: 'next-commit' } } });
+    getRef.mockResolvedValueOnce({ data: { object: { sha: headCommit } } })
+      .mockResolvedValueOnce({ data: { object: { sha: nextCommit } } });
     updateRef.mockRejectedValueOnce({ status: 503 });
     await expect(saveAction(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
     expect(updateRef).toHaveBeenCalledTimes(1);
@@ -759,7 +876,7 @@ describe('Editorial server actions', () => {
     await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha')).resolves.toMatchObject({
       success: false, error: expect.stringMatching(/195967001.*articles\/asthma\.md.*Revise the existing article/),
     });
-    expect(getCommit).toHaveBeenCalledWith(expect.objectContaining({ commit_sha: 'commit' }));
+    expect(getCommit).toHaveBeenCalledWith(expect.objectContaining({ commit_sha: headCommit }));
     expect(getTree).toHaveBeenNthCalledWith(1, expect.objectContaining({ tree_sha: 'parent-tree' }));
     expect(createBlob).not.toHaveBeenCalled();
     expect(createTree).not.toHaveBeenCalled();
@@ -808,7 +925,7 @@ describe('Editorial server actions', () => {
     signIn('sira', ['editor', 'author']);
     getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ repo, ref, path }) => {
-      if (repo === 'private-drafts' && ref === 'commit' && path === articlePath) return stored(proposedStatus(draft, 'published'), 'main-sha');
+      if (repo === 'private-drafts' && ref === headCommit && path === articlePath) return stored(proposedStatus(draft, 'published'), 'main-sha');
       throw { status: 404 };
     });
     const source = await getMarkdownFile(draftPath);

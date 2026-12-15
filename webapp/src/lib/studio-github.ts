@@ -1,12 +1,13 @@
 import 'server-only';
 import { ArticleInputError } from './article-input-error';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Octokit } from 'octokit';
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { type ArticleDocument, parseArticleDocument, parseHistoricalArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { readArticleFrontmatter } from '@/lib/article-frontmatter';
 import { validateCitationDocument } from '@/lib/citations';
-import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
+import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, referencedMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
 import { branchHead, EditorialBranchChangedError, gitBlobSha, listGitImages, readGitBlob, readGitImage, type GitChange } from '@/lib/github-media';
 import { upstreamStatus } from '@/lib/github-query';
@@ -120,6 +121,27 @@ function withMediaInventory(document: ArticleDocument, inventory: MediaInventory
   return document;
 }
 
+// A comparison is pinned by the server, never by an arbitrary client-provided
+// Git reference. Bind the token to the repository, article and Clerk account.
+const mediaRevisionPattern = /^(v1\.(draft|published)\.([a-f0-9]{40}))\.([a-f0-9]{64})$/;
+
+function mediaRevisionSignature(repository: Repository, userId: string, slug: string, snapshot: string) {
+  return createHmac('sha256', githubToken()).update(JSON.stringify(['thaioml-comparison-media', repository.owner, repository.repo, userId, slug, snapshot])).digest('hex');
+}
+
+function comparisonMediaRevision(repository: Repository, userId: string, path: string, commit: string | undefined, source: string) {
+  // Revisions without managed images need no token. Delivery checks actual
+  // Markdown image nodes; this cheap prefilter does not authorize any image.
+  if (!source.includes('/api/media/')) return undefined;
+  // Older manifests may lack the commit. The text remains usable; the
+  // historical renderer displays a missing-image placeholder without a token.
+  if (!commit || !/^[a-f0-9]{40}$/.test(commit)) return undefined;
+  const snapshot = `v1.${path.startsWith('articles/') ? 'published' : 'draft'}.${commit}`;
+  return `${snapshot}.${mediaRevisionSignature(repository, userId, articleSlug(path), snapshot)}`;
+}
+
+type SavedArticle = { content: string; sha: string; mediaRevision?: string };
+
 function commitIdentity(user: NonNullable<Awaited<ReturnType<typeof currentUser>>>) {
   return {
     name: user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'ThaiOML Studio',
@@ -142,11 +164,11 @@ async function editableMediaDraft(filePath: string, expectedSha: string) {
   if ((!editor && !author) || !['accepted', 'drafting', 'in_review', 'approved'].includes(data.review_status)) {
     throw new ArticleInputError('Only the active author or an editor may manage images in a saved draft.');
   }
-  return { octokit, repository, head, draft, document, inventory: mediaInventory(data.media_inventory), slug: articleSlug(filePath), identity: commitIdentity(user) };
+  return { octokit, repository, head, draft, document, inventory: mediaInventory(data.media_inventory), slug: articleSlug(filePath), identity: commitIdentity(user), userId: actor.userId };
 }
 
-export async function uploadArticleMedia(filePath: string, expectedSha: string, form: FormData) {
-  const { octokit, repository, head, draft, document, inventory, slug, identity } = await editableMediaDraft(filePath, expectedSha);
+export async function uploadArticleMedia(filePath: string, expectedSha: string, form: FormData): Promise<SavedArticle & { src: string }> {
+  const { octokit, repository, head, draft, document, inventory, slug, identity, userId } = await editableMediaDraft(filePath, expectedSha);
   if (form.get('rightsConfirmed') !== 'true') throw new ArticleInputError('Confirm permission to use the image and patient privacy before uploading.');
   const image = await attachmentImage(form);
   const { id, bytes } = image;
@@ -155,22 +177,22 @@ export async function uploadArticleMedia(filePath: string, expectedSha: string, 
     const stored = await readGitImage(octokit, repository, privateMediaFile(slug, id), head, id)
       ?? (inventory[id] === 'retained' ? await readGitImage(octokit, repository, publicMediaFile(slug, id), head, id) : null);
     if (!stored) throw new ArticleInputError('The registered image is missing. Remove its unused registration before importing it again.');
-    return { ...draft, src: mediaPath(slug, id) };
+    return { ...draft, src: mediaPath(slug, id), mediaRevision: comparisonMediaRevision(repository, userId, filePath, head, draft.content) };
   }
   if (Object.keys(inventory).length >= 20) throw new ArticleInputError('Remove unused uploads before adding more images (20 per article).');
   withMediaInventory(document, { ...inventory, [id]: 'available' });
   const content = stringifyArticleDocument(document.content, document.data);
   // The image and its inventory entry are committed atomically against the
   // same branch head used for authorization. No orphaned live files on conflict.
-  await commitEditorialFiles(octokit, repository, head, [
+  const commit = await commitEditorialFiles(octokit, repository, head, [
     { path: filePath, content },
     { path: privateMediaFile(slug, id), bytes },
   ], 'Register private image upload', identity);
-  return { content, sha: gitBlobSha(Buffer.from(content)), src: mediaPath(slug, id) };
+  return { content, sha: gitBlobSha(Buffer.from(content)), src: mediaPath(slug, id), mediaRevision: comparisonMediaRevision(repository, userId, filePath, commit, content) };
 }
 
-export async function removeArticleMedia(filePath: string, expectedSha: string, id: string, report: (stage: string) => void = () => {}) {
-  const { octokit, repository, head, document, inventory, slug, identity } = await editableMediaDraft(filePath, expectedSha);
+export async function removeArticleMedia(filePath: string, expectedSha: string, id: string, report: (stage: string) => void = () => {}): Promise<SavedArticle> {
+  const { octokit, repository, head, document, inventory, slug, identity, userId } = await editableMediaDraft(filePath, expectedSha);
   withMediaInventory(document, removeUnusedMedia(document.content, slug, inventory, id));
   const content = stringifyArticleDocument(document.content, document.data);
   const changes: GitChange[] = [{ path: filePath, content }];
@@ -178,8 +200,8 @@ export async function removeArticleMedia(filePath: string, expectedSha: string, 
   // published media via this operation, even when removing their entry.
   const path = privateMediaFile(slug, id);
   if (await readGitImage(octokit, repository, path, head, id)) changes.push({ path, bytes: null });
-  await commitEditorialFiles(octokit, repository, head, changes, 'Remove unused draft image', identity, report);
-  return { content, sha: gitBlobSha(Buffer.from(content)) };
+  const commit = await commitEditorialFiles(octokit, repository, head, changes, 'Remove unused draft image', identity, report);
+  return { content, sha: gitBlobSha(Buffer.from(content)), mediaRevision: comparisonMediaRevision(repository, userId, filePath, commit, content) };
 }
 
 export async function readArticleMedia(slug: string, id: string) {
@@ -197,7 +219,30 @@ export async function readArticleMedia(slug: string, id: string) {
     ?? (state === 'retained' ? await readGitImage(octokit, repository, publicMediaFile(slug, id), head, id) : null);
 }
 
-export async function saveMarkdownFile(filePath: string, content: string, message: string, expectedSha?: string | null, reviewRequest?: ReviewRequest, report: (stage: string) => void = () => {}) {
+export async function readHistoricalArticleMedia(slug: string, id: string, revision: string) {
+  mediaPath(slug, id);
+  const match = mediaRevisionPattern.exec(revision);
+  if (!match) return null;
+  const [, snapshot, kind, commit, signature] = match;
+  const filePath = `editorial/${slug}.md`;
+  const { octokit, repository, actor, publishedPath } = await authorizedComparisonSource(filePath);
+  const expected = mediaRevisionSignature(repository, actor.userId, slug, snapshot);
+  if (!timingSafeEqual(Buffer.from(signature, 'hex'), Buffer.from(expected, 'hex'))) return null;
+  const file = await readFile(octokit, repository, kind === 'draft' ? filePath : publishedPath, commit);
+  if (!file) return null;
+  const { content, data } = parseHistoricalArticleDocument(file.content);
+  if (!referencedMedia(content, slug, false).includes(id)) return null;
+  if (kind === 'published') {
+    if (data.review_status !== 'published') return null;
+    return readGitImage(octokit, repository, publicMediaFile(slug, id), commit, id);
+  }
+  const state = mediaInventory(data.media_inventory)[id];
+  if (!state) return null;
+  return await readGitImage(octokit, repository, privateMediaFile(slug, id), commit, id)
+    ?? (state === 'retained' ? await readGitImage(octokit, repository, publicMediaFile(slug, id), commit, id) : null);
+}
+
+export async function saveMarkdownFile(filePath: string, content: string, message: string, expectedSha?: string | null, reviewRequest?: ReviewRequest, report: (stage: string) => void = () => {}): Promise<SavedArticle & { success: boolean }> {
   const proposed = validateCitationDocument(content);
   assertArticlePath(filePath);
   const { user, actor } = await editorialUser();
@@ -220,11 +265,11 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
     const prepared = await prepareEditorialDocument({ previous, proposed, actor, request: reviewRequest, reviewerRoles, reviewSourceCommit: head });
     const canonical = await withContributorNames(previous, withMediaInventory(prepared, inventory));
     if (initial.draftSha && canonical === initial.content) {
-      return { success: true, content: canonical, sha: initial.draftSha };
+      return { success: true, content: canonical, sha: initial.draftSha, mediaRevision: comparisonMediaRevision(repository, actor.userId, filePath, head, canonical) };
     }
-    await commitEditorialFiles(octokit, repository, head, [{ path: filePath, content: canonical }],
+    const commit = await commitEditorialFiles(octokit, repository, head, [{ path: filePath, content: canonical }],
       message || `Update ${filePath}`, commitIdentity(user), report);
-    return { success: true, content: canonical, sha: gitBlobSha(Buffer.from(canonical)) };
+    return { success: true, content: canonical, sha: gitBlobSha(Buffer.from(canonical)), mediaRevision: comparisonMediaRevision(repository, actor.userId, filePath, commit, canonical) };
   };
   try {
     return await saveAt(sha);
@@ -234,16 +279,18 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   }
 }
 
-export async function getMarkdownFile(filePath: string) {
+export async function getMarkdownFile(filePath: string): Promise<{ content: string | null; sha: string | null; isStaged: boolean; forbidden: boolean; mediaRevision?: string | null }> {
   const { actor } = await editorialUser();
   assertArticlePath(filePath);
   const octokit = getOctokit();
   const { repository, sha: head } = await getEditorialStore(octokit);
   const { content, sha, draftSha } = await readEditorialSource(octokit, repository, filePath, head);
   if (content !== null && !canAccessEditorialDocument(content, actor, !draftSha)) {
-    return { content: null, sha: null, isStaged: false, forbidden: true };
+    return { content: null, sha: null, isStaged: false, forbidden: true, mediaRevision: null };
   }
-  return { content, sha, isStaged: Boolean(draftSha), forbidden: false };
+  const sourcePath = draftSha ? filePath : filePath.replace(/^editorial\//, 'articles/');
+  return { content, sha, isStaged: Boolean(draftSha), forbidden: false,
+    mediaRevision: content === null ? null : comparisonMediaRevision(repository, actor.userId, sourcePath, head, content) ?? null };
 }
 
 async function authorizedComparisonSource(filePath: string) {
@@ -261,7 +308,7 @@ async function authorizedComparisonSource(filePath: string) {
   if (!(draft ? canAccessEditorialMetadata(data, actor) : canEditEditorialMetadata(data, actor))) {
     throw new ArticleInputError('The article is unavailable or you do not have access.', 403);
   }
-  return { octokit, repository, head, publishedPath, draft, source, data };
+  return { octokit, repository, head, publishedPath, draft, source, data, actor };
 }
 
 const revisionPageSize = 20;
@@ -286,7 +333,7 @@ export async function listArticleRevisions(filePath: string, page: number): Prom
 
 export async function loadArticleRevision(filePath: string, version: number): Promise<ArticleComparison | null> {
   if (!Number.isSafeInteger(version) || version < 1) throw new ArticleInputError('Invalid comparison revision.');
-  const { octokit, repository } = await authorizedComparisonSource(filePath);
+  const { octokit, repository, actor, publishedPath } = await authorizedComparisonSource(filePath);
   // Only the build-time published version for this authorized exact path is
   // eligible for lookup. No client-supplied Git identifiers are accepted.
   const member = deployedVersions(filePath).find(candidate => candidate.version === version);
@@ -298,7 +345,8 @@ export async function loadArticleRevision(filePath: string, version: number): Pr
   if (!bytes) return null;
   const { content, data } = parseHistoricalArticleDocument(bytes.toString('utf8'));
   if (data.review_status !== 'published') return null;
-  return { body: stripArticleTitle(content, data.title), title: typeof data.title === 'string' ? data.title : undefined };
+  return { body: stripArticleTitle(content, data.title), title: typeof data.title === 'string' ? data.title : undefined,
+    mediaRevision: comparisonMediaRevision(repository, actor.userId, publishedPath, member.commit, content) };
 }
 
 /** Resolve comparison targets from the authorized article at a pinned Git head.
@@ -307,28 +355,30 @@ export async function loadArticleRevision(filePath: string, version: number): Pr
  */
 export async function getArticleComparison(filePath: string, base: ArticleComparisonBase): Promise<ArticleComparison | null> {
   if (base !== 'published' && base !== 'reviewed') throw new ArticleInputError('Invalid comparison revision.');
-  const { octokit, repository, head, publishedPath, draft, source, data } = await authorizedComparisonSource(filePath);
+  const { octokit, repository, head, publishedPath, draft, source, data, actor } = await authorizedComparisonSource(filePath);
   if (base === 'published') {
     const published = draft ? await readFile(octokit, repository, publishedPath, head) : source;
     if (!published) return null;
     const { content, data } = parseArticleDocument(published.content);
-    return { body: stripArticleTitle(content, data.title), title: typeof data.title === 'string' ? data.title : undefined };
+    return { body: stripArticleTitle(content, data.title), title: typeof data.title === 'string' ? data.title : undefined,
+      mediaRevision: comparisonMediaRevision(repository, actor.userId, publishedPath, head, content) };
   }
 
   const review = latestArticleReview(data.review_history);
   if (!review) return null;
-  const match = (content: string) => {
+  const match = (content: string, path: string, commit: string) => {
     const { content: body, data } = parseHistoricalArticleDocument(content);
     return articleRevisionFingerprint(body, data) === review.revision || legacyArticleRevisionFingerprint(body, data) === review.revision
       || legacySnomedRevisionFingerprints(body, data).includes(review.revision) || preDeclarationRevisionFingerprints(body, data).includes(review.revision)
-      ? { body: stripArticleTitle(body, data.title), title: typeof data.title === 'string' ? data.title : undefined, reviewedAt: review.reviewed_at } : null;
+      ? { body: stripArticleTitle(body, data.title), title: typeof data.title === 'string' ? data.title : undefined, reviewedAt: review.reviewed_at,
+        mediaRevision: comparisonMediaRevision(repository, actor.userId, path, commit, body) } : null;
   };
 
   // New review records identify the exact commit of the confirmed saved draft.
   // Resolve the same article path at that commit; never accept a client ref.
   if (typeof review.source_commit === 'string' && /^[a-f0-9]{40}$/.test(review.source_commit)) {
     const file = await readFile(octokit, repository, filePath, review.source_commit);
-    const result = file && match(file.content);
+    const result = file && match(file.content, filePath, review.source_commit);
     if (result) return result;
     throw new ArticleInputError('The recorded reviewed revision could not be verified.');
   }
@@ -347,14 +397,14 @@ export async function getArticleComparison(filePath: string, base: ArticleCompar
       const file = await readFile(octokit, repository, path, commit.sha);
       if (!file || checked.has(file.sha)) continue;
       checked.add(file.sha);
-      const result = match(file.content);
+      const result = match(file.content, path, commit.sha);
       if (result) return result;
     }
   }
   throw new ArticleInputError('The exact reviewed revision could not be located near its recorded review date.');
 }
 
-export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null, report: (stage: string) => void = () => {}) {
+export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha?: string | null, report: (stage: string) => void = () => {}): Promise<SavedArticle & { success: boolean }> {
   const proposed = validateCitationDocument(content);
   assertArticlePath(oldPath);
   assertArticlePath(newPath, 'articles');
@@ -404,6 +454,6 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
       if (inventory[id]) changes.push({ path: privateMediaFile(slug, id), bytes: null });
     }
   }
-  await commitEditorialFiles(octokit, repository, head, changes, message || `Publish ${newPath}`, identity, report);
-  return { success: true, content, sha: gitBlobSha(Buffer.from(content)) };
+  const commit = await commitEditorialFiles(octokit, repository, head, changes, message || `Publish ${newPath}`, identity, report);
+  return { success: true, content, sha: gitBlobSha(Buffer.from(content)), mediaRevision: comparisonMediaRevision(repository, actor.userId, newPath, commit, content) };
 }

@@ -8,12 +8,14 @@ import type { ArticleRevision } from './article-comparison';
 
 export interface PublishedVersion extends ArticleRevision {
   oid: string;
+  commit?: string;
 }
 
 interface Revision {
   file: string;
   oid: string;
   date: string;
+  commit: string;
 }
 
 /** Walk first-parent publication commits, using their UTC committer dates. */
@@ -25,22 +27,26 @@ export function publicArticleHistory(directory: string, repository?: string): Re
   if (!repository && !fs.existsSync(directory)) return [];
   const output = execFileSync('git', [
     'log', '--first-parent', '--diff-merges=first-parent', '--reverse',
-    '--format=commit:%cI', '--raw', '--no-abbrev', '--no-renames', '-z',
+    '--format=commit:%H:%cI', '--raw', '--no-abbrev', '--no-renames', '-z',
     ...(repository ? [`--relative=${publishedArticleDirectory}`, 'HEAD', '--', publishedArticleDirectory] : ['--relative', '--', '.']),
   ], { cwd: repository ?? directory, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const fields = output.split('\0');
   const revisions: Revision[] = [];
   let date = '';
+  let commit = '';
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i].trim();
     if (field.startsWith('commit:')) {
-      date = new Date(field.slice(7)).toISOString();
+      const match = /^commit:([a-f0-9]{40,64}):(.+)$/.exec(field);
+      if (!match) throw new Error('Invalid article history commit.');
+      commit = match[1];
+      date = new Date(match[2]).toISOString();
       continue;
     }
     if (!field.startsWith(':')) continue;
     const [, , , oid] = field.split(' ');
     const file = fields[++i];
-    if (date && /\.mdx?$/.test(file) && /^[a-f0-9]{40,64}$/.test(oid)) revisions.push({ file, oid, date });
+    if (date && commit && /\.mdx?$/.test(file) && /^[a-f0-9]{40,64}$/.test(oid)) revisions.push({ file, oid, date, commit });
   }
   return revisions;
 }
@@ -79,7 +85,7 @@ export function buildArticlePublicationData(directory: string, history = publicA
     const batch = revisions.slice(start, start + 100);
     const oids = [...new Set(batch.map(entry => entry.oid).filter(oid => !/^0+$/.test(oid)))];
     const blobs = oids.length ? readBlobs(repository, oids) : new Map<string, string>();
-    for (const { file, oid, date: timestamp } of batch) {
+    for (const { file, oid, date: timestamp, commit } of batch) {
       const date = timestamp.slice(0, 10);
       const text = blobs.get(oid);
       if (text === undefined) { delete result[file]; continue; }
@@ -91,7 +97,7 @@ export function buildArticlePublicationData(directory: string, history = publicA
         : prior.fingerprint === fingerprint ? prior.publication
         : { ...prior.publication, version: prior.publication.version + 1, last_modified: date };
       if (!prior || publication.version !== prior.publication.version) {
-        (versions[file] ??= []).push({ version: publication.version, date, oid });
+        (versions[file] ??= []).push({ version: publication.version, date, oid, commit });
       }
       state.set(file, { publication, fingerprint });
       result[file] = publication;

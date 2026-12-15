@@ -155,6 +155,56 @@ select.article-status option:disabled {
   overflow-wrap: anywhere;
 }
 
+.ProseMirror .article-diff-image-hidden { display: none !important; }
+.ProseMirror .article-diff-images {
+  display: inline-grid;
+  vertical-align: top;
+  max-width: 100%;
+  gap: 0.75rem;
+  margin-block: 0.5rem;
+  text-align: start;
+}
+.ProseMirror .article-diff-image-pair {
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.ProseMirror .article-diff-image-column {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+}
+.ProseMirror .article-diff-image {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ProseMirror .article-diff-image-removed,
+.ProseMirror .article-diff-image-added {
+  border: 2px solid;
+  padding: 0.5rem;
+  border-radius: 0.375rem;
+}
+.ProseMirror .article-diff-image-removed { border-color: #dc2626; }
+.ProseMirror .article-diff-image-added { border-color: #059669; }
+.ProseMirror .article-diff-image-label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.ProseMirror .article-diff-image-details {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  margin-top: 0.5rem;
+}
+.ProseMirror .article-diff-image-unavailable {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.8125rem;
+}
+.ProseMirror .article-diff-images [hidden] { display: none; }
+.ProseMirror .editor-figure-paragraph:has(.article-diff-image-pair) { display: block !important; width: 100%; }
+
 /* A row's first or last cell may be inside the grid when cells span rows. */
 .prose:not(.ProseMirror) :where(th, td):not(:where(.not-prose, .not-prose *)) {
   padding-inline: 0.5rem;

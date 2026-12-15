@@ -33,14 +33,16 @@ test('retains only substantive published blob versions with the exact footer num
     const first = commit('Original teaching', {}, '2026-01-02T12:00:00Z');
     git(['checkout', 'main']);
     git(['merge', '--no-ff', 'publish', '-m', 'Publish'], '2026-01-03T12:00:00Z');
+    const firstCommit = git(['rev-parse', 'HEAD']).trim();
     commit('Original teaching', { editors: ['user_editor'] }, '2026-01-04T12:00:00Z');
     const second = commit('Updated teaching', { editors: ['user_editor'] }, '2026-01-05T12:00:00Z');
+    const secondCommit = git(['rev-parse', 'HEAD']).trim();
     const history = publicArticleHistory(directory);
     const { publications, versions } = buildArticlePublicationData(directory, history);
     expect(publications['topic.md']).toEqual({ version: 2, first_published: '2026-01-03', last_modified: '2026-01-05' });
     expect(versions['topic.md']).toEqual([
-      { version: 1, date: '2026-01-03', oid: first },
-      { version: 2, date: '2026-01-05', oid: second },
+      { version: 1, date: '2026-01-03', oid: first, commit: firstCommit },
+      { version: 2, date: '2026-01-05', oid: second, commit: secondCommit },
     ]);
     fs.writeFileSync(article, stringifyArticleDocument('Undeployed teaching', { title: 'Topic', review_status: 'published' }));
     expect(buildArticlePublicationData(directory, history)).toEqual({ publications: {}, versions: {} });

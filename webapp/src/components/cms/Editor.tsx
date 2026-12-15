@@ -15,6 +15,7 @@ import { markdownTableExtensions, validateMarkdownTableRoundTrip } from './exten
 import TableToolbar from './TableToolbar';
 import MediaPanel from './MediaPanel';
 import { ImageDetailsGestures } from './ImageDetailsDialog';
+import { DiffImageGestures } from './DiffImages';
 import { MarkdownImage, validateMarkdownImageRoundTrip } from './extensions/MarkdownImage';
 import { articleSlug, mediaInventory } from '@/lib/article-media';
 import { importImageUrl } from '@/lib/import-image';
@@ -131,12 +132,12 @@ function HistoricalArticleDiff({ pair, onResult }: { pair: RevisionPair; onResul
   useLayoutEffect(() => {
     if (!editor) return;
     try {
-      onResult({ count: showArticleDiff(editor, pair.baseline.body), title: pair.baseline.title, targetTitle: pair.target.title, reviewedAt: pair.baseline.reviewedAt });
+      onResult({ count: showArticleDiff(editor, pair.baseline.body, { baseline: pair.baseline.mediaRevision, target: pair.target.mediaRevision, historicalTarget: true }), title: pair.baseline.title, targetTitle: pair.target.title, reviewedAt: pair.baseline.reviewedAt });
     } catch (error) {
       onResult({ message: error instanceof Error ? error.message : 'Unable to render the comparison.' });
     }
   }, [editor, pair, onResult]);
-  return <EditorContent editor={editor} />;
+  return <><EditorContent editor={editor} />{editor && <DiffImageGestures editor={editor} />}</>;
 }
 
 // Match Tailwind's xl breakpoint: below it the panel overlays the workspace.
@@ -170,6 +171,7 @@ function initialTreatmentDetailsError(editor: TiptapEditor, body: string, refere
 interface EditorProps {
   initialContent: string;
   initialSha?: string | null;
+  initialMediaRevision?: string | null;
   initialIsStaged?: boolean;
   publication?: ArticlePublication;
   filePath: string;
@@ -185,6 +187,7 @@ interface EditorProps {
 export default function Editor({
   initialContent,
   initialSha = null,
+  initialMediaRevision = null,
   initialIsStaged = false,
   publication,
   filePath,
@@ -256,13 +259,13 @@ export default function Editor({
   // Frontmatter state
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [frontmatter, setFrontmatter] = useState<Record<string, any>>(() => initialDocument.data);
-  const [{ source: savedContent, document: savedDocument, sha: savedSha }, setSaved] = useState({
-    source: initialContent, document: initialDocument, sha: initialSha,
+  const [{ source: savedContent, document: savedDocument, sha: savedSha, mediaRevision: savedMediaRevision }, setSaved] = useState({
+    source: initialContent, document: initialDocument, sha: initialSha, mediaRevision: initialMediaRevision ?? undefined,
   });
 
-  function acceptSavedArticle(source: string, sha: string | null) {
+  function acceptSavedArticle(source: string, sha: string | null, mediaRevision?: string) {
     const document = parseArticleDocument(source);
-    setSaved({ source, document, sha });
+    setSaved({ source, document, sha, mediaRevision });
     setFrontmatter(document.data);
     return document;
   }
@@ -717,7 +720,7 @@ export default function Editor({
 
   function resolveComparison(base: string): ArticleComparison | null | Promise<ArticleComparison | null> {
     if (base === 'saved') return savedSha ? {
-      body: stripArticleTitle(savedDocument.content, savedDocument.data.title), title: savedDocument.data.title,
+      body: stripArticleTitle(savedDocument.content, savedDocument.data.title), title: savedDocument.data.title, mediaRevision: savedMediaRevision,
     } : null;
     if (base === 'published' || base === 'reviewed') {
       const review = latestArticleReview(savedDocument.data.review_history);
@@ -727,7 +730,7 @@ export default function Editor({
         // The initial unstaged source is either a published article or a new
         // article. The editor already has everything needed for that baseline.
         const known = base === 'published' && !initialIsStaged
-          ? (initialSha ? { body: initialBody, title: initialDocument.data.title } : null)
+          ? (initialSha ? { body: initialBody, title: initialDocument.data.title, mediaRevision: initialMediaRevision ?? undefined } : null)
           : base === 'reviewed' && !review ? null : undefined;
         const promise = known !== undefined ? Promise.resolve(known) : loadArticleComparison(filePath, base).then(result => {
           if (!result.success) throw new Error(result.error);
@@ -777,7 +780,7 @@ export default function Editor({
         const comparison = source instanceof Promise ? await source : source;
         if (request !== diffRequest.current || editor.isDestroyed) return;
         setDiffResult(comparison ? {
-          count: showArticleDiff(editor, comparison.body), title: comparison.title, reviewedAt: comparison.reviewedAt,
+          count: showArticleDiff(editor, comparison.body, { baseline: comparison.mediaRevision }), title: comparison.title, reviewedAt: comparison.reviewedAt,
         } : { message: missingComparison(base) });
         return;
       }
@@ -1050,19 +1053,18 @@ export default function Editor({
         throw new Error('Studio did not receive a save confirmation. Your edits are still open. Please verify the saved revision in another tab before retrying. If you need to reload, copy your edits first or recover them from Browser drafts.');
       });
       if (!result.success) throw new Error(result.error);
-      const canonical = acceptSavedArticle(result.content, result.sha ?? null);
+      const canonical = acceptSavedArticle(result.content, result.sha ?? null, result.mediaRevision);
       browserDrafts.saved();
       notifyStudioDashboardChanged(normalizedUser.id);
       if (publishing) {
-        diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: stripArticleTitle(canonical.content, canonical.data.title), title: canonical.data.title }) };
+        diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: stripArticleTitle(canonical.content, canonical.data.title), title: canonical.data.title, mediaRevision: result.mediaRevision }) };
         setMessageDialog({ title: 'Article published', message: 'Article published to the content repository. The public library will update after the next successful deployment.', published: true });
       } else {
         const review = latestArticleReview(canonical.data.review_history);
         if (reviewRequest && review && JSON.stringify(review) !== JSON.stringify(latestArticleReview(savedDocument.data.review_history))) {
-          diffCache.current.reviewed = {
-            key: JSON.stringify(review),
-            promise: Promise.resolve({ body: stripArticleTitle(canonical.content, canonical.data.title), title: canonical.data.title, reviewedAt: review.reviewed_at }),
-          };
+          // The saved review record points to the pre-review commit, not the
+          // commit that recorded the review. Resolve its exact snapshot on demand.
+          delete diffCache.current.reviewed;
         }
         setIsStaged(true);
         if (rawMode) setRawMarkdown(rawMarkdownBody(stripArticleTitle(canonical.content, canonical.data.title)));
@@ -1093,7 +1095,7 @@ export default function Editor({
       const response = await fetch('/api/media', { method: 'POST', body: form });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Image upload failed.');
-      acceptSavedArticle(result.content, result.sha);
+      acceptSavedArticle(result.content, result.sha, result.mediaRevision);
       return result.src as string;
     } finally {
       setIsSaving(false);
@@ -1106,7 +1108,7 @@ export default function Editor({
     try {
       const result = await removeArticleMedia(filePath, savedSha, id);
       if (!result.success) throw new Error(result.error);
-      acceptSavedArticle(result.content, result.sha);
+      acceptSavedArticle(result.content, result.sha, result.mediaRevision);
     } finally {
       setIsSaving(false);
     }
@@ -1844,6 +1846,7 @@ export default function Editor({
           >
             <EditorContent editor={editor} />
             {richMode && <ImageDetailsGestures editor={editor} disabled={!canEditBody || isLinking || isSuggesting} />}
+            {diffMode && diffTarget === 'working' && <DiffImageGestures editor={editor} />}
           </div>
         )}
         {diffMode && revisionPair && <div className="flex-1 min-w-0 bg-background [&>div]:min-h-full" aria-label="Historical article comparison">

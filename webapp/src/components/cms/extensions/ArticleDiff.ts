@@ -5,6 +5,7 @@ import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
 import { StepMap } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { MarkdownStorage } from 'tiptap-markdown';
+import { diffImageGroup, type DiffImage } from '../DiffImages';
 
 const key = new PluginKey<DecorationSet | null>('articleDiff');
 
@@ -130,7 +131,7 @@ export function articleChanges(before: Node, after: Node) {
 
 function leafText(node: Node): string {
   switch (node.type.name) {
-    case 'image': return `[Image: ${node.attrs.alt || node.attrs.src}]`;
+    case 'image': return '';
     case 'citation': return `[@${node.attrs.ids.join('; @')}]`;
     case 'hardBreak': return '\n';
     case 'horizontalRule': return '[Horizontal rule]';
@@ -139,9 +140,10 @@ function leafText(node: Node): string {
 }
 
 function removedContent(doc: Node, from: number, to: number) {
-  const text = doc.textBetween(from, to, '\n', leafText);
+  const text = nonImageText(doc, from, to);
   const details = new Set<string>();
   doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.name === 'image') return false;
     if (!node.isText && (pos >= from || pos + node.nodeSize <= to)) {
       const attrs = Object.entries(node.attrs).filter(([, value]) => value != null);
       details.add(node.type.name + (attrs.length ? ': ' + JSON.stringify(Object.fromEntries(attrs)) : ''));
@@ -157,16 +159,64 @@ function removedContent(doc: Node, from: number, to: number) {
   };
 }
 
-function decorations(before: Node, after: Node) {
+function nonImageText(doc: Node, from: number, to: number) {
+  return doc.textBetween(from, to, '\n', leafText);
+}
+
+function imagesBetween(doc: Node, from: number, to: number) {
+  const images: DiffImage[] = [];
+  if (from < to) doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.name === 'image') images.push({ node, pos });
+  });
+  return images;
+}
+
+function inlinePosition(doc: Node, pos: number) {
+  const resolved = doc.resolve(pos);
+  return resolved.parent.inlineContent ? pos
+    : (Selection.findFrom(resolved, 1, true) ?? Selection.findFrom(resolved, -1, true))?.from ?? pos;
+}
+
+type ImageRevisions = { baseline?: string; target?: string; historicalTarget?: boolean };
+
+function decorations(before: Node, after: Node, revisions: ImageRevisions) {
   const changes = articleChanges(before, after);
   const items: Decoration[] = [];
+  const rendered = new Set<number>();
+  function imageWidget(pos: number, sides: Parameters<typeof diffImageGroup>[0]) {
+    items.push(Decoration.widget(pos, () => diffImageGroup(sides), { side: -1, marks: [], stopEvent: () => true, ignoreSelection: true }));
+  }
+  function replaceImages(images: DiffImage[]) {
+    for (const { node, pos } of images) {
+      rendered.add(pos);
+      items.push(Decoration.node(pos, pos + node.nodeSize, { class: 'article-diff-image-hidden' }));
+    }
+  }
   for (const { fromA, toA, fromB, toB } of changes) {
-    if (fromA < toA) {
+    const oldImages = imagesBetween(before, fromA, toA);
+    const newImages = imagesBetween(after, fromB, toB);
+    const oldText = fromA < toA && nonImageText(before, fromA, toA).trim();
+    const newText = fromB < toB && nonImageText(after, fromB, toB).trim();
+    const paired = oldImages.length > 0 && newImages.length > 0 && ((!oldText && !newText) || (oldImages.length === 1 && newImages.length === 1));
+    if (paired) {
+      imageWidget(newImages[0].pos, [
+        { images: oldImages, revision: revisions.baseline, historical: true, label: 'Original', kind: 'removed' },
+        { images: newImages, revision: revisions.target, historical: revisions.historicalTarget, label: 'Revised', kind: 'added' },
+      ]);
+      replaceImages(newImages);
+    } else {
+      if (oldImages.length) imageWidget(inlinePosition(after, fromB), [
+        { images: oldImages, revision: revisions.baseline, historical: true, label: 'Removed', kind: 'removed' },
+      ]);
+      for (const image of newImages) imageWidget(image.pos, [
+        { images: [image], revision: revisions.target, historical: revisions.historicalTarget, label: 'Added', kind: 'added' },
+      ]);
+      replaceImages(newImages);
+    }
+    if (fromA < toA && (!oldImages.length || oldText)) {
       const removed = removedContent(before, fromA, toA);
-      const resolved = after.resolve(fromB);
       // Prefer a textblock when a deleted block leaves no inline position.
-      const pos = resolved.parent.inlineContent ? fromB
-        : (Selection.findFrom(resolved, 1, true) ?? Selection.findFrom(resolved, -1, true))?.from ?? fromB;
+      const pos = inlinePosition(after, fromB);
       items.push(Decoration.widget(pos, () => {
         const element = document.createElement('del');
         element.className = 'article-diff-removed theme-highlight-rose theme-text-red';
@@ -177,6 +227,7 @@ function decorations(before: Node, after: Node) {
     }
     if (fromB < toB) {
       after.nodesBetween(fromB, toB, (node, pos) => {
+        if (node.type.name === 'image') return false;
         const attrs = { class: 'article-diff-added theme-highlight-emerald', title: 'Added or changed since comparison revision' };
         if (node.isText) {
           items.push(Decoration.inline(Math.max(fromB, pos), Math.min(toB, pos + node.nodeSize), attrs));
@@ -185,6 +236,15 @@ function decorations(before: Node, after: Node) {
           return false;
         }
       });
+    }
+  }
+  // Even unchanged images in a historical target must use that snapshot's
+  // media, since it may no longer be present at the current branch head.
+  if (revisions.historicalTarget) {
+    for (const image of imagesBetween(after, 0, after.content.size)) {
+      if (rendered.has(image.pos)) continue;
+      imageWidget(image.pos, [{ images: [image], revision: revisions.target, historical: true }]);
+      replaceImages([image]);
     }
   }
   return { count: changes.length, decorations: DecorationSet.create(after, items) };
@@ -209,10 +269,10 @@ export const ArticleDiff = Extension.create({
   },
 });
 
-export function showArticleDiff(editor: Editor, baselineBody: string) {
+export function showArticleDiff(editor: Editor, baselineBody: string, revisions: ImageRevisions = {}) {
   const storage = editor.storage as unknown as { markdown: MarkdownStorage & { parser: { parse(content: string): string } } };
   const before = createDocument(storage.markdown.parser.parse(baselineBody), editor.schema);
-  const result = decorations(before, editor.state.doc);
+  const result = decorations(before, editor.state.doc, revisions);
   editor.view.dispatch(editor.state.tr.setMeta(key, { decorations: result.decorations }).setMeta('addToHistory', false));
   return result.count;
 }
