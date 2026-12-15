@@ -6,6 +6,8 @@ Canonical contract for ThaiOML article storage and rendering. Keep this document
 
 Articles use Markdown with YAML frontmatter; Git is the source of truth. Public Fumadocs rendering is independent of FastAPI and PostgreSQL.
 
+End each article file with exactly one LF newline and no additional empty line. Studio normalizes terminal newlines on save. Adding or removing terminal newlines alone does not alter the medical review fingerprint or publication version.
+
 | Content | Path | Branch |
 | --- | --- | --- |
 | Editorial drafts | `editorial/{slug}.md` | `editorial` in the configured private content repository |

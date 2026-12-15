@@ -44,3 +44,23 @@ it('serializes teaching text without parsing it as frontmatter', () => {
   const text = '---javascript\nExample\n---\n';
   expect(parseArticleDocument(stringifyArticleDocument(text, { title: 'Example' })).content).toBe(text);
 });
+
+it.each([{}, data])('normalizes terminal newlines without changing review fingerprints (%j)', metadata => {
+  const article = { title: 'Topic', ...metadata };
+  const canonical = stringifyArticleDocument('Claim.\n', article);
+  expect(canonical.endsWith('\n')).toBe(true);
+  expect(canonical.endsWith('\n\n')).toBe(false);
+  const expected = parseArticleDocument(canonical);
+  for (const ending of ['', '\n', '\n\n', '\r\n\r\n']) {
+    expect(stringifyArticleDocument('Claim.' + ending, article)).toBe(canonical);
+    const previous = parseArticleDocument(canonical.slice(0, -1) + ending);
+    expect(articleRevisionFingerprint(previous.content, previous.data))
+      .toBe(articleRevisionFingerprint(expected.content, expected.data));
+  }
+});
+
+it('does not add a terminal blank line to empty articles', () => {
+  const stored = stringifyArticleDocument('', { title: 'Pitch' });
+  expect(stored.endsWith('---\n')).toBe(true);
+  expect(parseArticleDocument(stored).content).toBe('');
+});

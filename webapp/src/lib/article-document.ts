@@ -85,5 +85,6 @@ export function stringifyArticleDocument(body: string, data: Record<string, unkn
     containers.push('```' + name + '\n' + JSON.stringify(value, null, 2) + '\n```');
   }
   const content = containers.length ? body.replace(/(?:\r?\n)+$/, '') + '\n\n' + containers.join('\n\n') + '\n' : body;
-  return matter.stringify({ content }, frontmatter, { language: 'yaml' });
+  // Store exactly one terminal newline, including articles without containers.
+  return matter.stringify({ content }, frontmatter, { language: 'yaml' }).replace(/(?:\r?\n)+$/, '\n');
 }
