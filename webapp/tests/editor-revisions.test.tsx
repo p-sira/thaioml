@@ -6,6 +6,7 @@ import * as githubActions from '@/app/actions/github';
 import { EditorView } from '@codemirror/view';
 import type { Editor as TiptapEditor } from '@tiptap/core';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
+import { prepareEditorialDocument } from '@/lib/editorial-review';
 
 const browserDraftKeys = () => Object.keys(localStorage).filter(key => key.startsWith('thaioml.studio.draft.'));
 
@@ -371,6 +372,43 @@ describe('Editor revision and recovery', () => {
       comments: [expect.objectContaining({ content: 'Imported comment' })],
     }) });
     expect(githubActions.moveMarkdownFile).not.toHaveBeenCalled();
+  });
+
+  it.each(['imports', 'restores'])('%s author edits with the latest assignments and workflow stage', async method => {
+    const author = { id: 'user_Author1', name: 'Author', username: 'author', role: 'author' };
+    const filePath = 'editorial/article.md';
+    const saved = {
+      title: 'Article', review_status: 'in_review', active_author: author.id, authors: [author.id],
+      assigned_reviewers: ['user_Reviewer1'], ai_assistance: 'none',
+    };
+    const older = { title: 'Edited article', review_status: 'pitch', ai_assistance: 'none' };
+    const body = 'Author edit.\n';
+    const source = stringifyArticleDocument('Saved body.\n', saved);
+    if (method === 'restores') {
+      localStorage.setItem(`thaioml.studio.draft.${author.id}.${encodeURIComponent(filePath)}.fixture`,
+        JSON.stringify({ baseSha: 'older', body, metadata: stringifyArticleDocument('', older), updatedAt: Date.now() }));
+    }
+    render(<Editor initialContent={source} initialSha="latest" initialIsStaged filePath={filePath}
+      isAuthor currentUser={author} />);
+    if (method === 'imports') {
+      fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
+      const dialog = screen.getByRole('dialog', { name: 'Import Markdown' });
+      fireEvent.change(within(dialog).getByLabelText('Complete article Markdown'), {
+        target: { value: stringifyArticleDocument(body, older) },
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Import into editor' }));
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Restore browser draft' }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save to GitHub' }));
+    await screen.findByRole('button', { name: 'Saved!' });
+    const [, content, , expectedSha] = jest.mocked(githubActions.saveMarkdownFile).mock.calls[0];
+    expect(expectedSha).toBe('latest');
+    const proposed = parseArticleDocument(content);
+    expect(proposed.content).toBe(body);
+    expect(proposed.data).toMatchObject({ ...saved, title: older.title });
+    await expect(prepareEditorialDocument({ previous: parseArticleDocument(source), proposed,
+      actor: { userId: author.id, roles: ['author'] }, reviewerRoles: async () => ['reviewer'] })).resolves.toBeDefined();
   });
 
   it('rejects incomplete or malformed imports without replacing the open article', async () => {

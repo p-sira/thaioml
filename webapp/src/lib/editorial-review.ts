@@ -7,7 +7,7 @@ import MarkdownIt from 'markdown-it';
 import { stripArticleTitle } from './article-title';
 import { editorialFolderValues } from './editorial-folders';
 import { editorialDivisions, editorialSectionDivisions } from './editorial-taxonomy';
-import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, isEditorialRole, isUnrestrictedEditor, editorialUserId, name, names, type EditorialActor } from './editorial-access';
+import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, isEditorialRole, isUnrestrictedEditor, editorialAssignmentFields, editorialCreditFields, editorialUserId, name, names, type EditorialActor } from './editorial-access';
 import { articleReviewHistory, type ReviewRecord } from './editorial';
 import { aiAssistanceDeclaration, isAiAssistance, normalizeAiAssistance } from './ai-assistance';
 import { stripArticleCommentMarks } from './article-comment-markdown';
@@ -20,11 +20,9 @@ export interface ReviewRequest {
 }
 
 const statuses = ['pitch', 'accepted', 'drafting', 'in_review', 'approved', 'published'];
-const assignmentKeys = ['active_author', 'assigned_editor', 'assigned_student_reviewers', 'assigned_reviewers'];
-const creditKeys = ['authors', 'editors'];
 const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review'];
 const folderKeys = ['editorial_division', 'editorial_section'];
-const nonContentKeys = new Set([...assignmentKeys, ...creditKeys, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory', 'contributor_names']);
+const nonContentKeys = new Set([...editorialAssignmentFields, ...editorialCreditFields, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory', 'contributor_names']);
 const aiDeclarationKeys = new Set(['ai_assistance', 'ai_assisted']);
 
 function canonical(value: unknown): unknown {
@@ -160,7 +158,7 @@ export async function prepareEditorialDocument({
   if (!statuses.includes(status)) throw new ArticleInputError('Invalid review status.');
   if (!old && !editor && (!author || status !== 'pitch')) throw new ArticleInputError('Only authors may create a pitch.');
 
-  for (const key of assignmentKeys) {
+  for (const key of editorialAssignmentFields) {
     const normalize = key === 'active_author' || key === 'assigned_editor' ? name : names;
     const next = normalize(data[key]);
     const prior = normalize(before[key]);
@@ -202,7 +200,7 @@ export async function prepareEditorialDocument({
     }
   }
 
-  for (const key of creditKeys) {
+  for (const key of editorialCreditFields) {
     const prior = names(before[key]);
     const next = names(data[key]);
     if (!editor && !same(prior, next)) throw new ArticleInputError('Only editors may change contribution credits.');

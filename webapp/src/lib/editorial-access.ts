@@ -62,6 +62,8 @@ export function canEditEditorialMetadata(data: { editorial_division?: unknown; e
 
 export const editorialUserId = /^user_[A-Za-z0-9]{1,100}$/;
 export const assignmentRoles = ['author', 'student_reviewer', 'reviewer'] as const;
+export const editorialAssignmentFields = ['active_author', 'assigned_editor', 'assigned_student_reviewers', 'assigned_reviewers'] as const;
+export const editorialCreditFields = ['authors', 'editors'] as const;
 
 export function assignmentRoleMask(roles: readonly string[]) {
   return assignmentRoles.reduce((mask, role, index) => roles.includes(role) ? mask | (1 << index) : mask, 0);

@@ -57,6 +57,7 @@ import { RevisionOptions, RevisionHistoryControls, revisionValue, useArticleRevi
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { citationErrors, validateCitationDocument } from '@/lib/citations';
 import { contributorIds, latestArticleReview, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
+import { editorialAssignmentFields, editorialCreditFields } from '@/lib/editorial-access';
 import type { ArticlePublication } from '@/lib/article-publication';
 import {
   HighlightPickerDropdown,
@@ -520,6 +521,13 @@ export default function Editor({
 
   function applyWorkingDocument({ data, content }: ArticleDocument) {
     if (!editor) throw new Error('The article editor is still loading.');
+    // Imported and recovered edits use the current saved editorial state.
+    const retainedFields = ['review_history', 'student_reviewers', 'reviewers', 'last_medical_review', 'contributor_names', 'media_inventory'];
+    if (!isEditor) retainedFields.push(...editorialAssignmentFields, ...editorialCreditFields, 'review_status');
+    for (const key of retainedFields) {
+      if (Object.hasOwn(savedDocument.data, key)) data[key] = savedDocument.data[key];
+      else delete data[key];
+    }
     const restoredBody = stripArticleTitle(content, data.title);
     if (rawMode) {
       setRawMarkdown(rawMarkdownBody(restoredBody));
@@ -556,11 +564,6 @@ export default function Editor({
 
   function importMarkdown({ data, content }: ArticleDocument) {
     if (!canImportMarkdown) throw new Error('Finish or save your open edits before importing.');
-    // These values are derived from the current saved revision, not the pasted copy.
-    for (const key of ['review_history', 'student_reviewers', 'reviewers', 'last_medical_review', 'contributor_names', 'media_inventory']) {
-      if (Object.hasOwn(savedDocument.data, key)) data[key] = savedDocument.data[key];
-      else delete data[key];
-    }
     if (data.review_status === 'published') data.review_status = 'drafting';
     applyWorkingDocument({ data, content });
   }
