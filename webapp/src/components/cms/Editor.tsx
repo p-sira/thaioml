@@ -1965,9 +1965,6 @@ export default function Editor({
                       )}
                     </button>
                   </div>
-                  <p className="text-xs text-foreground-muted mt-1">
-                    Click the ✨ to auto-suggest based on the title.
-                  </p>
                   {canEditContent && snomedCandidates.length > 1 && <div className="mt-2 space-y-2 text-sm">
                     <p>Select the intended SNOMED CT concept.</p>
                     <SnomedCandidateList candidates={snomedCandidates} onSelect={candidate => {
