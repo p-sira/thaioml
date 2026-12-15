@@ -77,6 +77,7 @@ import {
   Italic,
   Strikethrough,
   Code,
+  FileInput,
   Heading2,
   Heading3,
   List,
@@ -1436,8 +1437,16 @@ export default function Editor({
 
           {/* Right Toolbar: Actions & Panels */}
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 ml-auto">
-            {canEditContent && !previewMode && !diffMode && <Button size="sm" variant="secondary" className="border border-border" disabled={!canImportMarkdown}
-              title={hasUnsavedChanges ? 'Save your open edits before importing' : 'Import a complete article Markdown document'} onClick={() => setImportOpen(true)}>Import Markdown</Button>}
+            {canEditContent && !previewMode && !diffMode && <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              disabled={!canImportMarkdown}
+              className="px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 text-foreground-muted hover:text-foreground hover:bg-background"
+              title={hasUnsavedChanges ? 'Save your open edits before importing' : 'Import a complete article Markdown document'}
+            >
+              <FileInput className="w-4 h-4" />
+              <span>Import Markdown</span>
+            </button>}
             {!previewMode && !diffMode && <button
               type="button"
               onClick={toggleMarkdownMode}
