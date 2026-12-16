@@ -21,6 +21,7 @@ import {
   preDeclarationRevisionFingerprints, type EditorialSaveRequest,
 } from '@/lib/editorial-review';
 import { latestArticleReview } from '@/lib/editorial';
+import { readProfileCredentials } from '@/lib/user-profile';
 import { editorialWorkflow } from '@/lib/editorial-workflow';
 import type { ArticleComparison, ArticleComparisonBase, ArticleRevisionPage } from '@/lib/article-comparison';
 import type { PublishedVersion } from '@/lib/article-publication-index';
@@ -109,13 +110,13 @@ async function editorialUser() {
   return { user, actor };
 }
 
-async function reviewerRoles(userId: string) {
+async function readContributorAccount(userId: string) {
   const client = await clerkClient();
   const user = await client.users.getUser(userId).catch(error => {
     if (upstreamStatus(error) === 404) throw new ArticleInputError('The selected reviewer’s account no longer exists. Update the reviewer assignment.');
     throw error;
   });
-  return rolesFromMetadata(user.publicMetadata);
+  return { roles: rolesFromMetadata(user.publicMetadata), credentials: readProfileCredentials(user.privateMetadata ?? {}) };
 }
 
 async function withContributorNames(previous: ArticleDocument | null, { data, content: body }: ArticleDocument) {
@@ -445,7 +446,11 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
     report('validate contributor and review details');
     const inventory = mediaInventory(previous?.data.media_inventory);
     validateArticleMedia(proposed.content, articleSlug(filePath), inventory, previous?.content ?? '');
-    const prepared = await prepareEditorialDocument({ previous, proposed, actor, request: reviewRequest, fromPublished: Boolean(initial.sha && !initial.draftSha), reviewerRoles, reviewSourceCommit: head });
+    const prepared = await prepareEditorialDocument({ previous, proposed, actor, request: reviewRequest, fromPublished: Boolean(initial.sha && !initial.draftSha),
+      contributorAccount: id => id === user.id
+        ? Promise.resolve({ roles: actor.roles, credentials: readProfileCredentials(user.privateMetadata ?? {}) })
+        : readContributorAccount(id),
+      reviewSourceCommit: head });
     const canonical = await withContributorNames(previous, withMediaInventory(prepared, inventory));
     if (initial.draftSha && canonical === initial.content) {
       return { success: true, content: canonical, sha: initial.draftSha, mediaRevision: comparisonMediaRevision(repository, actor.userId, filePath, head, canonical) };
@@ -643,7 +648,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
     const slug = articleSlug(oldPath);
     const inventory = mediaInventory(previous?.data.media_inventory);
     const publishedInventory = publicationMedia(proposed.content, slug, inventory, previous?.content ?? '');
-    const prepared = await prepareEditorialDocument({ previous, proposed, actor, publishing: true, overridePublication: override, reviewerRoles });
+    const prepared = await prepareEditorialDocument({ previous, proposed, actor, publishing: true, overridePublication: override, contributorAccount: readContributorAccount });
     const canonical = await withContributorNames(previous, withMediaInventory(prepared, publishedInventory));
     const identity = commitIdentity(user);
 

@@ -647,7 +647,7 @@ describe('Editor revision and recovery', () => {
     expect(proposed.content).toBe(body);
     expect(proposed.data).toMatchObject({ ...saved, title: older.title });
     await expect(prepareEditorialDocument({ previous: parseArticleDocument(source), proposed,
-      actor: { userId: author.id, roles: ['author'] }, reviewerRoles: async () => ['reviewer'] })).resolves.toBeDefined();
+      actor: { userId: author.id, roles: ['author'] }, contributorAccount: async () => ({ roles: ['reviewer'] }) })).resolves.toBeDefined();
   });
 
   it('rejects incomplete or malformed imports without replacing the open article', async () => {

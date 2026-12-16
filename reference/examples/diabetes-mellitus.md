@@ -38,6 +38,8 @@ contributor_names:
 student_reviewers: []
 reviewers: []
 review_history: []
+# A completed qualified review records verified credentials in its review history entry.
+# Studio derives reviewer_qualifications when those credentials apply to the current revision.
 comments:
   - id: comment_example_open
     createdAt: '2026-10-11T12:00:00Z'

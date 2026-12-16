@@ -8,6 +8,7 @@ import { CONTRIBUTION_ASSET_DIRECTORY } from './src/lib/contributions';
 import { editorialUserId } from './src/lib/editorial-access';
 import { buildArticlePublicationData, publicArticleHistory } from './src/lib/article-publication-index';
 import { buildPublishedArticleCatalog } from './src/lib/published-article-catalog';
+import { credentialsSchema } from './src/lib/user-profile';
 import { defineDocs, defineConfig } from 'fumadocs-mdx/config';
 import { remarkThaiOMLLinker } from './src/lib/remark-thaioml-linker';
 import { remarkCitations } from './src/lib/remark-citations';
@@ -78,6 +79,7 @@ export const { docs, meta } = defineDocs({
       authors: creditedUsers,
       student_reviewers: creditedUsers,
       reviewers: creditedUsers,
+      reviewer_qualifications: z.record(z.string().regex(editorialUserId), credentialsSchema).optional(),
       editors: creditedUsers,
       contributor_names: z.record(z.string().regex(editorialUserId), z.string()).optional(),
       last_medical_review: z.string().optional(),

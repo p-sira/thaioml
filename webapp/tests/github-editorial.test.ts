@@ -1097,7 +1097,11 @@ describe('Editorial server actions', () => {
 
   it('records the qualified reviewer on the server and publishes the saved approval', async () => {
     signIn('sira', ['editor', 'author']);
-    getUser.mockResolvedValue({ publicMetadata: { roles: ['reviewer'] } });
+    const qualifications = { verifiedMD: true, specialties: ['Internal Medicine'] };
+    getUser.mockResolvedValue({
+      publicMetadata: { roles: ['reviewer'] },
+      privateMetadata: { thaiomlCredentials: qualifications, unrelated: 'Private profile data' },
+    });
     const result = await saveMarkdownFile(draftPath, draft, 'Record review', 'saved-sha', request);
     expect(result.sha).toBe(gitBlobSha(Buffer.from(result.content)));
     expect(createBlob).not.toHaveBeenCalled();
@@ -1105,7 +1109,12 @@ describe('Editorial server actions', () => {
       { path: draftPath, mode: '100644', type: 'blob', content: result.content },
     ] }));
     expect(getTree.mock.calls.map(([{ tree_sha }]) => tree_sha)).toEqual(['editorial']);
-    expect(matter(result.content).data).toMatchObject({ reviewers: ['user_prof'], review_status: 'approved' });
+    expect(matter(result.content).data).toMatchObject({
+      reviewers: ['user_prof'], review_status: 'approved',
+      review_history: [{ reviewer: 'user_prof', recorded_by: 'user_sira', qualifications }],
+      reviewer_qualifications: { user_prof: qualifications },
+    });
+    expect(result.content).not.toContain('Private profile data');
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', base_tree: 'next-tree', tree: [
       expect.objectContaining({ path: shardPath(0), content: expect.stringContaining('"review_status":"approved"') }),
       expect.objectContaining({ path: manifestPath }),
@@ -1117,8 +1126,14 @@ describe('Editorial server actions', () => {
       if (path.endsWith('.md')) return stored(result.content, 'next-sha');
       throw { status: 404 };
     });
+    getUser.mockResolvedValue({
+      publicMetadata: { roles: ['reviewer'] },
+      privateMetadata: { thaiomlCredentials: { verifiedMD: true, specialties: ['Cardiology'] } },
+    });
     const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(result.content, 'published'), 'Publish', 'next-sha', 'next-sha');
-    expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: ['user_prof'] });
+    expect(matter(published.content).data).toMatchObject({
+      review_status: 'published', reviewers: ['user_prof'], reviewer_qualifications: { user_prof: qualifications },
+    });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
       { path: articlePath, mode: '100644', type: 'blob', content: published.content },
       { path: draftPath, mode: '100644', type: 'blob', sha: null },

@@ -1,3 +1,4 @@
+import type { ProfileCredentials } from './user-profile';
 import { contributorIds } from './editorial';
 
 interface ArticleCreditMetadata {
@@ -6,6 +7,7 @@ interface ArticleCreditMetadata {
   authors?: unknown;
   student_reviewers?: unknown;
   reviewers?: unknown;
+  reviewer_qualifications?: Record<string, ProfileCredentials>;
   editors?: unknown;
   last_medical_review?: unknown;
   contributor_names?: Record<string, string>;

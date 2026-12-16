@@ -12,6 +12,7 @@ import { canAccessEditorialMetadata, canEditEditorialMetadata, isEditorialRole, 
 import { ARTICLE_STATUSES, articleReviewHistory, type ReviewRecord } from './editorial';
 import { editorialWorkflow, transitionTargets, type EditorialTransition } from './editorial-workflow';
 import { aiAssistanceDeclaration, isAiAssistance, normalizeAiAssistance } from './ai-assistance';
+import { credentialsSchema, type ProfileCredentials } from './user-profile';
 import { articleCommentMark, stripArticleCommentMarks } from './article-comment-markdown';
 
 export type ReviewKind = 'student' | 'professional';
@@ -25,7 +26,7 @@ export type EditorialSaveRequest = ReviewRequest | EditorialTransition;
 
 const statuses = new Set<unknown>(ARTICLE_STATUSES.map(([status]) => status));
 const pitchFields = ['title', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance'] as const;
-const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review'];
+const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review', 'reviewer_qualifications'];
 const folderKeys = ['editorial_division', 'editorial_section'];
 const nonContentKeys = new Set([...editorialAssignmentFields, ...editorialCreditFields, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory', 'contributor_names']);
 const aiDeclarationKeys = new Set(['ai_assistance', 'ai_assisted']);
@@ -184,7 +185,7 @@ export function canAccessEditorialDocument(content: string, actor: EditorialActo
  * The caller supplies a role lookup for the selected reviewer (including proxies).
  */
 export async function prepareEditorialDocument({
-  previous: old, proposed, actor, request, publishing = false, overridePublication = false, fromPublished = false, reviewerRoles,
+  previous: old, proposed, actor, request, publishing = false, overridePublication = false, fromPublished = false, contributorAccount,
   now = new Date(), reviewSourceCommit,
 }: {
   previous: ArticleDocument | null;
@@ -194,7 +195,7 @@ export async function prepareEditorialDocument({
   publishing?: boolean;
   overridePublication?: boolean;
   fromPublished?: boolean;
-  reviewerRoles: (userId: string) => Promise<string[]>;
+  contributorAccount: (userId: string) => Promise<{ roles: string[]; credentials?: ProfileCredentials }>;
   now?: Date;
   reviewSourceCommit?: string;
 }): Promise<ArticleDocument> {
@@ -250,7 +251,7 @@ export async function prepareEditorialDocument({
   if (!old && data.active_author !== actor.userId) throw new ArticleInputError('Start a pitch as its proposer.');
   if (transition?.action === 'start_revision' || transition?.action === 'accept') {
     const activeAuthor = String(data.active_author);
-    const roles = activeAuthor === actor.userId ? actor.roles : activeAuthor ? await reviewerRoles(activeAuthor) : [];
+    const roles = activeAuthor === actor.userId ? actor.roles : activeAuthor ? (await contributorAccount(activeAuthor)).roles : [];
     if (!roles.includes('author')) throw new ArticleInputError('Assign an account with the author role first.');
   }
   // Folder placement is editorial organization, not a medical review of the
@@ -304,7 +305,7 @@ export async function prepareEditorialDocument({
       if (authors.includes(userId) || data.active_author === userId) {
         throw new ArticleInputError('Authors cannot be assigned to review their own article.');
       }
-      const roles = userId === actor.userId ? actor.roles : await reviewerRoles(userId);
+      const roles = userId === actor.userId ? actor.roles : (await contributorAccount(userId)).roles;
       if (!roles.includes(role)) throw new ArticleInputError(`${userId} does not have the required review role.`);
     }
     // A reviewer who subsequently becomes an author is no longer assigned
@@ -396,16 +397,23 @@ export async function prepareEditorialDocument({
       throw new ArticleInputError('An explicit review confirmation is required.');
     }
     const reviewer = review.reviewer;
-    if (!editor && reviewer !== actor.userId) throw new ArticleInputError('Only an editor may record a proxy review.');
+    if (reviewer !== actor.userId) {
+      if (review.kind === 'student') throw new ArticleInputError('Student reviewers must confirm their own reviews.', 403);
+      if (!editor) throw new ArticleInputError('Only an editor may record a proxy review.', 403);
+    }
     const assigned = review.kind === 'student' ? studentAssignments : professionalAssignments;
     const priorAssigned = names(before[review.kind === 'student' ? 'assigned_student_reviewers' : 'assigned_reviewers']);
     if (!assigned.includes(reviewer) || !priorAssigned.includes(reviewer)) throw new ArticleInputError('The reviewer must be assigned before recording review.');
     const role = review.kind === 'student' ? 'student_reviewer' : 'reviewer';
-    const roles = reviewer === actor.userId ? actor.roles : await reviewerRoles(reviewer);
+    const account = review.kind === 'professional' || reviewer !== actor.userId
+      ? await contributorAccount(reviewer)
+      : { roles: actor.roles };
+    const roles = reviewer === actor.userId ? actor.roles : account.roles;
     if (!roles.includes(role)) throw new ArticleInputError('The reviewer does not have the required review role.');
     const current = currentRevision();
     if (!records.some(record => record.kind === review.kind && record.reviewer === reviewer && matchesCurrentReview(record))) {
       const record: ReviewRecord = { reviewer, kind: review.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.userId };
+      if (review.kind === 'professional' && account.credentials) record.qualifications = account.credentials;
       if (reviewSourceCommit && /^[a-f0-9]{40}$/.test(reviewSourceCommit)) record.source_commit = reviewSourceCommit;
       records.push(record);
     }
@@ -428,6 +436,12 @@ export async function prepareEditorialDocument({
   data.review_history = records;
   data.student_reviewers = [...new Set(currentReviews.filter(record => record.kind === 'student').map(record => record.reviewer))];
   data.reviewers = [...new Set(formal.map(record => record.reviewer))];
+  const qualifications = Object.fromEntries(formal.flatMap(record => {
+    const snapshot = credentialsSchema.safeParse(record.qualifications);
+    return snapshot.success ? [[record.reviewer, snapshot.data] as const] : [];
+  }));
+  if (Object.keys(qualifications).length) data.reviewer_qualifications = qualifications;
+  else delete data.reviewer_qualifications;
   if (formal.length) data.last_medical_review = formal.map(record => record.reviewed_at).sort().at(-1)!.slice(0, 10);
   else delete data.last_medical_review;
   return { content: body, data };

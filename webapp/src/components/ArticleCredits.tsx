@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Fragment, useId, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { reviewQualificationLabel } from '@/lib/user-profile';
 import { getArticleCredits } from '@/lib/article-credits';
 import { aiAssistanceDeclaration, aiAssistanceDisclosure } from '@/lib/ai-assistance';
 import type { ArticlePublication } from '@/lib/article-publication';
@@ -25,14 +26,20 @@ export default function ArticleCredits({ metadata, publication, compact = false,
           <div key={label}>
             <dt className="inline font-medium text-foreground">{label}: </dt>
             <dd className="inline">
-              {names.map((id, index) => (
-                <Fragment key={id}>
-                  {index > 0 && ', '}
-                  <Link href={`/user/${encodeURIComponent(id)}`} prefetch={false} className="underline underline-offset-2 hover:text-accent">
-                    {metadata.contributor_names?.[id] || 'Contributor'}
-                  </Link>
-                </Fragment>
-              ))}
+              {names.map((id, index) => {
+                const qualification = label === 'Reviewers'
+                  ? reviewQualificationLabel(metadata.reviewer_qualifications?.[id])
+                  : undefined;
+                return (
+                  <Fragment key={id}>
+                    {index > 0 && ', '}
+                    <Link href={`/user/${encodeURIComponent(id)}`} prefetch={false} className="underline underline-offset-2 hover:text-accent">
+                      {metadata.contributor_names?.[id] || 'Contributor'}
+                    </Link>
+                    {qualification && <span> ({qualification})</span>}
+                  </Fragment>
+                );
+              })}
             </dd>
           </div>
         ))}

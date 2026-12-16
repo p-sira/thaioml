@@ -78,7 +78,7 @@ it.each([
   expect(proposed.data.editorial_division).toEqual(['Medicine']);
   if (metadata.editorialSections) expect(proposed.data.editorial_section).toEqual(['Medicine / Cardiology']);
   await expect(prepareEditorialDocument({ previous: null, proposed,
-    actor: editorialActor(id, metadata), reviewerRoles: async () => [] })).resolves.toMatchObject({
+    actor: editorialActor(id, metadata), contributorAccount: async () => ({ roles: [] }) })).resolves.toMatchObject({
     data: { review_status: 'pitch', active_author: id },
   });
 });

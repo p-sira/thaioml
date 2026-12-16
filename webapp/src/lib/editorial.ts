@@ -1,3 +1,4 @@
+import type { ProfileCredentials } from './user-profile'
 import { editorialUserId } from './editorial-access'
 import { ARTICLE_PAGE_SIZE } from './article-pagination'
 
@@ -33,6 +34,7 @@ export interface ArticleData {
   student_reviewers?: string[]
   reviewers?: string[]
   review_history?: ReviewRecord[]
+  reviewer_qualifications?: Record<string, ProfileCredentials>
   last_medical_review?: string
 }
 
@@ -45,6 +47,7 @@ export interface ReviewRecord {
   reviewed_at: string
   recorded_by: string
   source_commit?: string
+  qualifications?: ProfileCredentials
 }
 
 export function articleReviewHistory(value: unknown): ReviewRecord[] {

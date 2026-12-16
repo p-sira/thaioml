@@ -41,6 +41,13 @@ export const credentialsSchema = z.strictObject({
 export type PublicProfile = z.infer<typeof publicProfileSchema>
 export type ProfileCredentials = z.infer<typeof credentialsSchema>
 
+export function reviewQualificationLabel(value: unknown): string | undefined {
+  const credential = credentialsSchema.safeParse(value)
+  if (!credential.success || !credential.data.verifiedMD) return
+  const { specialties } = credential.data
+  return specialties.length ? `Board-certified in ${specialties.join(', ')}` : 'Verified MD'
+}
+
 export function readPublicProfile(metadata: Record<string, unknown>): PublicProfile {
   let profile = metadata.thaiomlProfile
   if (profile && typeof profile === 'object' && 'contactEmail' in profile) {

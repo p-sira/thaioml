@@ -79,6 +79,8 @@ import { CommentMark } from "./extensions/CommentMark";
 import { preserveCommentMarkdown } from "./preserve-comment-markdown";
 import { articleCommentMark, stripArticleCommentMarks } from "@/lib/article-comment-markdown";
 import UserAutocomplete from "./UserAutocomplete";
+import { reviewQualificationLabel } from "@/lib/user-profile";
+import ReviewConfirmation from "./ReviewConfirmation";
 import CommentsSidebar from "./comments/CommentsSidebar";
 import LinkDialog from "./LinkDialog";
 import { MessageDialog, Modal } from "@/components/ui/Modal";
@@ -152,7 +154,6 @@ import {
   ARTICLE_STATUSES,
   contributorIds,
   latestArticleReview,
-  type ReviewKind,
   type ReviewRecord,
 } from "@/lib/editorial";
 import {
@@ -507,9 +508,6 @@ export default function Editor({
     [revisionPair],
   );
   const richMode = !rawMode && !previewMode && !diffMode;
-  const [reviewKind, setReviewKind] = useState<ReviewKind>("professional");
-  const [reviewer, setReviewer] = useState("");
-  const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [overrideStatus, setOverrideStatus] = useState<ArticleStatus | "">("");
 
   // Normalize currentUser into CurrentUserInfo object
@@ -1146,6 +1144,7 @@ export default function Editor({
     // Imported and recovered edits use the current saved editorial state.
     const retainedFields = [
       "review_history",
+      "reviewer_qualifications",
       "student_reviewers",
       "reviewers",
       "last_medical_review",
@@ -1174,7 +1173,6 @@ export default function Editor({
     }
     setFrontmatter(data);
     setComments(Array.isArray(data.comments) ? data.comments : []);
-    setReviewConfirmed(false);
     handleCancelPendingComment();
     setActiveCommentId(null);
     citationRange.current = null;
@@ -1295,49 +1293,32 @@ export default function Editor({
   const professionalAssignments = contributorIds(
     frontmatter.assigned_reviewers,
   );
-  const independentReviewer = (name: string) =>
-    !contributorIds(frontmatter.active_author).includes(name) &&
-    !contributorIds(frontmatter.authors).includes(name);
-  const studentCandidates = studentAssignments.filter(
-    (name) =>
-      independentReviewer(name) &&
-      (isEditor || (isStudentReviewer && name === normalizedUser.id)),
-  );
-  const professionalCandidates = professionalAssignments.filter(
-    (name) =>
-      independentReviewer(name) &&
-      (isEditor || (isReviewer && name === normalizedUser.id)),
-  );
-  const effectiveReviewKind =
-    reviewKind === "professional" && professionalCandidates.length === 0
-      ? "student"
-      : reviewKind === "student" && studentCandidates.length === 0
-        ? "professional"
-        : reviewKind;
-  const reviewCandidates =
-    effectiveReviewKind === "student"
-      ? studentCandidates
-      : professionalCandidates;
-  const selectedReviewer = reviewCandidates.includes(reviewer)
-    ? reviewer
-    : reviewCandidates.length === 1
-      ? reviewCandidates[0]
-      : "";
+  const reviewData = savedDocument.data;
+  const savedAuthors = contributorIds(reviewData.authors);
+  const savedActiveAuthor = contributorIds(reviewData.active_author)[0];
+  const independentReviewer = (id: string) => id !== savedActiveAuthor && !savedAuthors.includes(id);
+  const qualifiedReviewers = contributorIds(reviewData.assigned_reviewers).filter(independentReviewer);
+  const studentReviewers = contributorIds(reviewData.assigned_student_reviewers).filter(independentReviewer);
+  const ownReviews = [
+    ...(isStudentReviewer && studentReviewers.includes(normalizedUser.id)
+      ? [{ kind: "student" as const, reviewer: normalizedUser.id, label: "Student review" }]
+      : []),
+    ...(!isEditor && isReviewer && qualifiedReviewers.includes(normalizedUser.id)
+      ? [{ kind: "professional" as const, reviewer: normalizedUser.id, label: "Qualified review" }]
+      : []),
+  ];
   const activeAuthorCredited = contributorIds(frontmatter.authors).includes(
     contributorIds(frontmatter.active_author)[0],
   );
   const declarationComplete = aiAssistanceDeclaration(frontmatter) !== "unknown";
-  const canRecordReview =
-    workflow.recordReview &&
-    !hasUnsavedChanges &&
-    !isSaving &&
-    !saveConflict &&
-    !isLinking &&
-    !isSuggesting &&
-    Boolean(selectedReviewer) &&
-    reviewConfirmed &&
-    activeAuthorCredited &&
-    (workflow.status === "approved" || declarationComplete);
+  const reviewGuidance = hasUnsavedChanges
+    ? "Save the article before recording a review."
+    : !activeAuthorCredited
+      ? "Credit the active author before recording a review."
+      : workflow.status === "in_review" && !declarationComplete
+        ? "The active author needs to complete the AI declaration in Drafting."
+        : undefined;
+  const canRecordReview = workflow.recordReview && !reviewGuidance;
   const canRejectRevision =
     isEditor &&
     isStaged &&
@@ -2066,7 +2047,6 @@ export default function Editor({
         setComments(
           Array.isArray(canonical.data.comments) ? canonical.data.comments : [],
         );
-        setReviewConfirmed(false);
         setOverrideStatus("");
         setSaveSuccess(true);
       }
@@ -2530,7 +2510,7 @@ export default function Editor({
         )}
         {!diffMode && (
           <section aria-label="Article workflow" className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-sm">
-            <span className="article-status rounded-full bg-surface px-2 py-1 font-semibold" data-status={String(workflow.status)}>
+            <span aria-live="polite" className="article-status rounded-full bg-surface px-2 py-1 font-semibold" data-status={String(workflow.status)}>
               {stageLabel}
             </span>
             {transitions.filter(({ available }) => available).map(({ action, label, disabled, hint }) => (
@@ -2555,119 +2535,53 @@ export default function Editor({
               </span>
             )}
             {workflow.override && (
-              <details className="text-xs">
-                <summary className="cursor-pointer px-2 py-1 font-medium">Override stage</summary>
-                <div className="flex items-center gap-2 py-1">
-                  <select aria-label="Override destination" value={overrideStatus}
-                    className="rounded border border-border bg-background p-1"
-                    onChange={(event) => setOverrideStatus(event.target.value as ArticleStatus | "")}>
-                    <option value="">Select stage</option>
-                    {ARTICLE_STATUSES.filter(([value]) => value !== workflow.status).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                  <button type="button" className="rounded border border-border px-2 py-1 disabled:opacity-50"
-                    disabled={workflowBusy || hasUnsavedChanges || !overrideStatus ||
-                      (!declarationComplete && ["in_review", "approved", "published"].includes(overrideStatus))}
-                    onClick={() => {
-                      if (overrideStatus === "published") return handleSave(undefined, "override");
-                      if (overrideStatus) return handleSave({ action: "override", status: overrideStatus });
-                    }}>
-                    Apply override
-                  </button>
-                </div>
-              </details>
-            )}
-            {workflow.recordReview && (studentCandidates.length > 0 || professionalCandidates.length > 0) && (
-              <details className="w-full space-y-2 rounded-md border border-border p-3">
-                <summary className="cursor-pointer text-sm font-semibold">
-                  Review confirmation
-                </summary>
-                <label className="block text-sm font-medium">
-                  Review type
-                  <select
-                    className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal"
-                    value={effectiveReviewKind}
-                    onChange={(event) => {
-                      setReviewKind(event.target.value as ReviewKind);
-                      setReviewer("");
-                      setReviewConfirmed(false);
-                    }}
-                  >
-                    {studentCandidates.length > 0 && (
-                      <option value="student">Student review</option>
-                    )}
-                    {professionalCandidates.length > 0 && (
-                      <option value="professional">Formal review</option>
-                    )}
-                  </select>
-                </label>
-                <label className="block text-sm font-medium">
-                  Reviewer
-                  <select
-                    className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal"
-                    value={selectedReviewer}
-                    onChange={(event) => {
-                      setReviewer(event.target.value);
-                      setReviewConfirmed(false);
-                    }}
-                  >
-                    <option value="">Select assigned reviewer</option>
-                    {reviewCandidates.map((name) => (
-                      <option key={name} value={name}>
-                        {contributorLabel(name)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={reviewConfirmed}
-                    onChange={(event) =>
-                      setReviewConfirmed(event.target.checked)
-                    }
-                    disabled={
-                      !selectedReviewer ||
-                      hasUnsavedChanges ||
-                      !savedSha ||
-                      !isStaged
-                    }
-                  />
-                  {selectedReviewer && selectedReviewer !== normalizedUser.id
-                    ? `I received verbal or written confirmation from ${contributorLabel(selectedReviewer)} that they reviewed this exact saved revision.`
-                    : "I confirm that I have reviewed this exact saved revision."}
-                </label>
-                {hasUnsavedChanges && (
-                  <p className="text-xs text-foreground-muted">
-                    Save the article before recording a review.
-                  </p>
-                )}
-                {workflow.status === "in_review" && !declarationComplete && (
-                  <p className="text-xs text-foreground-muted">
-                    The active author needs to complete the AI declaration in Drafting.
-                  </p>
-                )}
-                {!activeAuthorCredited && (
-                  <p className="text-xs text-foreground-muted">
-                    Credit the active author before recording a review.
-                  </p>
-                )}
-                <button
-                  type="button"
-                  disabled={!canRecordReview}
-                  onClick={() =>
-                    handleSave({
-                      kind: effectiveReviewKind,
-                      reviewer: selectedReviewer,
-                      confirmed: true,
-                    })
-                  }
-                  className="w-full rounded-md bg-foreground text-background px-3 py-2 text-sm font-semibold disabled:opacity-50"
-                >
-                  Confirm review
+              <div role="group" aria-label="Override stage" className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1 text-xs">
+                <span className="font-medium">Override stage</span>
+                <select aria-label="Override destination" value={overrideStatus}
+                  className="rounded border border-border bg-background p-1"
+                  onChange={(event) => setOverrideStatus(event.target.value as ArticleStatus | "")}>
+                  <option value="">Select stage</option>
+                  {ARTICLE_STATUSES.filter(([value]) => value !== workflow.status).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+                <button type="button" className="rounded border border-border px-2 py-1 disabled:opacity-50"
+                  disabled={workflowBusy || hasUnsavedChanges || !overrideStatus ||
+                    (!declarationComplete && ["in_review", "approved", "published"].includes(overrideStatus))}
+                  onClick={() => {
+                    if (overrideStatus === "published") return handleSave(undefined, "override");
+                    if (overrideStatus) return handleSave({ action: "override", status: overrideStatus });
+                  }}>
+                  Apply override
                 </button>
-              </details>
+                {hasUnsavedChanges && (
+                  <span className="text-foreground-muted">Save your edits before applying an override.</span>
+                )}
+              </div>
+            )}
+            {workflow.recordReview && ownReviews.length > 0 && (
+              <ReviewConfirmation
+                key={`own-${savedSha}`}
+                recording={false}
+                options={ownReviews}
+                disabled={workflowBusy || !canRecordReview}
+                guidance={reviewGuidance}
+                currentUserId={normalizedUser.id}
+                onConfirm={handleSave}
+              />
+            )}
+            {workflow.recordReview && isEditor && qualifiedReviewers.length > 0 && (
+              <ReviewConfirmation
+                key={`qualified-${savedSha}`}
+                recording
+                options={qualifiedReviewers.map(id => ({
+                  kind: "professional", reviewer: id, label: contributorLabel(id),
+                }))}
+                disabled={workflowBusy || !canRecordReview}
+                guidance={reviewGuidance}
+                currentUserId={normalizedUser.id}
+                onConfirm={handleSave}
+              />
             )}
           </section>
         )}
@@ -4550,10 +4464,11 @@ export default function Editor({
                       className="border-b border-border pb-2"
                     >
                       <div className="font-medium">
-                        {contributorLabel(record.reviewer)} ·{" "}
-                        {record.kind === "student"
-                          ? "Student review"
-                          : "Formal review"}
+                        {[
+                          contributorLabel(record.reviewer),
+                          record.kind === "student" ? "Student review" : "Formal review",
+                          reviewQualificationLabel(record.qualifications),
+                        ].filter(Boolean).join(" · ")}
                       </div>
                       <div>
                         {record.reviewed_at} · Recorded by{" "}

@@ -62,6 +62,21 @@ describe('Public article credits', () => {
     expect(credits.getByText('2026-12-12')).toHaveAttribute('datetime', '2026-12-12');
   });
 
+  it('shows recorded qualifications alongside the credited reviewer only', () => {
+    render(<ArticleCredits metadata={{
+      contributor_names: { user_professor: 'Professor', user_legacy: 'Legacy reviewer' },
+      reviewers: ['user_professor', 'user_legacy'],
+      reviewer_qualifications: {
+        user_professor: { verifiedMD: true, specialties: ['Internal Medicine'] },
+        user_uncredited: { verifiedMD: true, specialties: ['Cardiology'] },
+      },
+    }} />);
+    const credits = within(screen.getByRole('contentinfo', { name: 'Article credits' }));
+    expect(credits.getByText('(Board-certified in Internal Medicine)')).toBeInTheDocument();
+    expect(credits.getByRole('link', { name: 'Legacy reviewer' })).toBeInTheDocument();
+    expect(credits.queryByText(/Cardiology/)).not.toBeInTheDocument();
+  });
+
   it('omits reviewer credits for authors and empty categories', () => {
     render(<ArticleCredits metadata={{
       contributor_names: { user_Sira: 'Sira', user_kk: 'KK', user_student: 'Student', user_professor: 'Professor', user_editor: 'Editor' },

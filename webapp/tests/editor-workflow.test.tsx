@@ -34,7 +34,7 @@ describe('Editor editorial workflow', () => {
       expect(proposed.data.comments[0].status).toBe('resolved');
     }
     await expect(prepareEditorialDocument({ previous: parseArticleDocument(source), proposed,
-      actor: { userId: reviewer.id, roles: ['reviewer'] }, reviewerRoles: async () => ['reviewer'] })).resolves.toBeDefined();
+      actor: { userId: reviewer.id, roles: ['reviewer'] }, contributorAccount: async () => ({ roles: ['reviewer'] }) })).resolves.toBeDefined();
   });
 
   it('anchors the comment to the original passage after edits and a selection change', async () => {
@@ -256,8 +256,10 @@ describe('Editor editorial workflow', () => {
     jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({ success: true, content: canonical, sha: 'approved-sha' });
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    fireEvent.click(screen.getByText('Review confirmation'));
-    const record = screen.getByRole('button', { name: 'Confirm review' });
+    fireEvent.click(screen.getByText('Record completed review'));
+    expect(screen.getByLabelText('Qualified reviewer')).toHaveValue('user_professor');
+    expect(screen.queryByRole('option', { name: /student/i })).not.toBeInTheDocument();
+    const record = screen.getByRole('button', { name: 'Record review' });
     expect(record).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /received verbal or written confirmation from Professor/i }));
     expect(record).toBeEnabled();
@@ -269,7 +271,8 @@ describe('Editor editorial workflow', () => {
     await waitFor(() => expect(screen.getByText('Review history (1)')).toBeInTheDocument());
     expect(screen.getByText('Ready for editorial check')).toBeInTheDocument();
     expect(screen.getByText('2026-12-12')).toBeInTheDocument();
-    expect(record).toBeDisabled();
+    fireEvent.click(screen.getByText('Record completed review'));
+    expect(screen.getByRole('button', { name: 'Record review' })).toBeDisabled();
   });
 
   it('lets an assigned student reviewer confirm their own review without enabling article editing', async () => {
@@ -278,8 +281,8 @@ describe('Editor editorial workflow', () => {
     expect(screen.getByTitle('Bold (Ctrl+B)')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     expect(screen.getByLabelText('Title')).toBeDisabled();
-    fireEvent.click(screen.getByText('Review confirmation'));
-    expect(screen.getByLabelText('Review type')).toHaveValue('student');
+    expect(screen.queryByText('Record completed review')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Confirm your review'));
     expect(screen.queryByRole('button', { name: 'Approve as editor' })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Professor' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: /I confirm that I have reviewed/i }));
@@ -288,6 +291,24 @@ describe('Editor editorial workflow', () => {
       'editorial/test.md', source, expect.any(String), 'draft-sha',
       { kind: 'student', reviewer: 'user_student', confirmed: true },
     ));
+  });
+
+  it('hides both review confirmation controls from the author and unassigned reviewers', () => {
+    const source = stringifyArticleDocument('Clinical content.', {
+      title: 'Draft', review_status: 'in_review', ai_assistance: 'none',
+      active_author: 'user_sira', authors: ['user_sira'],
+      assigned_reviewers: ['user_professor'], assigned_student_reviewers: ['user_student'],
+    });
+    const props = { initialContent: source, initialSha: 'saved', filePath: 'editorial/test.md' };
+    const { rerender } = render(<Editor {...props} currentUser="user_sira" isAuthor />);
+    expect(screen.queryByText('Record completed review')).not.toBeInTheDocument();
+    expect(screen.queryByText('Confirm your review')).not.toBeInTheDocument();
+    rerender(<Editor {...props} currentUser="user_unassigned" isReviewer />);
+    expect(screen.queryByText('Record completed review')).not.toBeInTheDocument();
+    expect(screen.queryByText('Confirm your review')).not.toBeInTheDocument();
+    rerender(<Editor {...props} currentUser="user_professor" isReviewer />);
+    expect(screen.queryByText('Record completed review')).not.toBeInTheDocument();
+    expect(screen.getByText('Confirm your review')).toBeInTheDocument();
   });
 
   it('lets an editor approve a saved article and then select Published without a reviewer', async () => {
@@ -304,14 +325,28 @@ describe('Editor editorial workflow', () => {
     );
   });
 
-  it('enables all stages for a senior editor with an assigned author', () => {
+  it('shows the override controls directly for senior editors and saves the selected stage in one action', async () => {
     const source = stringifyArticleDocument('Clinical content.\n', { title: 'Draft', review_status: 'pitch', active_author: 'user_sira', ai_assistance: 'none' });
-    render(<Editor initialContent={source} initialSha="draft-sha" filePath="editorial/test.md" isEditor canOverrideStage currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByText('Override stage'));
+    const props = { initialContent: source, initialSha: 'draft-sha', filePath: 'editorial/test.md', currentUser: mockCurrentUser, isEditor: true };
+    const { rerender } = render(<Editor {...props} />);
+    expect(screen.queryByRole('group', { name: 'Override stage' })).not.toBeInTheDocument();
+    rerender(<Editor {...props} canOverrideStage />);
+    const controls = within(screen.getByRole('group', { name: 'Override stage' }));
+    const destination = controls.getByRole('combobox', { name: 'Override destination' });
+    expect(destination).toBeVisible();
     for (const name of ['Accepted', 'Drafting', 'In review', 'Ready for editorial check', 'Published']) {
-      expect(screen.getByRole('option', { name })).toBeEnabled();
+      expect(controls.getByRole('option', { name })).toBeEnabled();
     }
-    expect(screen.getByRole('heading', { name: 'Draft' })).toBeVisible();
+    jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({
+      success: true, content: source.replace('review_status: pitch', 'review_status: drafting'), sha: 'overridden-sha',
+    });
+    fireEvent.change(destination, { target: { value: 'drafting' } });
+    fireEvent.click(controls.getByRole('button', { name: 'Apply override' }));
+    await waitFor(() => expect(screen.getByText('Drafting', { selector: '[data-status]' })).toBeVisible());
+    expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1);
+    expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
+      props.filePath, source, expect.any(String), props.initialSha, { action: 'override', status: 'drafting' },
+    );
   });
 
   it('closes the article tab only after publication is acknowledged', async () => {
@@ -334,7 +369,8 @@ describe('Editor editorial workflow', () => {
   it('requires a saved revision before recording reviews', () => {
     const source = '---\ntitle: Draft\nreview_status: in_review\nai_assistance: none\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\n---\n\nClinical content.\n';
     render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    expect(screen.queryByText('Review confirmation')).not.toBeInTheDocument();
+    expect(screen.queryByText('Record completed review')).not.toBeInTheDocument();
+    expect(screen.queryByText('Confirm your review')).not.toBeInTheDocument();
     expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
   });
 

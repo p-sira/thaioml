@@ -27,7 +27,10 @@ function edit(content: string, fields: Record<string, unknown>, body?: string) {
 async function save(previous: string | null, proposed: string, actor = editor, request?: EditorialSaveRequest, publishing = false, overridePublication = false) {
   const document = await prepareEditorialDocument({
     previous: previous ? parseArticleDocument(previous) : null,
-    proposed: parseArticleDocument(proposed), actor, request, publishing, overridePublication, reviewerRoles: roles, now,
+    proposed: parseArticleDocument(proposed), actor, request, publishing, overridePublication, contributorAccount: async id => ({
+      roles: await roles(id),
+      credentials: id === professor.userId ? { verifiedMD: true, specialties: ['Internal Medicine'] } : undefined,
+    }), now,
   });
   return stringifyArticleDocument(document.content, document.data);
 }
@@ -137,6 +140,13 @@ describe('Editorial credits and review custody', () => {
     });
   });
 
+  it.each(['editor', 'admin'])('requires self-confirmation for student reviews recorded by an %s', async role => {
+    await expect(save(initial, initial, { userId: 'user_recorder', roles: [role] }, studentRequest))
+      .rejects.toThrow('Student reviewers must confirm their own reviews');
+    const selfConfirmed = await save(initial, initial, { ...kk, roles: [...kk.roles, role] }, studentRequest);
+    expect(matter(selfConfirmed).data.review_history[0]).toMatchObject({ kind: 'student', reviewer: kk.userId, recorded_by: kk.userId });
+  });
+
   it('records a qualified proxy, invalidates review on content or author changes, and ignores forged credits and dates', async () => {
     const reviewed = await save(initial, initial, editor, professorRequest);
     expect(matter(reviewed).data.review_history[0]).toMatchObject({ reviewer: 'user_prof', recorded_by: 'user_sira' });
@@ -146,6 +156,8 @@ describe('Editorial credits and review custody', () => {
     const changed = await save(returned, edit(returned, { references: [{ id: 'new', text: 'new source' }] }));
     expect(matter(changed).data).toMatchObject({ review_status: 'drafting', reviewers: [], review_history: [{ reviewer: 'user_prof' }] });
     expect(matter(changed).data.last_medical_review).toBeUndefined();
+    expect(matter(changed).data.reviewer_qualifications).toBeUndefined();
+    expect(matter(changed).data.review_history[0].qualifications).toEqual({ verifiedMD: true, specialties: ['Internal Medicine'] });
     await expect(save(reviewed, edit(reviewed, { review_status: 'published', title: 'Different title' }), editor, undefined, true)).rejects.toThrow('read-only');
     await expect(save(reviewed, edit(reviewed, { authors: ['user_sira', 'user_kk'] }))).rejects.toThrow('Return the article to Drafting');
     const credited = await save(returned, edit(returned, { authors: ['user_sira', 'user_kk'] }));
