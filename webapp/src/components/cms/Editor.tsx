@@ -99,7 +99,6 @@ import {
   Redo2,
   Link as LinkIcon,
   Unlink,
-  Minus,
   SlidersHorizontal,
   PanelRight,
   PanelRightClose,
@@ -1732,14 +1731,6 @@ export default function Editor({
               title="Blockquote"
             >
               <Quote className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().setHorizontalRule().run()}
-              className="p-1.5 rounded text-xs text-foreground-muted hover:text-foreground hover:bg-border/60 transition"
-              title="Divider / Horizontal Rule"
-            >
-              <Minus className="w-4 h-4" />
             </button>
 
             <div className="w-px h-5 bg-border mx-1" />
