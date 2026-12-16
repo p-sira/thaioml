@@ -8,7 +8,9 @@ import StarterKit from '@tiptap/starter-kit';
 import { ArrowInput } from './extensions/ArrowInput';
 import { Markdown } from 'tiptap-markdown';
 import RawMarkdownEditor from './RawMarkdownEditor';
-import type { EditorView as MarkdownEditorView } from '@codemirror/view';
+import { applyEditableFrontmatter, editableFrontmatter } from './editable-frontmatter';
+import { Transaction } from '@codemirror/state';
+import { EditorView as MarkdownEditorView } from '@codemirror/view';
 import { markdownScrollOffset, restoreRichScroll } from './editor-scroll';
 import BrowserDraftRecovery from './BrowserDraftRecovery';
 import ImportMarkdownDialog from './ImportMarkdownDialog';
@@ -37,6 +39,7 @@ import SnomedCandidateList from './SnomedCandidateList';
 import { SlashCommand, updateSlashCommandStorage } from './extensions/SlashCommand';
 import { CommentMark } from './extensions/CommentMark';
 import { preserveCommentMarkdown } from './preserve-comment-markdown';
+import { articleCommentMark } from '@/lib/article-comment-markdown';
 import UserAutocomplete from './UserAutocomplete';
 import CommentsSidebar from './comments/CommentsSidebar';
 import LinkDialog from './LinkDialog';
@@ -61,7 +64,7 @@ import { ArticleDiff, showArticleDiff, clearArticleDiff, lockArticleDiff } from 
 import type { ArticleComparison } from '@/lib/article-comparison';
 import { RevisionOptions, RevisionHistoryControls, revisionValue, useArticleRevisionHistory } from './ArticleRevisionHistory';
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
-import { citationErrors, numberReferences, validateCitationDocument, type ArticleReference } from '@/lib/citations';
+import { citationErrors, citationGroups as sourceCitationGroups, citationSyntax, numberReferences, validateCitationDocument, type ArticleReference } from '@/lib/citations';
 import { contributorIds, latestArticleReview, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
 import { editorialAssignmentFields, editorialCreditFields } from '@/lib/editorial-access';
 import type { ArticlePublication } from '@/lib/article-publication';
@@ -247,6 +250,10 @@ export default function Editor({
     setRawMarkdown(previous => previous === null ? null : { ...previous, text });
   }, []);
   const rawMode = rawMarkdown !== null;
+  const [advancedMarkdown, setAdvancedMarkdown] = useState(false);
+  const [metadataDraft, setMetadataDraft] = useState<string | null>(null);
+  const [metadataError, setMetadataError] = useState('');
+  const hasMetadataDraft = metadataDraft !== null;
   const [previewMode, setPreviewMode] = useState(false);
   const [diffMode, setDiffMode] = useState(false);
   const [diffMarkdown, setDiffMarkdown] = useState(false);
@@ -313,7 +320,6 @@ export default function Editor({
   };
 
   const canEditContent = isEditor || (isAuthor && contributorIds(frontmatter.active_author).includes(normalizedUser.id));
-  const overrideStage = isEditor && canOverrideStage && contributorIds(frontmatter.active_author).length > 0;
   const canEditBody = canEditContent && frontmatter.review_status !== 'pitch' && !isSaving && !diffMode;
   const editorialSections = editorialFolderValues(frontmatter.editorial_section);
   const standaloneDivisions = editorialFolderValues(frontmatter.editorial_division).filter(division =>
@@ -351,7 +357,8 @@ export default function Editor({
   const isNarrow = useSyncExternalStore(subscribeToWorkspace, isNarrowWorkspace, serverWorkspace);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const isSidebarOpen = richMode && (isNarrow ? mobileSidebarOpen : desktopSidebarOpen);
+  const showSidebarToggle = !previewMode && !diffMode && !advancedMarkdown;
+  const isSidebarOpen = showSidebarToggle && (isNarrow ? mobileSidebarOpen : desktopSidebarOpen);
   const setIsSidebarOpen = isNarrow ? setMobileSidebarOpen : setDesktopSidebarOpen;
   const isOverlayOpen = isNarrow && isSidebarOpen;
   const sidebarRef = useRef<HTMLElement>(null);
@@ -655,10 +662,21 @@ export default function Editor({
     ? preserveCommentMarkdown(bodySnapshot.body, bodySnapshot.editorMarkdown, editorMarkdown)
     : bodySnapshot?.body ?? initialBody, [bodySnapshot, richBodyChanged, editorMarkdown, initialBody]);
   const body = rawMarkdown === null ? richBody : rawMarkdown.separator + rawMarkdown.text;
-  const hasUnsavedChanges = body !== stripArticleTitle(savedDocument.content, savedDocument.data.title)
-    || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data)
+  const hasUnsavedBodyOrComments = body !== stripArticleTitle(savedDocument.content, savedDocument.data.title)
     || JSON.stringify(comments) !== JSON.stringify(savedDocument.data.comments ?? []);
-  const showSaved = saveSuccess && !hasUnsavedChanges;
+  const hasUnsavedChanges = hasUnsavedBodyOrComments || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data);
+  const showSaved = saveSuccess && !hasUnsavedChanges && !hasMetadataDraft;
+  const panelCitationGroups = useMemo(() => {
+    if (rawMarkdown === null || !isSidebarOpen || sidebarTab !== 'references') return citationGroups;
+    try {
+      return sourceCitationGroups(rawMarkdown.text);
+    } catch {
+      // A partially typed treatment marker may be temporarily invalid.
+      return citationGroups;
+    }
+  }, [rawMarkdown, citationGroups, isSidebarOpen, sidebarTab]);
+  const metadataSource = useMemo(() => advancedMarkdown ? editableFrontmatter(frontmatter, isEditor) : '',
+    [advancedMarkdown, frontmatter, isEditor]);
   useEffect(() => {
     if (!saveSuccess) return;
     const timer = setTimeout(() => setSaveSuccess(false), 3000);
@@ -703,7 +721,7 @@ export default function Editor({
   }
 
   function restoreBrowserDraft(draft: BrowserDraft) {
-    if (isSaving || isLinking || isSuggesting || diffMode || hasUnsavedChanges || !editor) return;
+    if (isSaving || isLinking || isSuggesting || diffMode || hasUnsavedChanges || hasMetadataDraft || !editor) return;
     try {
       const { data } = parseArticleDocument(draft.metadata);
       applyWorkingDocument({ data, content: draft.body });
@@ -714,7 +732,7 @@ export default function Editor({
   }
 
   const canImportMarkdown = canEditContent && !isSaving && !isLinking && !isSuggesting && !diffMode && !previewMode
-    && !hasUnsavedChanges && !pendingComment && !linkDialogState?.isOpen && !termSearchOpen && !mappingDialog && !infoDialog && !treatmentDialog;
+    && !hasUnsavedChanges && !hasMetadataDraft && !pendingComment && !linkDialogState?.isOpen && !termSearchOpen && !mappingDialog && !infoDialog && !treatmentDialog;
 
   function importMarkdown({ data, content }: ArticleDocument) {
     if (!canImportMarkdown) throw new Error('Finish or save your open edits before importing.');
@@ -763,7 +781,54 @@ export default function Editor({
   const canRejectRevision = isEditor && isStaged && Boolean(savedSha && publishedSha) && !hasUnsavedChanges
     && !isSaving && !saveConflict && !isLinking && !isSuggesting;
 
+  function reviewStageAvailability(data: Record<string, unknown>, dirty: boolean) {
+    const savedStatus = savedDocument.data.review_status;
+    const author = contributorIds(data.active_author)[0];
+    const overrideStage = isEditor && canOverrideStage && Boolean(author);
+    const declared = aiAssistanceDeclaration(data) !== 'unknown';
+    return {
+      pitch: isEditor,
+      accepted: isEditor,
+      drafting: isEditor || ['accepted', 'drafting', 'in_review'].includes(savedStatus),
+      in_review: declared && (overrideStage || contributorIds(data.authors).includes(author)
+        && (isEditor || ['drafting', 'in_review'].includes(savedStatus))),
+      approved: declared && (overrideStage || savedStatus === 'approved' || isEditor && isStaged
+        && Boolean(savedSha) && savedStatus === 'in_review' && (!dirty || frontmatter.review_status === 'approved')),
+      published: declared && (overrideStage || isEditor && isStaged && savedStatus === 'approved'
+        && (!dirty || frontmatter.review_status === 'published')),
+    };
+  }
+
+  const reviewStages = reviewStageAvailability(frontmatter, hasUnsavedChanges);
+
+  function resetMarkdownMetadata() {
+    setMetadataDraft(null);
+    setMetadataError('');
+  }
+
+  function applyMarkdownMetadata() {
+    if (!canEditContent || isSaving || metadataDraft === null) return;
+    try {
+      const next = applyEditableFrontmatter(metadataDraft, frontmatter, savedDocument.data, isEditor);
+      if (next.review_status !== frontmatter.review_status) {
+        const withSavedStatus = { ...next, review_status: savedDocument.data.review_status };
+        const dirty = hasUnsavedBodyOrComments || JSON.stringify(withSavedStatus) !== JSON.stringify(savedDocument.data);
+        const available = reviewStageAvailability(next, dirty);
+        const status = String(next.review_status);
+        if (!Object.hasOwn(available, status) || !available[status as keyof typeof available]) {
+          throw new Error('This review status is unavailable for your role or the current revision.');
+        }
+      }
+      if (next.title !== frontmatter.title || next.snomed_id !== frontmatter.snomed_id) setSnomedCandidates([]);
+      setFrontmatter(next);
+      resetMarkdownMetadata();
+    } catch (error) {
+      setMetadataError(error instanceof Error ? error.message : 'Check the frontmatter YAML.');
+    }
+  }
+
   const toggleMarkdownMode = () => {
+    if (hasMetadataDraft) return;
     setSaveError('');
     if (diffMode) {
       setDiffMarkdown(!diffMarkdown);
@@ -788,6 +853,7 @@ export default function Editor({
         }
         pendingRichScroll.current = { source: rawMarkdown.text, offset };
         setRawMarkdown(null);
+        setAdvancedMarkdown(false);
       } else {
         if (richBodyChanged) {
           validateMarkdownTableRoundTrip(editor, richBody);
@@ -796,6 +862,7 @@ export default function Editor({
           validateTreatmentDetailsRoundTrip(editor, richBody);
         }
         setMediaOpen(false);
+        setEditingCitationIds(null);
         const source = rawMarkdownBody(richBody);
         const scroller = editorScrollRef.current;
         setRawMarkdown({ ...source, scrollOffset: scroller ? markdownScrollOffset(editor, scroller, source.text) : 0 });
@@ -883,6 +950,7 @@ export default function Editor({
   };
 
   const toggleDiffMode = () => {
+    if (hasMetadataDraft) return;
     setSaveError('');
     if (diffMode) {
       diffRequest.current++;
@@ -955,9 +1023,37 @@ export default function Editor({
     setPendingComment(null);
   };
 
+  function markdownCommentAnchors(threadId: string) {
+    const view = markdownViewRef.current;
+    if (!view) return [];
+    return [...view.state.doc.toString().matchAll(articleCommentMark)].filter(match => match[2] === threadId);
+  }
+
+  function updateCommentAnchors(threadId: string, resolved: boolean | null) {
+    const view = markdownViewRef.current;
+    if (!view) {
+      if (resolved === null) editor?.commands.unsetComment(threadId);
+      else editor?.commands.updateCommentStatus(threadId, resolved);
+      return;
+    }
+    const changes = markdownCommentAnchors(threadId).map(match => ({
+      from: match.index!,
+      to: match.index! + match[0].length,
+      insert: resolved === null ? match[3] : `<mark data-comment-id="${threadId}"${resolved ? ' data-resolved="true"' : ''}>${match[3]}</mark>`,
+    }));
+    // The sidebar owns the thread state, so Markdown undo must leave these changes intact.
+    if (changes.length) view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
+  }
+
   // Select comment from sidebar & scroll editor to that highlight
   const handleSelectComment = (threadId: string) => {
     setActiveCommentId(threadId);
+    const view = markdownViewRef.current;
+    if (view) {
+      const [anchor] = markdownCommentAnchors(threadId);
+      if (anchor) view.dispatch({ effects: MarkdownEditorView.scrollIntoView(anchor.index!, { y: 'center' }) });
+      return;
+    }
     if (!editorContainerRef.current) return;
 
     const markEl = editorContainerRef.current.querySelector(
@@ -994,7 +1090,7 @@ export default function Editor({
     );
 
     // Update mark in editor
-    editor.commands.updateCommentStatus(threadId, true);
+    updateCommentAnchors(threadId, true);
   };
 
   // Re-open thread
@@ -1013,14 +1109,14 @@ export default function Editor({
     );
 
     // Update mark in editor
-    editor.commands.updateCommentStatus(threadId, false);
+    updateCommentAnchors(threadId, false);
   };
 
   // Delete thread
   const handleDeleteComment = (threadId: string) => {
     setComments(prev => prev.filter(t => t.id !== threadId));
     // Remove mark from editor
-    editor.commands.unsetComment(threadId);
+    updateCommentAnchors(threadId, null);
     if (activeCommentId === threadId) {
       setActiveCommentId(null);
     }
@@ -1110,7 +1206,7 @@ export default function Editor({
 
   // Save to GitHub
   const handleSave = async (reviewRequest?: { kind: ReviewKind; reviewer: string; confirmed: true }) => {
-    if (isSaving || saveConflict || diffMode || (reviewRequest && !canRecordReview)) return;
+    if (isSaving || saveConflict || diffMode || hasMetadataDraft || (reviewRequest && !canRecordReview)) return;
     setIsSaving(true);
     setSaveSuccess(false);
     setSaveError('');
@@ -1474,11 +1570,11 @@ export default function Editor({
         {saveError && <p role="alert" className="p-3 text-red-600 whitespace-pre-line">{saveError}</p>}
         {saveConflict && <div className="p-3 border-b border-border text-sm">
           <p role="alert" className="text-red-600">{saveConflict === 'publication_changed' ? 'The published article has changed since you opened this tab.' : 'This article has changed since you opened or last saved it.'} Your edits are still open. Review the changes, then open the article in another tab and apply your edits to the latest version. If asked to recover unsaved edits, choose Keep editing.</p>
-          {!diffMode && <button type="button" onClick={reviewSaveConflict} disabled={isSaving || isLinking || isSuggesting || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null} className="mt-2 rounded-md border border-border bg-surface px-3 py-1.5 font-medium text-foreground disabled:opacity-50">Review changes</button>}
+          {!diffMode && <button type="button" onClick={reviewSaveConflict} disabled={isSaving || isLinking || isSuggesting || hasMetadataDraft || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null} className="mt-2 rounded-md border border-border bg-surface px-3 py-1.5 font-medium text-foreground disabled:opacity-50">Review changes</button>}
           {diffMode && <p className="mt-1 text-foreground-muted">The comparison shows the title and body. Check article details and references separately in the latest article.</p>}
         </div>}
         {browserDrafts.backupFailed && <p role="status" className="px-3 py-2 text-sm text-foreground-muted">Browser storage is unavailable. Copy any unsaved edits before closing or reloading.</p>}
-        <BrowserDraftRecovery drafts={browserDrafts.drafts} savedSha={savedSha} busy={isSaving || isLinking || isSuggesting || diffMode}
+        <BrowserDraftRecovery drafts={browserDrafts.drafts} savedSha={savedSha} busy={isSaving || isLinking || isSuggesting || diffMode || hasMetadataDraft}
           dirty={hasUnsavedChanges} onRestore={restoreBrowserDraft} onDiscard={browserDrafts.discard} />
         {importOpen && <ImportMarkdownDialog onImport={importMarkdown} onClose={() => setImportOpen(false)} />}
         {/* Full Rich Toolbar */}
@@ -1744,18 +1840,27 @@ export default function Editor({
               type="button"
               onClick={toggleMarkdownMode}
               aria-pressed={diffMode ? diffMarkdown : rawMode}
-              disabled={!diffMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen)}
+              disabled={!diffMode && (isSaving || isLinking || isSuggesting || hasMetadataDraft || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
               className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${(diffMode ? diffMarkdown : rawMode) ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
               title={diffMode ? 'Toggle Markdown comparison' : 'Toggle raw Markdown mode'}
             >
               <Code className="w-4 h-4" />
               <span className="sr-only">Markdown</span>
             </button>}
+            {rawMode && canEditContent && !diffMode && !previewMode && <button
+              type="button"
+              onClick={() => setAdvancedMarkdown(open => !open)}
+              aria-pressed={advancedMarkdown}
+              disabled={isSaving || isLinking || isSuggesting || hasMetadataDraft || mappingDialog !== null}
+              className={`px-2.5 py-1.5 rounded-md border border-border transition text-xs font-medium disabled:opacity-50 ${advancedMarkdown ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
+            >
+              Advanced Markdown
+            </button>}
             {(diffMode || !previewMode) && <button
               type="button"
               onClick={toggleDiffMode}
               aria-pressed={diffMode}
-              disabled={!diffMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
+              disabled={!diffMode && (isSaving || isLinking || isSuggesting || hasMetadataDraft || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
               className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${diffMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
               title="Compare the article body with saved, reviewed or published versions"
             >
@@ -1766,7 +1871,7 @@ export default function Editor({
               type="button"
               onClick={() => { setMediaOpen(false); setPreviewMode(open => !open); }}
               aria-pressed={previewMode}
-              disabled={!previewMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
+              disabled={!previewMode && (isSaving || isLinking || isSuggesting || hasMetadataDraft || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
               className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${previewMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
               title={previewMode ? 'Return to editor' : 'Preview article'}
             >
@@ -1774,7 +1879,7 @@ export default function Editor({
               <span className="sr-only">{previewMode ? 'Back to editor' : 'Preview'}</span>
             </button>}
             {/* Sidebar toggle button */}
-            {richMode && <button
+            {showSidebarToggle && <button
               type="button"
               ref={sidebarToggleRef}
               onMouseDown={event => event.preventDefault()}
@@ -1793,7 +1898,7 @@ export default function Editor({
             <button
               type="button"
               onClick={() => handleSave()}
-              disabled={isSaving || Boolean(saveConflict) || isLinking || isSuggesting || diffMode}
+              disabled={isSaving || Boolean(saveConflict) || isLinking || isSuggesting || diffMode || hasMetadataDraft}
               title={isSaving ? savingLabel : showSaved ? 'Saved!' : 'Save to GitHub'}
               className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
                 showSaved
@@ -1973,7 +2078,7 @@ export default function Editor({
         )}
 
         {/* The article title belongs to frontmatter, outside both body editors. */}
-        {(!previewMode || diffMode) && (!diffMode || diffTarget === 'working' || revisionPair) && <h1 className="px-4 sm:px-8 pt-4 sm:pt-8 pb-2 text-4xl font-semibold leading-tight text-foreground shrink-0 wrap-anywhere">
+        {(!previewMode || diffMode) && (!advancedMarkdown || diffMode) && (!diffMode || diffTarget === 'working' || revisionPair) && <h1 className="px-4 sm:px-8 pt-4 sm:pt-8 pb-2 text-4xl font-semibold leading-tight text-foreground shrink-0 wrap-anywhere">
           {canEditTitle ? <textarea
             aria-label="Article heading"
             rows={1}
@@ -1986,6 +2091,27 @@ export default function Editor({
             ? <><del className="theme-highlight-rose theme-text-red">{diffResult.title}</del>{' '}<span className="theme-highlight-emerald">{diffTarget === 'working' ? frontmatter.title : diffResult.targetTitle}</span></>
             : (diffMode && diffTarget !== 'working' ? revisionPair?.target.title : frontmatter.title) || 'Untitled article'}
         </h1>}
+        {advancedMarkdown && !previewMode && !diffMode && (
+          <fieldset disabled={!canEditContent || isSaving} className="shrink-0 space-y-2 border-b border-border bg-surface px-4 py-3">
+            <label htmlFor="studio-markdown-frontmatter" className="block text-sm font-semibold">Editable frontmatter (YAML)</label>
+            <textarea
+              id="studio-markdown-frontmatter"
+              spellCheck={false}
+              value={metadataDraft ?? metadataSource}
+              onChange={event => {
+                setMetadataDraft(event.target.value === metadataSource ? null : event.target.value);
+                setMetadataError('');
+              }}
+              className="block h-[clamp(5rem,25dvh,14rem)] w-full resize-y rounded-md border border-border bg-background p-2 font-mono text-sm"
+            />
+            {hasMetadataDraft && <p className="text-xs text-foreground-muted">Apply the YAML to include your changes in the article and its browser draft.</p>}
+            {metadataError && <p role="alert" className="text-sm text-red-600">{metadataError}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={!hasMetadataDraft} onClick={applyMarkdownMetadata} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background disabled:opacity-50">Apply metadata</button>
+              {hasMetadataDraft && <button type="button" onClick={resetMarkdownMetadata} className="rounded-md border border-border px-3 py-1.5 text-xs font-medium">Discard YAML edits</button>}
+            </div>
+          </fieldset>
+        )}
         {/* Editor Content Area */}
         {frontmatter.review_status === 'pitch' ? (!diffMode &&
           <div className="p-4 sm:p-8 bg-background flex-1 flex flex-col items-center justify-center text-foreground-muted">
@@ -1995,9 +2121,9 @@ export default function Editor({
             </h3>
             <p className="max-w-md text-center mt-2 text-sm leading-relaxed">
               The main body of the article is disabled during the Pitch phase.
-              Please complete the Abstract / Summary in the metadata sidebar.
+              Please complete the abstract {advancedMarkdown ? 'in the YAML above.' : 'in the metadata sidebar.'}
             </p>
-            <button type="button" className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground" onClick={() => { setSidebarTab('metadata'); setIsSidebarOpen(true); }}>Open metadata</button>
+            {!advancedMarkdown && <button type="button" className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground" onClick={() => { setSidebarTab('metadata'); setIsSidebarOpen(true); }}>Open metadata</button>}
           </div>
         ) : (
           <div
@@ -2015,7 +2141,7 @@ export default function Editor({
           : <div className="flex-1 min-w-0 bg-background [&>div]:min-h-full" aria-label="Historical article comparison">
             <HistoricalArticleDiff key={revisionPair.request} pair={revisionPair} onResult={onHistoricalDiffResult} />
           </div>)}
-        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} initialScrollOffset={rawMarkdown.scrollOffset} onViewChange={onMarkdownViewChange} hidden={previewMode || diffMode} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
+        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} initialScrollOffset={rawMarkdown.scrollOffset} onViewChange={onMarkdownViewChange} hidden={previewMode || diffMode || frontmatter.review_status === 'pitch'} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
         {previewMode && !diffMode && <Suspense fallback={<p role="status" className="p-4 text-sm text-foreground-muted">Loading preview…</p>}>
           <ArticlePreview body={body} metadata={frontmatter} filePath={filePath} />
         </Suspense>}
@@ -2241,7 +2367,7 @@ export default function Editor({
             <ReferencesPanel
               key={editingCitationIds?.join(';') ?? 'insert'}
               value={frontmatter.references}
-              groups={citationGroups}
+              groups={panelCitationGroups}
               editable={canEditBody}
               idInputRef={referenceIdInput}
               onChange={value => handleFrontmatterChange('references', value)}
@@ -2249,9 +2375,15 @@ export default function Editor({
               onCancelEdit={() => setEditingCitationIds(null)}
               onInsert={ids => {
                 if (!canEditBody) return;
-                const range = citationRange.current ?? { from: editor.state.selection.from, to: editor.state.selection.to };
-                editor.chain().focus().insertContentAt(range, { type: 'citation', attrs: { ids } }).run();
-                citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
+                const view = markdownViewRef.current;
+                if (view) {
+                  view.dispatch(view.state.replaceSelection(citationSyntax(ids)));
+                  if (!isNarrow) view.focus();
+                } else {
+                  const range = citationRange.current ?? { from: editor.state.selection.from, to: editor.state.selection.to };
+                  editor.chain().focus().insertContentAt(range, { type: 'citation', attrs: { ids } }).run();
+                  citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
+                }
                 setEditingCitationIds(null);
                 if (isNarrow) setIsSidebarOpen(false);
               }}
@@ -2476,12 +2608,12 @@ export default function Editor({
                     data-status={frontmatter.review_status || 'pitch'}
                     className="article-status w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
                   >
-                    <option value="pitch" disabled={!isEditor}>Pitch</option>
-                    <option value="accepted" disabled={!isEditor}>Accepted</option>
-                    <option value="drafting" disabled={!isEditor && !['accepted', 'drafting', 'in_review'].includes(savedDocument.data.review_status)}>Drafting</option>
-                    <option value="in_review" disabled={aiAssistanceDeclaration(frontmatter) === 'unknown' || (!overrideStage && (!activeAuthorCredited || (!isEditor && !['drafting', 'in_review'].includes(savedDocument.data.review_status))))}>In Review</option>
-                    <option value="approved" disabled={aiAssistanceDeclaration(frontmatter) === 'unknown' || (!overrideStage && savedDocument.data.review_status !== 'approved' && (!isEditor || !isStaged || !savedSha || savedDocument.data.review_status !== 'in_review' || hasUnsavedChanges && frontmatter.review_status !== 'approved'))}>Approved</option>
-                    <option value="published" disabled={aiAssistanceDeclaration(frontmatter) === 'unknown' || (!overrideStage && (!isEditor || !isStaged || savedDocument.data.review_status !== 'approved' || hasUnsavedChanges && frontmatter.review_status !== 'published'))}>Published</option>
+                    <option value="pitch" disabled={!reviewStages.pitch}>Pitch</option>
+                    <option value="accepted" disabled={!reviewStages.accepted}>Accepted</option>
+                    <option value="drafting" disabled={!reviewStages.drafting}>Drafting</option>
+                    <option value="in_review" disabled={!reviewStages.in_review}>In Review</option>
+                    <option value="approved" disabled={!reviewStages.approved}>Approved</option>
+                    <option value="published" disabled={!reviewStages.published}>Published</option>
                   </select>
                 </div>
                 <dl className="space-y-2">

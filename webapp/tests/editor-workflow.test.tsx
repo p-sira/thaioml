@@ -8,7 +8,7 @@ import { prepareEditorialDocument } from '@/lib/editorial-review';
 import type { Editor as TiptapEditor } from '@tiptap/react';
 
 describe('Editor editorial workflow', () => {
-  it('saves reviewer annotations without reformatting unrelated Markdown', async () => {
+  it.each(['rich text', 'Markdown'])('saves reviewer annotations from %s without reformatting unrelated Markdown', async mode => {
     const reviewer = { id: 'user_Reviewer1', name: 'Reviewer', username: 'reviewer', role: 'reviewer' };
     const source = stringifyArticleDocument('First paragraph.\n\n* Item\n', {
       title: 'Article', review_status: 'drafting', assigned_reviewers: [reviewer.id],
@@ -21,10 +21,18 @@ describe('Editor editorial workflow', () => {
     const composer = screen.getByPlaceholderText(/Add your review comment/);
     fireEvent.change(composer, { target: { value: 'Reviewer note' } });
     fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+    if (mode === 'Markdown') {
+      fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+      fireEvent.click(screen.getByTitle('Mark as resolved'));
+    }
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save to GitHub' })); });
 
     const proposed = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
     expect(proposed.content).toMatch(/<mark [^>]+>First<\/mark> paragraph\.\n\n\* Item\n/);
+    if (mode === 'Markdown') {
+      expect(proposed.content).toContain('data-resolved="true"');
+      expect(proposed.data.comments[0].status).toBe('resolved');
+    }
     await expect(prepareEditorialDocument({ previous: parseArticleDocument(source), proposed,
       actor: { userId: reviewer.id, roles: ['reviewer'] }, reviewerRoles: async () => ['reviewer'] })).resolves.toBeDefined();
   });

@@ -1,6 +1,6 @@
 import { sampleMarkdown, mockCurrentUser } from './editor-fixtures';
 import '@testing-library/jest-dom';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
 import { getSnomedSuggestion } from '@/app/actions/medical';
@@ -105,7 +105,7 @@ describe('Editor content and interface', () => {
     expect(second).not.toBeInTheDocument();
   });
 
-  it.each(['', '\n'])('edits and saves exact Markdown without exposing article metadata, containers or the separator %j', async separator => {
+  it.each(['', '\n'])('edits and saves the exact Markdown body with separator %j', async separator => {
     const body = '# Heading\n\nA **bold** claim [@ref-2026].\n\n<!-- Keep this comment. -->\n';
     const source = stringifyArticleDocument(separator + body, {
       title: 'Draft', review_status: 'drafting', references: [{ id: 'ref-2026', text: 'Reference text' }], snomed_links: { hypertension: '38341003' },
@@ -114,7 +114,7 @@ describe('Editor content and interface', () => {
     const toggle = screen.getByRole('button', { name: 'Markdown' });
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('complementary', { name: 'Article details' })).not.toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Article details' })).toBeVisible();
     const raw = screen.getByLabelText('Article Markdown');
     const view = EditorView.findFromDOM(raw)!;
     expect(view.state.doc.toString()).toBe(body);
@@ -158,6 +158,85 @@ describe('Editor content and interface', () => {
     const raw = screen.getByLabelText('Article Markdown');
     expect(raw).toHaveAttribute('contenteditable', 'false');
     expect(EditorView.findFromDOM(raw)!.state.facet(EditorState.readOnly)).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Advanced Markdown' })).not.toBeInTheDocument();
+  });
+
+  it('applies editor YAML to the working article and restores the sidebar and body editor', async () => {
+    const metadata = {
+      title: 'Draft', review_status: 'drafting', active_author: 'user_author', snomed_id: '123',
+      authors: ['user_author'], review_history: [], custom: 'preserved',
+      references: [{ id: 'ref-2026', text: 'Reference text' }],
+    };
+    const body = 'Body text. [@ref-2026]\n';
+    render(<Editor initialContent={stringifyArticleDocument(body, metadata)} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    expect(screen.queryByRole('button', { name: 'Advanced Markdown' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const advanced = screen.getByRole('button', { name: 'Advanced Markdown' });
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    fireEvent.click(advanced);
+    expect(advanced).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: /article details/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Article details' })).not.toBeInTheDocument();
+    const yaml = screen.getByLabelText('Editable frontmatter (YAML)') as HTMLTextAreaElement;
+    expect(yaml.value).toContain('active_author: user_author');
+    expect(yaml.value).toContain("snomed_id: '123'");
+    expect(yaml.value).not.toMatch(/review_history|custom|references/);
+    const original = yaml.value;
+    const apply = screen.getByRole('button', { name: 'Apply metadata' });
+    fireEvent.change(yaml, { target: { value: original + '\nabstract: [' } });
+    fireEvent.click(apply);
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save to GitHub' })).toBeDisabled();
+
+    fireEvent.change(yaml, { target: { value: original.replace('title: Draft', 'title: Revised') + '\nassigned_editor: user_editor' } });
+    fireEvent.click(apply);
+    fireEvent.click(advanced);
+    expect(screen.getByRole('complementary', { name: 'Article details' })).toBeVisible();
+    expect(screen.getByLabelText('Title')).toHaveValue('Revised');
+    expect(EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))).toBe(view);
+    fireEvent.click(screen.getByRole('button', { name: 'Save to GitHub' }));
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1));
+    const saved = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
+    expect(saved.data).toMatchObject({ ...metadata, title: 'Revised', assigned_editor: 'user_editor' });
+    expect(saved.content).toBe(body);
+  });
+
+  it('rejects assignment and restricted workflow changes by the active author in Advanced Markdown', () => {
+    const author = { ...mockCurrentUser, id: 'user_author', role: 'author' };
+    const source = stringifyArticleDocument('Body text.\n', {
+      title: 'Draft', review_status: 'drafting', active_author: author.id,
+    });
+    render(<Editor initialContent={source} filePath="editorial/test.md" isAuthor currentUser={author} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced Markdown' }));
+    const yaml = screen.getByLabelText('Editable frontmatter (YAML)') as HTMLTextAreaElement;
+    const original = yaml.value;
+    expect(original).not.toContain('active_author');
+    const apply = screen.getByRole('button', { name: 'Apply metadata' });
+    fireEvent.change(yaml, { target: { value: original + '\nactive_author: user_other' } });
+    fireEvent.click(apply);
+    expect(screen.getByRole('alert')).toHaveTextContent('You cannot edit "active_author"');
+    fireEvent.change(yaml, { target: { value: original.replace('drafting', 'published') } });
+    fireEvent.click(apply);
+    expect(screen.getByRole('alert')).toHaveTextContent('This review status is unavailable');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard YAML edits' }));
+    expect(yaml).toHaveValue(original);
+  });
+
+  it('inserts citations from the Markdown sidebar into the live source', () => {
+    const source = stringifyArticleDocument('One claim.\n', {
+      title: 'Draft', review_status: 'drafting', references: [{ id: 'ref-2026', text: 'Reference text' }],
+    });
+    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ selection: { anchor: 'One claim'.length } }));
+    const details = within(screen.getByRole('complementary', { name: 'Article details' }));
+    fireEvent.click(details.getByRole('button', { name: 'References' }));
+    fireEvent.click(details.getByRole('checkbox', { name: /ref-2026/ }));
+    fireEvent.click(details.getByRole('button', { name: 'Insert citation' }));
+    expect(view.state.doc.toString()).toBe('One claim[@ref-2026].\n');
+    expect(details.getByRole('button', { name: 'Delete ref-2026' })).toBeDisabled();
   });
 
   it('opens details as a narrow-screen overlay and retains panel input across collapse', async () => {
