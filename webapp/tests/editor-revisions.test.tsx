@@ -10,6 +10,15 @@ import { prepareEditorialDocument } from '@/lib/editorial-review';
 import { mediaPath } from '@/lib/article-media';
 import { formatImageAttribution } from '@/lib/image-attribution';
 
+function openArticleActions() {
+  fireEvent.click(screen.getByRole('button', { name: 'Article actions' }));
+  return within(screen.getByRole('group', { name: 'Article actions' }));
+}
+
+function toggleComparison() {
+  fireEvent.click(openArticleActions().getByRole('button', { name: /^(Show|Close) comparison$/ }));
+}
+
 const browserDraftKeys = () => Object.keys(localStorage).filter(key => key.startsWith('thaioml.studio.draft.'));
 
 // These integration scenarios mount and interact with multiple rich-text editors.
@@ -26,7 +35,7 @@ describe('Editor revision and recovery', () => {
     const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialMediaRevision="saved/token" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     const dom = container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor };
     const working = dom.editor.state.doc;
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     const original = await screen.findByRole('button', { name: 'Enlarge original image and view credits: Original figure' });
     const pair = original.closest('.article-diff-image-pair')!;
     expect(pair).not.toBeNull();
@@ -55,7 +64,7 @@ describe('Editor revision and recovery', () => {
     await waitFor(() => expect(within(historical).getByRole('button', { name: 'Enlarge image and view credits: Unchanged figure' }).querySelector('img')).toHaveAttribute('src', image('c') + '?revision=saved%2Ftoken'));
     expect(within(historical).getByRole('button', { name: 'Enlarge revised image and view credits: Revised figure' }).querySelector('img')).toHaveAttribute('src', image('d') + '?revision=saved%2Ftoken');
     expect(dom.editor.state.doc.eq(working)).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     expect(dom.querySelector('.article-diff-images, .article-diff-image-hidden')).toBeNull();
     expect(dom.editor.state.doc.eq(working)).toBe(true);
     expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
@@ -68,7 +77,7 @@ describe('Editor revision and recovery', () => {
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body } });
     const source = stringifyArticleDocument(edited, { title: 'Draft', review_status: 'drafting' });
     const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     await screen.findByText('Historical image unavailable');
     const pair = container.querySelector('.article-diff-image-pair')!;
     expect(pair.querySelector('.article-diff-image-removed')).toHaveTextContent('Old caption');
@@ -93,7 +102,7 @@ describe('Editor revision and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const live = container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor };
     const working = live.editor.state.doc;
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     await screen.findByText('Added or changed');
     fireEvent.click(screen.getByRole('button', { name: 'Published versions' }));
     await screen.findAllByRole('option', { name: 'Version 1 · 2026-12-01' });
@@ -111,7 +120,7 @@ describe('Editor revision and recovery', () => {
     expect(githubActions.loadArticleRevision).toHaveBeenNthCalledWith(2, 'editorial/test.md', 2);
     expect(live.editor.state.doc.eq(working)).toBe(true);
     expect(screen.getByRole('button', { name: /save to github/i })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     expect(live.editor.state.doc.eq(working)).toBe(true);
     expect(live).toHaveTextContent('Unsaved treatment.');
     expect(live).toHaveAttribute('contenteditable', 'true');
@@ -128,21 +137,20 @@ describe('Editor revision and recovery', () => {
       success: true, comparison: base === 'published' ? { body } : { body: edited, reviewedAt: '2026-12-10T12:00:00Z' },
     }));
     const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    const toggle = screen.getByRole('button', { name: 'Show changes' });
     const rich = () => container.querySelector('.ProseMirror')!;
-    fireEvent.click(toggle);
+    toggleComparison();
     expect(await screen.findByText('No changes in the rich-text body.')).toBeVisible();
     expect(screen.getByLabelText('Compare with')).toHaveValue('published');
     expect(rich()).toHaveAttribute('contenteditable', 'false');
-    fireEvent.click(toggle);
+    toggleComparison();
     expect(rich()).toHaveAttribute('contenteditable', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: edited } }));
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
-    expect(screen.getByRole('button', { name: 'Show changes' })).toHaveAttribute('aria-pressed', 'true');
+    toggleComparison();
+    expect(screen.getByRole('button', { name: 'Article actions' })).toHaveAttribute('aria-expanded', 'false');
     await screen.findByText('Added or changed');
     await waitFor(() => expect(Array.from(rich().querySelectorAll('.article-diff-removed'), node => node.textContent).join(' ')).toContain('aspirin'));
     const removed = Array.from(rich().querySelectorAll('.article-diff-removed'));
@@ -158,13 +166,13 @@ describe('Editor revision and recovery', () => {
     expect(screen.getByText('No changes in the rich-text body.')).toBeVisible();
     expect(rich().querySelector('.article-diff-removed, .article-diff-added')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     expect(rich().querySelector('.article-diff-removed, .article-diff-added')).toBeNull();
     expect(rich()).toHaveAttribute('contenteditable', 'true');
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await screen.findByRole('button', { name: 'Saved!' });
     expect(parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]).content).toBe(edited);
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     expect(await screen.findByText('Added or changed')).toBeVisible();
     expect(screen.getByLabelText('Compare with')).toHaveValue('published');
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'reviewed' } });
@@ -180,13 +188,12 @@ describe('Editor revision and recovery', () => {
     const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting' });
     render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     const markdown = screen.getByRole('button', { name: 'Markdown' });
-    const compare = screen.getByRole('button', { name: 'Show changes' });
     fireEvent.click(markdown);
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: edited } }));
     const backup = localStorage.getItem(browserDraftKeys()[0]);
 
-    fireEvent.click(compare);
+    toggleComparison();
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
     const comparison = await screen.findByLabelText('Markdown comparison');
     expect(within(comparison).getByText('Use **aspirin**.')).toBeVisible();
@@ -204,7 +211,7 @@ describe('Editor revision and recovery', () => {
     expect(await screen.findByLabelText('Markdown comparison')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'saved' } });
     expect(await screen.findByText('No changes in the Markdown body.')).toBeVisible();
-    fireEvent.click(compare);
+    toggleComparison();
     expect(screen.getByLabelText('Article Markdown')).toBeVisible();
     expect(EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))).toBe(view);
     expect(view.state.doc.toString()).toBe(edited);
@@ -228,7 +235,7 @@ describe('Editor revision and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const dom = container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor };
     const doc = dom.editor.state.doc;
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     await screen.findByText('Added or changed');
     expect(dom.querySelector('h2')).toHaveTextContent('After');
     expect(dom.querySelector('table .article-diff-added')).toHaveTextContent('Positive');
@@ -240,14 +247,14 @@ describe('Editor revision and recovery', () => {
     expect(unchangedParagraph).not.toHaveClass('article-diff-added');
     act(() => { dom.editor.commands.insertContent('Unwanted edit'); });
     expect(dom.editor.state.doc.eq(doc)).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     expect(dom.editor.state.doc.eq(doc)).toBe(true);
   });
 
   it('reports absent publication and review baselines without substituting the saved draft', async () => {
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: null });
     render(<Editor initialContent={sampleMarkdown} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     expect(await screen.findByText('This article has no published revision.')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'reviewed' } });
     expect(await screen.findByText('This article has no recorded review.')).toBeVisible();
@@ -259,7 +266,7 @@ describe('Editor revision and recovery', () => {
 
   it('reuses the loaded published body when opening an unstaged revision', async () => {
     render(<Editor initialContent={sampleMarkdown} initialSha="published-sha" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     expect(await screen.findByText('No changes in the rich-text body.')).toBeVisible();
     expect(githubActions.loadArticleComparison).not.toHaveBeenCalled();
   });
@@ -274,20 +281,20 @@ describe('Editor revision and recovery', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     };
     const compareSaved = () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+      toggleComparison();
       fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
     };
     editBody('Updated treatment.\n');
     compareSaved();
     expect(container.querySelector('.article-diff-removed')).toHaveTextContent('Original');
     expect(container.querySelector('.article-diff-added')).toHaveTextContent('Updated');
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await screen.findByRole('button', { name: 'Saved!' });
 
     compareSaved();
     expect(screen.getByText('No changes in the rich-text body.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     editBody('New treatment.\n');
     compareSaved();
     expect(container.querySelector('.article-diff-removed')).toHaveTextContent('Updated');
@@ -297,7 +304,7 @@ describe('Editor revision and recovery', () => {
 
   it('reports that a new article has no saved revision', () => {
     render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
     expect(screen.getByText('This article has no saved revision.')).toBeVisible();
     expect(githubActions.loadArticleComparison).not.toHaveBeenCalled();
@@ -307,10 +314,9 @@ describe('Editor revision and recovery', () => {
     let resolve!: (result: Awaited<ReturnType<typeof githubActions.loadArticleComparison>>) => void;
     jest.mocked(githubActions.loadArticleComparison).mockReturnValueOnce(new Promise(result => { resolve = result; }));
     render(<Editor initialContent={sampleMarkdown} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    const toggle = screen.getByRole('button', { name: 'Show changes' });
-    fireEvent.click(toggle);
-    fireEvent.click(toggle);
-    fireEvent.click(toggle);
+    toggleComparison();
+    toggleComparison();
+    toggleComparison();
     expect(githubActions.loadArticleComparison).toHaveBeenCalledTimes(1);
     await act(async () => resolve({ success: true, comparison: null }));
     expect(await screen.findByText('This article has no published revision.')).toBeVisible();
@@ -427,7 +433,7 @@ describe('Editor revision and recovery', () => {
     fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'working' } });
     await waitFor(() => expect(screen.getByLabelText('Historical article comparison').querySelector('.article-diff-added')).toHaveTextContent('Local'));
     expect(screen.getByLabelText('Historical article comparison').querySelector('.article-diff-removed')).toHaveTextContent('Remote');
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     expect(screen.getByLabelText('Article Markdown')).toBeVisible();
     expect(view.state.doc.toString()).toContain('Local treatment.');
     expect(localStorage.getItem(browserDraftKeys()[0])).toBe(backup);
@@ -555,11 +561,11 @@ describe('Editor revision and recovery', () => {
     expect(browserDraftKeys()).toHaveLength(1);
     expect(JSON.parse(localStorage.getItem(browserDraftKeys()[0])!)).toMatchObject({ baseSha: 'new-revision', body: expect.stringContaining('Browser-only edit.') });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
     expect(container.querySelector('.article-diff-removed')).toHaveTextContent('New GitHub paragraph');
     expect(container.querySelector('.article-diff-added')).toHaveTextContent('Browser-only edit');
-    fireEvent.click(screen.getByRole('button', { name: 'Show changes' }));
+    toggleComparison();
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await screen.findByRole('button', { name: 'Saved!' });
     expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(props.filePath, expect.stringContaining('Browser-only edit.'), expect.any(String), 'new-revision', undefined);
@@ -577,14 +583,23 @@ describe('Editor revision and recovery', () => {
       review_history: [],
     });
     const { container } = render(<Editor initialContent={latest} initialSha="latest" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
+    const menuTrigger = screen.getByRole('button', { name: 'Article actions' });
+    expect(menuTrigger.compareDocumentPosition(screen.getByTitle('Undo (Ctrl+Z)')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(menuTrigger);
+    fireEvent.pointerDown(screen.getByLabelText('Article heading'));
+    expect(menuTrigger).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(openArticleActions().getByRole('button', { name: 'Import Markdown' }));
     const dialog = screen.getByRole('dialog', { name: 'Import Markdown' });
     fireEvent.change(within(dialog).getByLabelText('Complete article Markdown'), { target: { value: imported } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Import into editor' }));
     expect(screen.queryByRole('dialog', { name: 'Import Markdown' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Article heading')).toHaveValue('Imported title');
     expect(container.querySelector('.ProseMirror')).toHaveTextContent('Imported treatment');
-    expect(screen.getByRole('button', { name: 'Import Markdown' })).toBeDisabled();
+    const actions = openArticleActions();
+    expect(actions.getByRole('button', { name: 'Import Markdown' })).toBeDisabled();
+    fireEvent.keyDown(actions.getByRole('button', { name: 'Show comparison' }), { key: 'Escape' });
+    expect(menuTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(menuTrigger).toHaveFocus();
     expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
     expect(browserDraftKeys()).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
@@ -616,7 +631,7 @@ describe('Editor revision and recovery', () => {
     render(<Editor initialContent={source} initialSha="latest" initialIsStaged filePath={filePath}
       isAuthor currentUser={author} />);
     if (method === 'imports') {
-      fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
+      fireEvent.click(openArticleActions().getByRole('button', { name: 'Import Markdown' }));
       const dialog = screen.getByRole('dialog', { name: 'Import Markdown' });
       fireEvent.change(within(dialog).getByLabelText('Complete article Markdown'), {
         target: { value: stringifyArticleDocument(body, older) },
@@ -638,7 +653,7 @@ describe('Editor revision and recovery', () => {
 
   it('rejects incomplete or malformed imports without replacing the open article', async () => {
     render(<Editor initialContent={sampleMarkdown} initialSha="original" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
+    fireEvent.click(openArticleActions().getByRole('button', { name: 'Import Markdown' }));
     const dialog = screen.getByRole('dialog', { name: 'Import Markdown' });
     const input = within(dialog).getByLabelText('Complete article Markdown');
     const submit = within(dialog).getByRole('button', { name: 'Import into editor' });

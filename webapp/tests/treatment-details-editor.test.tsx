@@ -121,6 +121,7 @@ it('imports complete raw Markdown with treatment details and its new reference',
   render(<Editor isEditor initialContent={article('Original article.')} filePath="editorial/test.md" />);
   const imported = { details: 'Imported dose\nFollow up', referenceIds: ['new-guideline'] };
   const source = stringifyArticleDocument(`Use ${mark('[Drug](snomed:12345)', imported)}.`, { title: 'Imported article', review_status: 'drafting', references: [{ id: 'new-guideline', text: 'Imported source' }] });
+  fireEvent.click(screen.getByRole('button', { name: 'Article actions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
   fireEvent.change(screen.getByLabelText('Complete article Markdown'), { target: { value: source } });
   fireEvent.click(screen.getByRole('button', { name: 'Import into editor' }));
@@ -218,6 +219,7 @@ it.each(malformedMarks)('rejects %s before raw-to-rich conversion, retaining the
 it.each(malformedMarks)('rejects %s before importing over the working document', (_name, malformed, error) => {
   render(<Editor isEditor initialContent={article('Original article.')} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
+  fireEvent.click(screen.getByRole('button', { name: 'Article actions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
   const modal = within(screen.getByRole('dialog', { name: 'Import Markdown' }));
   const input = modal.getByLabelText('Complete article Markdown');
@@ -233,7 +235,10 @@ it('keeps malformed existing annotations accessible for repair and prevents a re
   const view = render(<Editor isStudentReviewer currentUser="user_student" initialContent={article(source)} filePath="editorial/test.md" />);
   expect(screen.getByRole('alert')).toHaveTextContent('Invalid treatment details mark');
   expect(screen.getByRole('button', { name: 'Markdown' })).toHaveAttribute('aria-pressed', 'true');
+  const articleActions = screen.getByRole('button', { name: 'Article actions' });
+  fireEvent.click(articleActions);
   expect(screen.queryByRole('button', { name: 'Import Markdown' })).not.toBeInTheDocument();
+  fireEvent.keyDown(articleActions, { key: 'Escape' });
   const raw = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
   expect(raw.state.doc.toString()).toBe(source + '\n');
   expect(raw.contentDOM).toHaveAttribute('contenteditable', 'false');

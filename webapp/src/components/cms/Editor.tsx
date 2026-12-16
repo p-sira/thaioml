@@ -202,6 +202,7 @@ import {
   Eye,
   Pencil,
   GitCompare,
+  Menu,
 } from "lucide-react";
 
 const ArticlePreview = lazy(() => import("./ArticlePreview"));
@@ -637,6 +638,20 @@ export default function Editor({
     "article_changed" | "publication_changed" | null
   >(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [articleActionsOpen, setArticleActionsOpen] = useState(false);
+  const articleActionsRef = useRef<HTMLDivElement>(null);
+  const articleActionsTrigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!articleActionsOpen) return;
+    function dismissOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !articleActionsRef.current?.contains(event.target))
+        setArticleActionsOpen(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [articleActionsOpen]);
+
   const isNarrow = useSyncExternalStore(
     subscribeToWorkspace,
     isNarrowWorkspace,
@@ -1604,6 +1619,11 @@ export default function Editor({
     }
   };
 
+  function closeArticleActions() {
+    setArticleActionsOpen(false);
+    articleActionsTrigger.current?.focus({ preventScroll: true });
+  }
+
   const toggleDiffMode = () => {
     if (hasMetadataDraft) return;
     setSaveError("");
@@ -2539,6 +2559,88 @@ export default function Editor({
         <div
           className={`bg-surface border-b border-border p-2 flex flex-wrap items-center gap-1 shrink-0 relative z-20 ${richMode ? "" : "justify-end"}`}
         >
+          {(!previewMode || diffMode) && (
+            <div
+              ref={articleActionsRef}
+              className={`relative ${richMode ? "mr-1 border-r border-border pr-1" : "mr-auto"}`}
+              onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+                  setArticleActionsOpen(false);
+              }}
+              onKeyDown={(event) => {
+                if (articleActionsOpen && event.key === "Escape") {
+                  event.stopPropagation();
+                  closeArticleActions();
+                }
+              }}
+            >
+              <button
+                type="button"
+                ref={articleActionsTrigger}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  setArticleActionsOpen((open) => !open);
+                }}
+                aria-expanded={articleActionsOpen}
+                aria-label="Article actions"
+                title="Article actions"
+                className="rounded p-1.5 text-foreground-muted transition hover:bg-border/60 hover:text-foreground"
+              >
+                <Menu aria-hidden="true" className="h-4 w-4" />
+              </button>
+              {articleActionsOpen && (
+                <div
+                  role="group"
+                  aria-label="Article actions"
+                  className="absolute left-0 top-full z-50 mt-1 grid w-48 gap-0.5 rounded-md border border-border bg-surface p-1 text-sm text-foreground shadow-lg"
+                >
+                  {canEditContent && !previewMode && !diffMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeArticleActions();
+                        setImportOpen(true);
+                      }}
+                      disabled={!canImportMarkdown}
+                      className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-border/60 disabled:opacity-50"
+                      title={
+                        hasUnsavedChanges
+                          ? "Save your open edits before importing"
+                          : "Import a complete article Markdown document"
+                      }
+                    >
+                      <FileInput aria-hidden="true" className="h-4 w-4" />
+                      Import Markdown
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeArticleActions();
+                      toggleDiffMode();
+                    }}
+                    disabled={
+                      !diffMode &&
+                      (isSaving ||
+                        isLinking ||
+                        isSuggesting ||
+                        hasMetadataDraft ||
+                        frontmatter.review_status === "pitch" ||
+                        !!pendingComment ||
+                        !!linkDialogState?.isOpen ||
+                        termSearchOpen ||
+                        mappingDialog !== null)
+                    }
+                    className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-border/60 disabled:opacity-50"
+                    title="Compare the article body with saved, reviewed or published versions"
+                  >
+                    <GitCompare aria-hidden="true" className="h-4 w-4" />
+                    {diffMode ? "Close comparison" : "Show comparison"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {richMode && (
             <>
               <fieldset
@@ -2567,150 +2669,148 @@ export default function Editor({
                   </button>
                 </div>
 
-                {/* Typography formats */}
-                <button
-                  type="button"
-                  onClick={() => editor.chain().focus().toggleBold().run()}
-                  className={`p-1.5 rounded text-xs font-semibold transition ${
-                    editor.isActive("bold")
-                      ? "bg-border text-foreground-strong"
-                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                  }`}
-                  title="Bold (Ctrl+B)"
+                <div
+                  role="group"
+                  aria-label="Text formatting"
+                  className="mr-1 flex flex-wrap items-center gap-1 border-r border-border pr-1"
                 >
-                  <Bold className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => editor.chain().focus().toggleItalic().run()}
-                  className={`p-1.5 rounded text-xs transition ${
-                    editor.isActive("italic")
-                      ? "bg-border text-foreground-strong"
-                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                  }`}
-                  title="Italic (Ctrl+I)"
-                >
-                  <Italic className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => editor.chain().focus().toggleStrike().run()}
-                  className={`p-1.5 rounded text-xs transition ${
-                    editor.isActive("strike")
-                      ? "bg-border text-foreground-strong"
-                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                  }`}
-                  title="Strikethrough"
-                >
-                  <Strikethrough className="w-4 h-4" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => editor.chain().focus().toggleBold().run()}
+                    className={`p-1.5 rounded text-xs font-semibold transition ${
+                      editor.isActive("bold")
+                        ? "bg-border text-foreground-strong"
+                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                    }`}
+                    title="Bold (Ctrl+B)"
+                  >
+                    <Bold className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => editor.chain().focus().toggleItalic().run()}
+                    className={`p-1.5 rounded text-xs transition ${
+                      editor.isActive("italic")
+                        ? "bg-border text-foreground-strong"
+                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                    }`}
+                    title="Italic (Ctrl+I)"
+                  >
+                    <Italic className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => editor.chain().focus().toggleStrike().run()}
+                    className={`p-1.5 rounded text-xs transition ${
+                      editor.isActive("strike")
+                        ? "bg-border text-foreground-strong"
+                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                    }`}
+                    title="Strikethrough"
+                  >
+                    <Strikethrough className="w-4 h-4" />
+                  </button>
+                  <TextColorPickerDropdown
+                    currentColor={
+                      editor.isActive("textColor")
+                        ? (editor.getAttributes("textColor").color as TextColor)
+                        : null
+                    }
+                    onSelect={(color) =>
+                      editor.chain().focus().setTextColor(color).run()
+                    }
+                    onClear={() => editor.chain().focus().unsetTextColor().run()}
+                  />
+                  <HighlightPickerDropdown
+                    currentColor={
+                      editor.isActive("highlight")
+                        ? (editor.getAttributes("highlight")
+                            .color as HighlightColor)
+                        : null
+                    }
+                    onSelect={(color) =>
+                      editor.chain().focus().setHighlight({ color }).run()
+                    }
+                    onClear={() => editor.chain().focus().unsetHighlight().run()}
+                  />
+                </div>
 
-                <div className="w-px h-5 bg-border mx-1" />
-
-                {/* Theme-Adaptive Text Color & Highlight Pickers */}
-                <TextColorPickerDropdown
-                  currentColor={
-                    editor.isActive("textColor")
-                      ? (editor.getAttributes("textColor").color as TextColor)
-                      : null
-                  }
-                  onSelect={(color) =>
-                    editor.chain().focus().setTextColor(color).run()
-                  }
-                  onClear={() => editor.chain().focus().unsetTextColor().run()}
-                />
-                <HighlightPickerDropdown
-                  currentColor={
-                    editor.isActive("highlight")
-                      ? (editor.getAttributes("highlight")
-                          .color as HighlightColor)
-                      : null
-                  }
-                  onSelect={(color) =>
-                    editor.chain().focus().setHighlight({ color }).run()
-                  }
-                  onClear={() => editor.chain().focus().unsetHighlight().run()}
-                />
-
-                <div className="w-px h-5 bg-border mx-1" />
-
-                {/* Headings */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    editor.chain().focus().toggleHeading({ level: 2 }).run()
-                  }
-                  className={`px-2 py-1 rounded text-xs font-bold transition ${
-                    editor.isActive("heading", { level: 2 })
-                      ? "bg-border text-foreground-strong"
-                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                  }`}
-                  title="Heading 2"
+                <div
+                  role="group"
+                  aria-label="Headings and lists"
+                  className="mr-1 flex flex-wrap items-center gap-1 border-r border-border pr-1"
                 >
-                  <Heading2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    editor.chain().focus().toggleHeading({ level: 3 }).run()
-                  }
-                  className={`px-2 py-1 rounded text-xs font-bold transition ${
-                    editor.isActive("heading", { level: 3 })
-                      ? "bg-border text-foreground-strong"
-                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                  }`}
-                  title="Heading 3"
-                >
-                  <Heading3 className="w-4 h-4" />
-                </button>
-
-                <div className="w-px h-5 bg-border mx-1" />
-
-                {/* Lists & Quotes */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    editor.chain().focus().toggleBulletList().run()
-                  }
-                  className={`p-1.5 rounded text-xs transition ${
-                    editor.isActive("bulletList")
-                      ? "bg-border text-foreground-strong"
-                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                  }`}
-                  title="Bullet List"
-                >
-                  <List className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    editor.chain().focus().toggleOrderedList().run()
-                  }
-                  className={`p-1.5 rounded text-xs transition ${
-                    editor.isActive("orderedList")
-                      ? "bg-border text-foreground-strong"
-                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                  }`}
-                  title="Ordered List"
-                >
-                  <ListOrdered className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    editor.chain().focus().toggleBlockquote().run()
-                  }
-                  className={`p-1.5 rounded text-xs transition ${
-                    editor.isActive("blockquote")
-                      ? "bg-border text-foreground-strong"
-                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                  }`}
-                  title="Blockquote"
-                >
-                  <Quote className="w-4 h-4" />
-                </button>
-
-                <div className="w-px h-5 bg-border mx-1" />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      editor.chain().focus().toggleHeading({ level: 2 }).run()
+                    }
+                    className={`px-2 py-1 rounded text-xs font-bold transition ${
+                      editor.isActive("heading", { level: 2 })
+                        ? "bg-border text-foreground-strong"
+                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                    }`}
+                    title="Heading 2"
+                  >
+                    <Heading2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      editor.chain().focus().toggleHeading({ level: 3 }).run()
+                    }
+                    className={`px-2 py-1 rounded text-xs font-bold transition ${
+                      editor.isActive("heading", { level: 3 })
+                        ? "bg-border text-foreground-strong"
+                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                    }`}
+                    title="Heading 3"
+                  >
+                    <Heading3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      editor.chain().focus().toggleBulletList().run()
+                    }
+                    className={`p-1.5 rounded text-xs transition ${
+                      editor.isActive("bulletList")
+                        ? "bg-border text-foreground-strong"
+                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                    }`}
+                    title="Bullet List"
+                  >
+                    <List className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      editor.chain().focus().toggleOrderedList().run()
+                    }
+                    className={`p-1.5 rounded text-xs transition ${
+                      editor.isActive("orderedList")
+                        ? "bg-border text-foreground-strong"
+                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                    }`}
+                    title="Ordered List"
+                  >
+                    <ListOrdered className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      editor.chain().focus().toggleBlockquote().run()
+                    }
+                    className={`p-1.5 rounded text-xs transition ${
+                      editor.isActive("blockquote")
+                        ? "bg-border text-foreground-strong"
+                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                    }`}
+                    title="Blockquote"
+                  >
+                    <Quote className="w-4 h-4" />
+                  </button>
+                </div>
 
                 <TableToolbar editor={editor} />
                 <button
@@ -2789,22 +2889,6 @@ export default function Editor({
               </button>
             </>
           )}
-          {canEditContent && !previewMode && !diffMode && (
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              disabled={!canImportMarkdown}
-              className="px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 text-foreground-muted hover:text-foreground hover:bg-background"
-              title={
-                hasUnsavedChanges
-                  ? "Save your open edits before importing"
-                  : "Import a complete article Markdown document"
-              }
-            >
-              <FileInput className="w-4 h-4" />
-              <span className="sr-only">Import Markdown</span>
-            </button>
-          )}
           {(!previewMode || diffMode) && (
             <button
               type="button"
@@ -2847,30 +2931,6 @@ export default function Editor({
               className={`px-2.5 py-1.5 rounded-md border border-border transition text-xs font-medium disabled:opacity-50 ${advancedMarkdown ? "bg-border text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
             >
               Advanced Markdown
-            </button>
-          )}
-          {(diffMode || !previewMode) && (
-            <button
-              type="button"
-              onClick={toggleDiffMode}
-              aria-pressed={diffMode}
-              disabled={
-                !diffMode &&
-                (isSaving ||
-                  isLinking ||
-                  isSuggesting ||
-                  hasMetadataDraft ||
-                  frontmatter.review_status === "pitch" ||
-                  !!pendingComment ||
-                  !!linkDialogState?.isOpen ||
-                  termSearchOpen ||
-                  mappingDialog !== null)
-              }
-              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${diffMode ? "bg-border text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
-              title="Compare the article body with saved, reviewed or published versions"
-            >
-              <GitCompare className="w-4 h-4" />
-              <span className="sr-only">Show changes</span>
             </button>
           )}
           {!diffMode && (
