@@ -1,83 +1,174 @@
-'use client';
+"use client";
 
-import { useEditor, EditorContent } from '@tiptap/react';
-import type { Editor as TiptapEditor, Range } from '@tiptap/core';
-import { NodeSelection } from '@tiptap/pm/state';
-import { BubbleMenu } from '@tiptap/react/menus';
-import StarterKit from '@tiptap/starter-kit';
-import { ArrowInput } from './extensions/ArrowInput';
-import { Markdown } from 'tiptap-markdown';
-import RawMarkdownEditor from './RawMarkdownEditor';
-import { applyEditableFrontmatter, editableFrontmatter } from './editable-frontmatter';
-import { Transaction } from '@codemirror/state';
-import { EditorView as MarkdownEditorView } from '@codemirror/view';
-import { markdownScrollOffset, restoreRichScroll } from './editor-scroll';
-import BrowserDraftRecovery from './BrowserDraftRecovery';
-import ImportMarkdownDialog from './ImportMarkdownDialog';
-import { useBrowserDrafts, type BrowserDraft } from './useBrowserDrafts';
-import { markdownTableExtensions, validateMarkdownTableRoundTrip } from './extensions/MarkdownTable';
-import TableToolbar from './TableToolbar';
-import MediaPanel from './MediaPanel';
-import { ImageDetailsGestures } from './ImageDetailsDialog';
-import { DiffImageGestures } from './DiffImages';
-import { MarkdownImage, validateMarkdownImageRoundTrip } from './extensions/MarkdownImage';
-import { articleSlug, mediaInventory } from '@/lib/article-media';
-import { importImageUrl } from '@/lib/import-image';
-import { editorialFolderValues } from '@/lib/editorial-folders';
-import { editorialSectionDivisions } from '@/lib/editorial-taxonomy';
-import { EditorialFolderLabels } from './EditorialFolderPicker';
-import EditorialFolderMenu from './EditorialFolderMenu';
-import { useRouter } from 'next/navigation';
-import { notifyStudioDashboardChanged } from '@/lib/studio-dashboard-events';
-import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
-import { diffLines } from 'diff';
-import { parseArticleDocument, stringifyArticleDocument, type ArticleDocument } from '@/lib/article-document';
-import { stripArticleTitle } from '@/lib/article-title';
-import { saveMarkdownFile, confirmArticleSave, moveMarkdownFile, removeArticleMedia, rejectArticleRevision, loadArticleComparison, loadArticleRevision } from '@/app/actions/github';
-import { autoLinkContent, getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
-import SnomedCandidateList from './SnomedCandidateList';
-import { SlashCommand, updateSlashCommandStorage } from './extensions/SlashCommand';
-import { CommentMark } from './extensions/CommentMark';
-import { preserveCommentMarkdown } from './preserve-comment-markdown';
-import { articleCommentMark } from '@/lib/article-comment-markdown';
-import UserAutocomplete from './UserAutocomplete';
-import CommentsSidebar from './comments/CommentsSidebar';
-import LinkDialog from './LinkDialog';
-import { MessageDialog, Modal } from '@/components/ui/Modal';
-import { Button } from '@/components/ui/Button';
-import LinkHoverPopup from './LinkHoverPopup';
-import { HighlightMark, HighlightColor } from './extensions/HighlightMark';
-import { TextColorMark, TextColor } from './extensions/TextColorMark';
-import { Citation } from './extensions/Citation';
-import { ArticleInfo, validateArticleInfoRoundTrip } from './extensions/ArticleInfo';
-import { TreatmentDetailsMark, treatmentDetailsTarget, editorEvidenceGroups, validateTreatmentDetailsSource, validateTreatmentDetailsRoundTrip, type TreatmentDetailsTarget } from './extensions/TreatmentDetails';
-import { normalizeTreatmentDetails } from '@/lib/treatment-details';
-import { articleInfoLabels, type ArticleInfoKind } from '@/lib/article-info';
-import ReferencesPanel from './ReferencesPanel';
-import TermSearchDialog from './TermSearchDialog';
-import SynonymEditor from './SynonymEditor';
-import { articleSynonyms, validateArticleSynonyms } from '@/lib/article-synonyms';
-import { aiAssistanceDeclaration, aiAssistanceLabels, aiAssistanceValues } from '@/lib/ai-assistance';
-import { defaultMatchCase, mappingTarget, mergeTerminologySuggestions, overlappingMapping, terminologyLinks, terminologyMatcher, terminologyTarget } from '@/lib/terminology';
-import { SnomedMappings, updateSnomedMappings } from './extensions/SnomedMappings';
-import { ArticleDiff, showArticleDiff, clearArticleDiff, lockArticleDiff } from './extensions/ArticleDiff';
-import type { ArticleComparison } from '@/lib/article-comparison';
-import { RevisionOptions, RevisionHistoryControls, revisionValue, useArticleRevisionHistory } from './ArticleRevisionHistory';
-import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
-import { citationErrors, citationGroups as sourceCitationGroups, citationSyntax, numberReferences, validateCitationDocument, type ArticleReference } from '@/lib/citations';
-import { contributorIds, latestArticleReview, type ReviewKind, type ReviewRecord } from '@/lib/editorial';
-import { editorialAssignmentFields, editorialCreditFields } from '@/lib/editorial-access';
-import type { ArticlePublication } from '@/lib/article-publication';
+import { useEditor, EditorContent } from "@tiptap/react";
+import type { Editor as TiptapEditor, Range } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
+import { BubbleMenu } from "@tiptap/react/menus";
+import StarterKit from "@tiptap/starter-kit";
+import { ArrowInput } from "./extensions/ArrowInput";
+import { Markdown } from "tiptap-markdown";
+import RawMarkdownEditor from "./RawMarkdownEditor";
+import {
+  applyEditableFrontmatter,
+  editableFrontmatter,
+} from "./editable-frontmatter";
+import { Transaction } from "@codemirror/state";
+import { EditorView as MarkdownEditorView } from "@codemirror/view";
+import { markdownScrollOffset, restoreRichScroll } from "./editor-scroll";
+import BrowserDraftRecovery from "./BrowserDraftRecovery";
+import ImportMarkdownDialog from "./ImportMarkdownDialog";
+import { useBrowserDrafts, type BrowserDraft } from "./useBrowserDrafts";
+import {
+  markdownTableExtensions,
+  validateMarkdownTableRoundTrip,
+} from "./extensions/MarkdownTable";
+import TableToolbar from "./TableToolbar";
+import MediaPanel from "./MediaPanel";
+import { ImageDetailsGestures } from "./ImageDetailsDialog";
+import { DiffImageGestures } from "./DiffImages";
+import {
+  MarkdownImage,
+  validateMarkdownImageRoundTrip,
+} from "./extensions/MarkdownImage";
+import { articleSlug, mediaInventory } from "@/lib/article-media";
+import { importImageUrl } from "@/lib/import-image";
+import { editorialFolderValues } from "@/lib/editorial-folders";
+import { editorialSectionDivisions } from "@/lib/editorial-taxonomy";
+import { EditorialFolderLabels } from "./EditorialFolderPicker";
+import EditorialFolderMenu from "./EditorialFolderMenu";
+import { useRouter } from "next/navigation";
+import { notifyStudioDashboardChanged } from "@/lib/studio-dashboard-events";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useCallback,
+  useSyncExternalStore,
+  lazy,
+  Suspense,
+} from "react";
+import { diffLines } from "diff";
+import {
+  parseArticleDocument,
+  stringifyArticleDocument,
+  type ArticleDocument,
+} from "@/lib/article-document";
+import { stripArticleTitle } from "@/lib/article-title";
+import {
+  saveMarkdownFile,
+  confirmArticleSave,
+  moveMarkdownFile,
+  removeArticleMedia,
+  rejectArticleRevision,
+  loadArticleComparison,
+  loadArticleRevision,
+} from "@/app/actions/github";
+import {
+  autoLinkContent,
+  getSnomedSuggestion,
+  type SnomedCandidate,
+} from "@/app/actions/medical";
+import SnomedCandidateList from "./SnomedCandidateList";
+import {
+  SlashCommand,
+  updateSlashCommandStorage,
+} from "./extensions/SlashCommand";
+import { CommentMark } from "./extensions/CommentMark";
+import { preserveCommentMarkdown } from "./preserve-comment-markdown";
+import { articleCommentMark } from "@/lib/article-comment-markdown";
+import UserAutocomplete from "./UserAutocomplete";
+import CommentsSidebar from "./comments/CommentsSidebar";
+import LinkDialog from "./LinkDialog";
+import { MessageDialog, Modal } from "@/components/ui/Modal";
+import { Button } from "@/components/ui/Button";
+import LinkHoverPopup from "./LinkHoverPopup";
+import { HighlightMark, HighlightColor } from "./extensions/HighlightMark";
+import { TextColorMark, TextColor } from "./extensions/TextColorMark";
+import { Citation } from "./extensions/Citation";
+import {
+  ArticleInfo,
+  validateArticleInfoRoundTrip,
+} from "./extensions/ArticleInfo";
+import {
+  TreatmentDetailsMark,
+  treatmentDetailsTarget,
+  editorEvidenceGroups,
+  validateTreatmentDetailsSource,
+  validateTreatmentDetailsRoundTrip,
+  type TreatmentDetailsTarget,
+} from "./extensions/TreatmentDetails";
+import { normalizeTreatmentDetails } from "@/lib/treatment-details";
+import { articleInfoLabels, type ArticleInfoKind } from "@/lib/article-info";
+import ReferencesPanel from "./ReferencesPanel";
+import TermSearchDialog from "./TermSearchDialog";
+import SynonymEditor from "./SynonymEditor";
+import {
+  articleSynonyms,
+  validateArticleSynonyms,
+} from "@/lib/article-synonyms";
+import {
+  aiAssistanceDeclaration,
+  aiAssistanceLabels,
+  aiAssistanceValues,
+} from "@/lib/ai-assistance";
+import {
+  defaultMatchCase,
+  mappingTarget,
+  mergeTerminologySuggestions,
+  overlappingMapping,
+  terminologyLinks,
+  terminologyMatcher,
+  terminologyTarget,
+} from "@/lib/terminology";
+import {
+  SnomedMappings,
+  updateSnomedMappings,
+} from "./extensions/SnomedMappings";
+import {
+  ArticleDiff,
+  showArticleDiff,
+  clearArticleDiff,
+  lockArticleDiff,
+} from "./extensions/ArticleDiff";
+import type { ArticleComparison } from "@/lib/article-comparison";
+import {
+  RevisionOptions,
+  RevisionHistoryControls,
+  revisionValue,
+  useArticleRevisionHistory,
+} from "./ArticleRevisionHistory";
+import { explicitSnomedLinks } from "@/lib/explicit-snomed-links";
+import {
+  citationErrors,
+  citationGroups as sourceCitationGroups,
+  citationSyntax,
+  numberReferences,
+  validateCitationDocument,
+  type ArticleReference,
+} from "@/lib/citations";
+import {
+  contributorIds,
+  latestArticleReview,
+  type ReviewKind,
+  type ReviewRecord,
+} from "@/lib/editorial";
+import {
+  editorialAssignmentFields,
+  editorialCreditFields,
+} from "@/lib/editorial-access";
+import type { ArticlePublication } from "@/lib/article-publication";
 import {
   HighlightPickerDropdown,
   TextColorPickerDropdown,
-} from './ColorPickerDropdown';
+} from "./ColorPickerDropdown";
 import {
   CommentThread,
   CurrentUserInfo,
   generateCommentId,
   generateReplyId,
-} from '@/types/editorial';
+} from "@/types/editorial";
 import {
   Info,
   Pill,
@@ -111,86 +202,194 @@ import {
   Eye,
   Pencil,
   GitCompare,
-} from 'lucide-react';
+} from "lucide-react";
 
-const ArticlePreview = lazy(() => import('./ArticlePreview'));
+const ArticlePreview = lazy(() => import("./ArticlePreview"));
 
 export function articleEditorExtensions() {
   return [
-    StarterKit.configure({ link: { openOnClick: false, protocols: ['snomed'], HTMLAttributes: { class: 'editor-link' } } }),
-    ArrowInput, Markdown, MarkdownImage, ...markdownTableExtensions, SlashCommand,
-    CommentMark, HighlightMark, TextColorMark, Citation, ArticleInfo, TreatmentDetailsMark, SnomedMappings, ArticleDiff,
+    StarterKit.configure({
+      link: {
+        openOnClick: false,
+        protocols: ["snomed"],
+        HTMLAttributes: { class: "editor-link" },
+      },
+    }),
+    ArrowInput,
+    Markdown,
+    MarkdownImage,
+    ...markdownTableExtensions,
+    SlashCommand,
+    CommentMark,
+    HighlightMark,
+    TextColorMark,
+    Citation,
+    ArticleInfo,
+    TreatmentDetailsMark,
+    SnomedMappings,
+    ArticleDiff,
   ];
 }
 
-const articleEditorClass = 'prose max-w-none focus:outline-none min-h-full p-4 sm:p-8 text-foreground text-base leading-relaxed break-words';
-type DiffResult = { count: number; reviewedAt?: string; title?: string; targetTitle?: string } | { message: string };
-type RevisionPair = { request: number; baseline: ArticleComparison; target: ArticleComparison; workingTarget?: boolean };
+const articleEditorClass =
+  "prose max-w-none focus:outline-none min-h-full p-4 sm:p-8 text-foreground text-base leading-relaxed break-words";
+type DiffResult =
+  | { count: number; reviewedAt?: string; title?: string; targetTitle?: string }
+  | { message: string };
+type RevisionPair = {
+  request: number;
+  baseline: ArticleComparison;
+  target: ArticleComparison;
+  workingTarget?: boolean;
+};
 
 // Historical targets have their own read-only document. Never replace the
 // live editor's document, selection, undo history or browser draft.
-function HistoricalArticleDiff({ pair, onResult }: { pair: RevisionPair; onResult: (result: DiffResult) => void }) {
+function HistoricalArticleDiff({
+  pair,
+  onResult,
+}: {
+  pair: RevisionPair;
+  onResult: (result: DiffResult) => void;
+}) {
   const editor = useEditor({
-    extensions: articleEditorExtensions(), content: pair.target.body,
-    editable: false, immediatelyRender: false, editorProps: { attributes: { class: articleEditorClass } },
+    extensions: articleEditorExtensions(),
+    content: pair.target.body,
+    editable: false,
+    immediatelyRender: false,
+    editorProps: { attributes: { class: articleEditorClass } },
   });
   useLayoutEffect(() => {
     if (!editor) return;
     try {
-      onResult({ count: showArticleDiff(editor, pair.baseline.body, { baseline: pair.baseline.mediaRevision, target: pair.target.mediaRevision, historicalTarget: !pair.workingTarget }), title: pair.baseline.title, targetTitle: pair.target.title, reviewedAt: pair.baseline.reviewedAt });
+      onResult({
+        count: showArticleDiff(editor, pair.baseline.body, {
+          baseline: pair.baseline.mediaRevision,
+          target: pair.target.mediaRevision,
+          historicalTarget: !pair.workingTarget,
+        }),
+        title: pair.baseline.title,
+        targetTitle: pair.target.title,
+        reviewedAt: pair.baseline.reviewedAt,
+      });
     } catch (error) {
-      onResult({ message: error instanceof Error ? error.message : 'Unable to render the comparison.' });
+      onResult({
+        message:
+          error instanceof Error
+            ? error.message
+            : "Unable to render the comparison.",
+      });
     }
   }, [editor, pair, onResult]);
-  return <><EditorContent editor={editor} />{editor && <DiffImageGestures editor={editor} />}</>;
+  return (
+    <>
+      <EditorContent editor={editor} />
+      {editor && <DiffImageGestures editor={editor} />}
+    </>
+  );
 }
 
 // Match Tailwind's xl breakpoint: below it the panel overlays the workspace.
-const narrowWorkspace = '(width < 80rem)';
+const narrowWorkspace = "(width < 80rem)";
 function subscribeToWorkspace(callback: () => void) {
   const query = window.matchMedia?.(narrowWorkspace);
-  query?.addEventListener('change', callback);
-  return () => query?.removeEventListener('change', callback);
+  query?.addEventListener("change", callback);
+  return () => query?.removeEventListener("change", callback);
 }
 function isNarrowWorkspace() {
   return window.matchMedia?.(narrowWorkspace).matches ?? false;
 }
-function serverWorkspace() { return false; }
+function serverWorkspace() {
+  return false;
+}
 
 // Keep the blank line separating YAML and teaching text in the stored body.
 // Markdown mode edits only the teaching text, starting at line one.
-function rawMarkdownBody(body: string): { separator: string; text: string; scrollOffset?: number } {
-  const separator = body.match(/^[ \t]*\r?\n/)?.[0] ?? '';
+function rawMarkdownBody(body: string): {
+  separator: string;
+  text: string;
+  scrollOffset?: number;
+} {
+  const separator = body.match(/^[ \t]*\r?\n/)?.[0] ?? "";
   return { separator, text: body.slice(separator.length) };
 }
 
-function MarkdownArticleDiff({ pair, onResult }: { pair: RevisionPair; onResult: (result: DiffResult) => void }) {
-  const changes = useMemo(() => diffLines(rawMarkdownBody(pair.baseline.body).text, rawMarkdownBody(pair.target.body).text), [pair]);
+function MarkdownArticleDiff({
+  pair,
+  onResult,
+}: {
+  pair: RevisionPair;
+  onResult: (result: DiffResult) => void;
+}) {
+  const changes = useMemo(
+    () =>
+      diffLines(
+        rawMarkdownBody(pair.baseline.body).text,
+        rawMarkdownBody(pair.target.body).text,
+      ),
+    [pair],
+  );
   useLayoutEffect(() => {
-    onResult({ count: changes.filter(change => change.added || change.removed).length, title: pair.baseline.title, targetTitle: pair.target.title, reviewedAt: pair.baseline.reviewedAt });
+    onResult({
+      count: changes.filter((change) => change.added || change.removed).length,
+      title: pair.baseline.title,
+      targetTitle: pair.target.title,
+      reviewedAt: pair.baseline.reviewedAt,
+    });
   }, [changes, pair, onResult]);
 
-  return <div aria-label="Markdown comparison" className="flex-1 min-w-0 py-4 font-mono text-sm leading-relaxed">
-    {changes.map((change, index) => {
-      const marker = change.added ? '+' : change.removed ? '−' : ' ';
-      const style = change.added ? 'theme-highlight-emerald' : change.removed ? 'theme-highlight-rose theme-text-red' : '';
-      return <div key={index} className={style}>
-        {(change.value.match(/[^\n]*\n|[^\n]+$/g) ?? []).map((line, lineIndex) => <div key={lineIndex} className="flex px-3">
-          <span className="w-5 shrink-0 select-none text-foreground-muted">{marker}</span>
-          <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">{line.replace(/\r?\n$/, '') || ' '}</span>
-        </div>)}
-        {(change.added || change.removed) && change.value && !change.value.endsWith('\n') && <div className="pl-8 text-xs text-foreground-muted">No newline at end of body</div>}
-      </div>;
-    })}
-  </div>;
+  return (
+    <div
+      aria-label="Markdown comparison"
+      className="flex-1 min-w-0 py-4 font-mono text-sm leading-relaxed"
+    >
+      {changes.map((change, index) => {
+        const marker = change.added ? "+" : change.removed ? "−" : " ";
+        const style = change.added
+          ? "theme-highlight-emerald"
+          : change.removed
+            ? "theme-highlight-rose theme-text-red"
+            : "";
+        return (
+          <div key={index} className={style}>
+            {(change.value.match(/[^\n]*\n|[^\n]+$/g) ?? []).map(
+              (line, lineIndex) => (
+                <div key={lineIndex} className="flex px-3">
+                  <span className="w-5 shrink-0 select-none text-foreground-muted">
+                    {marker}
+                  </span>
+                  <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">
+                    {line.replace(/\r?\n$/, "") || " "}
+                  </span>
+                </div>
+              ),
+            )}
+            {(change.added || change.removed) &&
+              change.value &&
+              !change.value.endsWith("\n") && (
+                <div className="pl-8 text-xs text-foreground-muted">
+                  No newline at end of body
+                </div>
+              )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
-function initialTreatmentDetailsError(editor: TiptapEditor, body: string, references: unknown) {
+function initialTreatmentDetailsError(
+  editor: TiptapEditor,
+  body: string,
+  references: unknown,
+) {
   try {
     validateTreatmentDetailsSource(editor, body, references, editor.state.doc);
-    return '';
+    return "";
   } catch (error) {
-    return error instanceof Error ? error.message : 'Repair treatment details in Markdown before opening the rich editor.';
+    return error instanceof Error
+      ? error.message
+      : "Repair treatment details in Markdown before opening the rich editor.";
   }
 }
 
@@ -224,7 +423,7 @@ export default function Editor({
   isAuthor = false,
   isReviewer = false,
   isStudentReviewer = false,
-  currentUser = '',
+  currentUser = "",
   showActiveAuthorWarning = false,
 }: EditorProps) {
   const router = useRouter();
@@ -233,101 +432,174 @@ export default function Editor({
   useEffect(() => {
     if (!isSaving) return;
     const timer = setTimeout(() => setSlowSaving(true), 4000);
-    return () => { clearTimeout(timer); setSlowSaving(false); };
+    return () => {
+      clearTimeout(timer);
+      setSlowSaving(false);
+    };
   }, [isSaving]);
-  const savingLabel = slowSaving ? 'Still saving...' : 'Saving...';
+  const savingLabel = slowSaving ? "Still saving..." : "Saving...";
   const [mediaOpen, setMediaOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isLinking, setIsLinking] = useState(false);
-  const [mappingDialog, setMappingDialog] = useState<{ phrase: string; adding: boolean; matchCase?: boolean } | null>(null);
+  const [mappingDialog, setMappingDialog] = useState<{
+    phrase: string;
+    adding: boolean;
+    matchCase?: boolean;
+  } | null>(null);
   const [isSuggesting, setIsSuggesting] = useState(false);
-  const [snomedCandidates, setSnomedCandidates] = useState<SnomedCandidate[]>([]);
+  const [snomedCandidates, setSnomedCandidates] = useState<SnomedCandidate[]>(
+    [],
+  );
   const [isStaged, setIsStaged] = useState(initialIsStaged);
-  const [bodySnapshot, setBodySnapshot] = useState<{ body: string; editorMarkdown: string } | null>(null);
-  const [rawMarkdown, setRawMarkdown] = useState<ReturnType<typeof rawMarkdownBody> | null>(null);
+  const [bodySnapshot, setBodySnapshot] = useState<{
+    body: string;
+    editorMarkdown: string;
+  } | null>(null);
+  const [rawMarkdown, setRawMarkdown] = useState<ReturnType<
+    typeof rawMarkdownBody
+  > | null>(null);
   const changeRawMarkdown = useCallback((text: string) => {
-    setRawMarkdown(previous => previous === null ? null : { ...previous, text });
+    setRawMarkdown((previous) =>
+      previous === null ? null : { ...previous, text },
+    );
   }, []);
   const rawMode = rawMarkdown !== null;
   const [advancedMarkdown, setAdvancedMarkdown] = useState(false);
   const [metadataDraft, setMetadataDraft] = useState<string | null>(null);
-  const [metadataError, setMetadataError] = useState('');
+  const [metadataError, setMetadataError] = useState("");
   const hasMetadataDraft = metadataDraft !== null;
   const [previewMode, setPreviewMode] = useState(false);
   const [diffMode, setDiffMode] = useState(false);
   const [diffMarkdown, setDiffMarkdown] = useState(false);
-  const [diffBase, setDiffBase] = useState('published');
-  const [diffTarget, setDiffTarget] = useState('working');
+  const [diffBase, setDiffBase] = useState("published");
+  const [diffTarget, setDiffTarget] = useState("working");
   const [diffResult, setDiffResult] = useState<DiffResult | null>(null);
   const [revisionPair, setRevisionPair] = useState<RevisionPair | null>(null);
   const diffRequest = useRef(0);
-  const diffCache = useRef<Partial<Record<string, { key: string; promise: Promise<ArticleComparison | null> }>>>({});
+  const diffCache = useRef<
+    Partial<
+      Record<
+        string,
+        { key: string; promise: Promise<ArticleComparison | null> }
+      >
+    >
+  >({});
   const revisionHistory = useArticleRevisionHistory(filePath);
-  const onHistoricalDiffResult = useCallback((result: DiffResult) => {
-    if (revisionPair?.request === diffRequest.current) setDiffResult(result);
-  }, [revisionPair]);
+  const onHistoricalDiffResult = useCallback(
+    (result: DiffResult) => {
+      if (revisionPair?.request === diffRequest.current) setDiffResult(result);
+    },
+    [revisionPair],
+  );
   const richMode = !rawMode && !previewMode && !diffMode;
-  const [reviewKind, setReviewKind] = useState<ReviewKind>('professional');
-  const [reviewer, setReviewer] = useState('');
+  const [reviewKind, setReviewKind] = useState<ReviewKind>("professional");
+  const [reviewer, setReviewer] = useState("");
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
 
   // Normalize currentUser into CurrentUserInfo object
   const normalizedUser: CurrentUserInfo = useMemo(() => {
-    if (typeof currentUser === 'object' && currentUser !== null) {
+    if (typeof currentUser === "object" && currentUser !== null) {
       return {
-        id: currentUser.id || 'usr_anon',
-        name: currentUser.name || currentUser.username || 'Anonymous',
-        username: currentUser.username?.toLowerCase() || 'anonymous',
-        avatar: currentUser.avatar || '',
-        role: currentUser.role || (isEditor ? 'editor' : 'author'),
+        id: currentUser.id || "usr_anon",
+        name: currentUser.name || currentUser.username || "Anonymous",
+        username: currentUser.username?.toLowerCase() || "anonymous",
+        avatar: currentUser.avatar || "",
+        role: currentUser.role || (isEditor ? "editor" : "author"),
       };
     }
-    const username = (currentUser as string)?.toLowerCase() || 'anonymous';
+    const username = (currentUser as string)?.toLowerCase() || "anonymous";
     return {
-      id: currentUser || 'usr_anon',
+      id: currentUser || "usr_anon",
       name: username,
       username: username,
-      avatar: '',
-      role: isEditor ? 'editor' : 'author',
+      avatar: "",
+      role: isEditor ? "editor" : "author",
     };
   }, [currentUser, isEditor]);
 
   // Parse containers outside TipTap; malformed storage must never enter the editor.
-  const [initialDocument] = useState(() => parseArticleDocument(initialContent));
+  const [initialDocument] = useState(() =>
+    parseArticleDocument(initialContent),
+  );
   const [publishedSha] = useState(initialPublishedSha);
-  const initialBody = stripArticleTitle(initialDocument.content, initialDocument.data.title);
+  const initialBody = stripArticleTitle(
+    initialDocument.content,
+    initialDocument.data.title,
+  );
 
   // Frontmatter state
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [frontmatter, setFrontmatter] = useState<Record<string, any>>(() => initialDocument.data);
-  const [{ source: savedContent, document: savedDocument, sha: savedSha, mediaRevision: savedMediaRevision }, setSaved] = useState({
-    source: initialContent, document: initialDocument, sha: initialSha, mediaRevision: initialMediaRevision ?? undefined,
+  const [frontmatter, setFrontmatter] = useState<Record<string, any>>(
+    () => initialDocument.data,
+  );
+  const [
+    {
+      source: savedContent,
+      document: savedDocument,
+      sha: savedSha,
+      mediaRevision: savedMediaRevision,
+    },
+    setSaved,
+  ] = useState({
+    source: initialContent,
+    document: initialDocument,
+    sha: initialSha,
+    mediaRevision: initialMediaRevision ?? undefined,
   });
 
-  function acceptSavedArticle(source: string, sha: string | null, mediaRevision?: string) {
+  function acceptSavedArticle(
+    source: string,
+    sha: string | null,
+    mediaRevision?: string,
+  ) {
     const document = parseArticleDocument(source);
     setSaved({ source, document, sha, mediaRevision });
     setFrontmatter(document.data);
     return document;
   }
 
-  const [selectedContributors, setSelectedContributors] = useState<Record<string, string>>({});
-  const contributorLabel = (id: string) => selectedContributors[id] || frontmatter.contributor_names?.[id] || 'Contributor';
+  const [selectedContributors, setSelectedContributors] = useState<
+    Record<string, string>
+  >({});
+  const contributorLabel = (id: string) =>
+    selectedContributors[id] ||
+    frontmatter.contributor_names?.[id] ||
+    "Contributor";
   const contributorPicker = {
     labels: { ...frontmatter.contributor_names, ...selectedContributors },
-    onSelect: (id: string, name: string) => setSelectedContributors(labels => ({ ...labels, [id]: name })),
+    onSelect: (id: string, name: string) =>
+      setSelectedContributors((labels) => ({ ...labels, [id]: name })),
   };
 
-  const canEditContent = isEditor || (isAuthor && contributorIds(frontmatter.active_author).includes(normalizedUser.id));
-  const canEditBody = canEditContent && frontmatter.review_status !== 'pitch' && !isSaving && !diffMode;
-  const editorialSections = editorialFolderValues(frontmatter.editorial_section);
-  const standaloneDivisions = editorialFolderValues(frontmatter.editorial_division).filter(division =>
-    !editorialSections.some(section => editorialSectionDivisions.get(section)?.toLowerCase() === division.toLowerCase()),
+  const canEditContent =
+    isEditor ||
+    (isAuthor &&
+      contributorIds(frontmatter.active_author).includes(normalizedUser.id));
+  const canEditBody =
+    canEditContent &&
+    frontmatter.review_status !== "pitch" &&
+    !isSaving &&
+    !diffMode;
+  const editorialSections = editorialFolderValues(
+    frontmatter.editorial_section,
+  );
+  const standaloneDivisions = editorialFolderValues(
+    frontmatter.editorial_division,
+  ).filter(
+    (division) =>
+      !editorialSections.some(
+        (section) =>
+          editorialSectionDivisions.get(section)?.toLowerCase() ===
+          division.toLowerCase(),
+      ),
   );
 
   // Comments state initialized from frontmatter
   const [comments, setComments] = useState<CommentThread[]>(() =>
-    Array.isArray(initialDocument.data.comments) ? initialDocument.data.comments : []);
+    Array.isArray(initialDocument.data.comments)
+      ? initialDocument.data.comments
+      : [],
+  );
 
   // Active / Selected comment in sidebar
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
@@ -339,26 +611,45 @@ export default function Editor({
   const pendingCommentRange = useRef<Range | null>(null);
 
   // Sidebar controls
-  const [sidebarTab, setSidebarTab] = useState<'metadata' | 'comments' | 'references'>('metadata');
+  const [sidebarTab, setSidebarTab] = useState<
+    "metadata" | "comments" | "references"
+  >("metadata");
   const [citationGroups, setCitationGroups] = useState<string[][]>([]);
   const citationRange = useRef<{ from: number; to: number } | null>(null);
-  const [editingCitationIds, setEditingCitationIds] = useState<string[] | null>(null);
-  const [infoDialog, setInfoDialog] = useState<{ range: Range; kind: ArticleInfoKind; explanation: string } | null>(null);
-  const [treatmentDialog, setTreatmentDialog] = useState<(TreatmentDetailsTarget & { viewing?: boolean }) | null>(null);
-  const [treatmentError, setTreatmentError] = useState('');
+  const [editingCitationIds, setEditingCitationIds] = useState<string[] | null>(
+    null,
+  );
+  const [infoDialog, setInfoDialog] = useState<{
+    range: Range;
+    kind: ArticleInfoKind;
+    explanation: string;
+  } | null>(null);
+  const [treatmentDialog, setTreatmentDialog] = useState<
+    (TreatmentDetailsTarget & { viewing?: boolean }) | null
+  >(null);
+  const [treatmentError, setTreatmentError] = useState("");
   const [referenceFocusRequest, setReferenceFocusRequest] = useState(0);
   const referenceIdInput = useRef<HTMLInputElement>(null);
   const [termSearchOpen, setTermSearchOpen] = useState(false);
   const termPosition = useRef<number | null>(null);
-  const [saveError, setSaveError] = useState('');
-  const [saveConflict, setSaveConflict] = useState<'article_changed' | 'publication_changed' | null>(null);
+  const [saveError, setSaveError] = useState("");
+  const [saveConflict, setSaveConflict] = useState<
+    "article_changed" | "publication_changed" | null
+  >(null);
   const [importOpen, setImportOpen] = useState(false);
-  const isNarrow = useSyncExternalStore(subscribeToWorkspace, isNarrowWorkspace, serverWorkspace);
+  const isNarrow = useSyncExternalStore(
+    subscribeToWorkspace,
+    isNarrowWorkspace,
+    serverWorkspace,
+  );
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const showSidebarToggle = !previewMode && !diffMode && !advancedMarkdown;
-  const isSidebarOpen = showSidebarToggle && (isNarrow ? mobileSidebarOpen : desktopSidebarOpen);
-  const setIsSidebarOpen = isNarrow ? setMobileSidebarOpen : setDesktopSidebarOpen;
+  const isSidebarOpen =
+    showSidebarToggle && (isNarrow ? mobileSidebarOpen : desktopSidebarOpen);
+  const setIsSidebarOpen = isNarrow
+    ? setMobileSidebarOpen
+    : setDesktopSidebarOpen;
   const isOverlayOpen = isNarrow && isSidebarOpen;
   const sidebarRef = useRef<HTMLElement>(null);
   const sidebarToggleRef = useRef<HTMLButtonElement>(null);
@@ -366,11 +657,16 @@ export default function Editor({
 
   const closeSidebar = () => {
     setIsSidebarOpen(false);
-    requestAnimationFrame(() => sidebarToggleRef.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() =>
+      sidebarToggleRef.current?.focus({ preventScroll: true }),
+    );
   };
 
   useLayoutEffect(() => {
-    if (isOverlayOpen && !sidebarRef.current?.contains(document.activeElement)) {
+    if (
+      isOverlayOpen &&
+      !sidebarRef.current?.contains(document.activeElement)
+    ) {
       sidebarCloseRef.current?.focus({ preventScroll: true });
     }
   }, [isOverlayOpen]);
@@ -378,7 +674,11 @@ export default function Editor({
     if (referenceFocusRequest) referenceIdInput.current?.focus();
   }, [referenceFocusRequest]);
 
-  const [messageDialog, setMessageDialog] = useState<{ title: string; message: string; closeEditor?: boolean } | null>(null);
+  const [messageDialog, setMessageDialog] = useState<{
+    title: string;
+    message: string;
+    closeEditor?: boolean;
+  } | null>(null);
   const [rejectConfirmation, setRejectConfirmation] = useState(false);
 
   // Link modal state
@@ -393,23 +693,44 @@ export default function Editor({
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorScrollRef = useRef<HTMLDivElement>(null);
   const markdownViewRef = useRef<MarkdownEditorView | null>(null);
-  const onMarkdownViewChange = useCallback((view: MarkdownEditorView | null) => { markdownViewRef.current = view; }, []);
-  const pendingRichScroll = useRef<{ source: string; offset: number } | null>(null);
+  const onMarkdownViewChange = useCallback(
+    (view: MarkdownEditorView | null) => {
+      markdownViewRef.current = view;
+    },
+    [],
+  );
+  const pendingRichScroll = useRef<{ source: string; offset: number } | null>(
+    null,
+  );
 
-  const openTermSearch = useCallback((editor: TiptapEditor, range: Range) => {
-    if (!editor.isEditable || !editor.chain().deleteRange(range).run()) return;
-    termPosition.current = range.from;
-    setTermSearchOpen(true);
-  }, [setTermSearchOpen]);
-  const openReferenceForm = useCallback((editor: TiptapEditor, range: Range) => {
-    if (!editor.isEditable || !editor.chain().deleteRange(range).run()) return;
-    citationRange.current = { from: range.from, to: range.from };
-    setEditingCitationIds(null);
-    setSidebarTab('references');
-    if (isNarrowWorkspace()) setMobileSidebarOpen(true);
-    else setDesktopSidebarOpen(true);
-    setReferenceFocusRequest(count => count + 1);
-  }, [setEditingCitationIds, setSidebarTab, setMobileSidebarOpen, setDesktopSidebarOpen, setReferenceFocusRequest]);
+  const openTermSearch = useCallback(
+    (editor: TiptapEditor, range: Range) => {
+      if (!editor.isEditable || !editor.chain().deleteRange(range).run())
+        return;
+      termPosition.current = range.from;
+      setTermSearchOpen(true);
+    },
+    [setTermSearchOpen],
+  );
+  const openReferenceForm = useCallback(
+    (editor: TiptapEditor, range: Range) => {
+      if (!editor.isEditable || !editor.chain().deleteRange(range).run())
+        return;
+      citationRange.current = { from: range.from, to: range.from };
+      setEditingCitationIds(null);
+      setSidebarTab("references");
+      if (isNarrowWorkspace()) setMobileSidebarOpen(true);
+      else setDesktopSidebarOpen(true);
+      setReferenceFocusRequest((count) => count + 1);
+    },
+    [
+      setEditingCitationIds,
+      setSidebarTab,
+      setMobileSidebarOpen,
+      setDesktopSidebarOpen,
+      setReferenceFocusRequest,
+    ],
+  );
 
   const editor = useEditor(
     {
@@ -422,10 +743,14 @@ export default function Editor({
       },
       editable: canEditBody,
       immediatelyRender: false,
-      onUpdate: ({ editor }) => setCitationGroups(editorEvidenceGroups(editor.state.doc)),
+      onUpdate: ({ editor }) =>
+        setCitationGroups(editorEvidenceGroups(editor.state.doc)),
       onSelectionUpdate: ({ editor }) => {
         if (editor.isFocused) {
-          citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
+          citationRange.current = {
+            from: editor.state.selection.from,
+            to: editor.state.selection.to,
+          };
           setEditingCitationIds(null);
         }
       },
@@ -447,7 +772,7 @@ export default function Editor({
         }
       },
     },
-    [initialBody]
+    [initialBody],
   );
 
   useLayoutEffect(() => {
@@ -470,8 +795,14 @@ export default function Editor({
     });
   }, [editor, frontmatter.references, openTermSearch, openReferenceForm]);
 
-  const matcher = useMemo(() => terminologyMatcher(frontmatter.snomed_links, frontmatter.snomed_id ?? frontmatter.id),
-    [frontmatter.snomed_links, frontmatter.snomed_id, frontmatter.id]);
+  const matcher = useMemo(
+    () =>
+      terminologyMatcher(
+        frontmatter.snomed_links,
+        frontmatter.snomed_id ?? frontmatter.id,
+      ),
+    [frontmatter.snomed_links, frontmatter.snomed_id, frontmatter.id],
+  );
   useLayoutEffect(() => {
     if (editor) updateSnomedMappings(editor, matcher);
   }, [editor, matcher]);
@@ -481,18 +812,23 @@ export default function Editor({
   const editorDoc = editor?.state.doc;
   const editorMarkdown = useMemo((): string => {
     // @ts-expect-error tiptap-markdown extends storage dynamically
-    return editorDoc ? editor.storage.markdown.getMarkdown() : '';
+    return editorDoc ? editor.storage.markdown.getMarkdown() : "";
   }, [editor, editorDoc]);
 
   // Capture the initial document when TipTap supplies a new editor instance.
   // Its create event is asynchronous; an immediate save must still preserve
   // the original Markdown. React retries this render with the new snapshot.
-  const [initializedEditor, setInitializedEditor] = useState<typeof editor>(null);
+  const [initializedEditor, setInitializedEditor] =
+    useState<typeof editor>(null);
   if (editor && editor !== initializedEditor) {
     setInitializedEditor(editor);
     setBodySnapshot({ body: initialBody, editorMarkdown });
     setCitationGroups(editorEvidenceGroups(editor.state.doc));
-    const treatmentError = initialTreatmentDetailsError(editor, initialBody, initialDocument.data.references);
+    const treatmentError = initialTreatmentDetailsError(
+      editor,
+      initialBody,
+      initialDocument.data.references,
+    );
     if (treatmentError) {
       setRawMarkdown(rawMarkdownBody(initialBody));
       setSaveError(treatmentError);
@@ -503,12 +839,16 @@ export default function Editor({
     editor?.setEditable(canEditBody && richMode, false);
   }, [editor, canEditBody, richMode]);
 
-  const canEditTreatment = canEditBody && richMode && !isLinking && !isSuggesting;
+  const canEditTreatment =
+    canEditBody && richMode && !isLinking && !isSuggesting;
   useEffect(() => {
     if (!editor || !richMode || treatmentDialog) return;
     const dom = editor.view.dom;
     const click = (event: MouseEvent) => {
-      const marker = event.target instanceof Element ? event.target.closest('button.article-treatment-marker') : null;
+      const marker =
+        event.target instanceof Element
+          ? event.target.closest("button.article-treatment-marker")
+          : null;
       if (!marker || !dom.contains(marker) || event.button !== 0) return;
       // The widget sits just after the occurrence. Resolve the preceding
       // character, including when another treatment mark starts at this point.
@@ -517,66 +857,103 @@ export default function Editor({
       const target = treatmentDetailsTarget(editor, { from: to - 1, to });
       if (!target?.existing) return;
       event.preventDefault();
-      setTreatmentError('');
+      setTreatmentError("");
       setTreatmentDialog({ ...target, viewing: true });
     };
-    dom.addEventListener('click', click);
-    return () => dom.removeEventListener('click', click);
+    dom.addEventListener("click", click);
+    return () => dom.removeEventListener("click", click);
   }, [editor, richMode, treatmentDialog]);
 
   useEffect(() => {
     if (!editor || !canEditTreatment || treatmentDialog) return;
     const dom = editor.view.dom;
-    const treatmentElement = (event: Event) => event.target instanceof Element ? event.target.closest('span[data-treatment-details][data-treatment-refs]') : null;
+    const treatmentElement = (event: Event) =>
+      event.target instanceof Element
+        ? event.target.closest(
+            "span[data-treatment-details][data-treatment-refs]",
+          )
+        : null;
     function open(element: Element) {
       if (!editor!.isEditable || !dom.contains(element)) return false;
       const from = editor!.view.posAtDOM(element, 0);
       const to = editor!.view.posAtDOM(element, element.childNodes.length);
       const target = treatmentDetailsTarget(editor!, { from, to });
       if (!target?.existing) return false;
-      setTreatmentError('');
+      setTreatmentError("");
       setTreatmentDialog(target);
       return true;
     }
     function doubleClick(event: MouseEvent) {
       const element = treatmentElement(event);
-      if (element && event.button === 0 && open(element)) event.preventDefault();
+      if (element && event.button === 0 && open(element))
+        event.preventDefault();
     }
     type Tap = { element: Element; x: number; y: number; time: number };
     let down: (Tap & { id: number }) | null = null;
     let lastTap: Tap | null = null;
-    const closeEnough = (tap: Tap, event: PointerEvent) => Math.hypot(tap.x - event.clientX, tap.y - event.clientY) <= 24;
+    const closeEnough = (tap: Tap, event: PointerEvent) =>
+      Math.hypot(tap.x - event.clientX, tap.y - event.clientY) <= 24;
     function pointerDown(event: PointerEvent) {
       const element = treatmentElement(event);
-      if (event.pointerType !== 'touch' || !event.isPrimary || !element) { down = lastTap = null; return; }
-      down = { element, id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+      if (event.pointerType !== "touch" || !event.isPrimary || !element) {
+        down = lastTap = null;
+        return;
+      }
+      down = {
+        element,
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        time: event.timeStamp,
+      };
     }
     function pointerUp(event: PointerEvent) {
       const start = down;
       down = null;
-      if (!start || start.id !== event.pointerId || treatmentElement(event) !== start.element || !closeEnough(start, event) || event.timeStamp - start.time > 350) { lastTap = null; return; }
-      if (lastTap?.element === start.element && event.timeStamp - lastTap.time <= 350 && closeEnough(lastTap, event)) {
+      if (
+        !start ||
+        start.id !== event.pointerId ||
+        treatmentElement(event) !== start.element ||
+        !closeEnough(start, event) ||
+        event.timeStamp - start.time > 350
+      ) {
+        lastTap = null;
+        return;
+      }
+      if (
+        lastTap?.element === start.element &&
+        event.timeStamp - lastTap.time <= 350 &&
+        closeEnough(lastTap, event)
+      ) {
         lastTap = null;
         if (open(start.element)) event.preventDefault();
-      } else lastTap = { element: start.element, x: event.clientX, y: event.clientY, time: event.timeStamp };
+      } else
+        lastTap = {
+          element: start.element,
+          x: event.clientX,
+          y: event.clientY,
+          time: event.timeStamp,
+        };
     }
-    function cancelTap() { down = lastTap = null; }
-    dom.addEventListener('dblclick', doubleClick);
-    dom.addEventListener('pointerdown', pointerDown);
-    dom.addEventListener('pointerup', pointerUp);
-    dom.addEventListener('pointercancel', cancelTap);
+    function cancelTap() {
+      down = lastTap = null;
+    }
+    dom.addEventListener("dblclick", doubleClick);
+    dom.addEventListener("pointerdown", pointerDown);
+    dom.addEventListener("pointerup", pointerUp);
+    dom.addEventListener("pointercancel", cancelTap);
     return () => {
-      dom.removeEventListener('dblclick', doubleClick);
-      dom.removeEventListener('pointerdown', pointerDown);
-      dom.removeEventListener('pointerup', pointerUp);
-      dom.removeEventListener('pointercancel', cancelTap);
+      dom.removeEventListener("dblclick", doubleClick);
+      dom.removeEventListener("pointerdown", pointerDown);
+      dom.removeEventListener("pointerup", pointerUp);
+      dom.removeEventListener("pointercancel", cancelTap);
     };
   }, [editor, canEditTreatment, treatmentDialog]);
 
   // Count open comments
   const openCommentsCount = useMemo(
-    () => comments.filter(c => c.status === 'open').length,
-    [comments]
+    () => comments.filter((c) => c.status === "open").length,
+    [comments],
   );
 
   // Listen to document clicks to synchronize active comment highlight
@@ -586,42 +963,45 @@ export default function Editor({
 
     const handleClick = (e: Event) => {
       const target = e.target as HTMLElement;
-      const citationEl = target.closest('[data-citation-ids]');
+      const citationEl = target.closest("[data-citation-ids]");
       if (citationEl && editor) {
         const pos = editor.view.posAtDOM(citationEl, 0);
         if (pos < 0) return;
         const node = editor.state.doc.nodeAt(pos);
-        if (node?.type.name === 'citation') {
+        if (node?.type.name === "citation") {
           citationRange.current = { from: pos, to: pos + node.nodeSize };
           setEditingCitationIds(node.attrs.ids);
-          setSidebarTab('references');
+          setSidebarTab("references");
           setIsSidebarOpen(true);
           return;
         }
       }
-      const markEl = target.closest('mark[data-comment-id]');
+      const markEl = target.closest("mark[data-comment-id]");
       if (markEl) {
-        const commentId = markEl.getAttribute('data-comment-id');
+        const commentId = markEl.getAttribute("data-comment-id");
         if (commentId) {
           setActiveCommentId(commentId);
-          setSidebarTab('comments');
+          setSidebarTab("comments");
           setIsSidebarOpen(true);
         }
       }
     };
 
-    container.addEventListener('click', handleClick);
+    container.addEventListener("click", handleClick);
     const handleCitationKey = (event: KeyboardEvent) => {
-      if ((event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).matches('[data-citation-ids]')) {
+      if (
+        (event.key === "Enter" || event.key === " ") &&
+        (event.target as HTMLElement).matches("[data-citation-ids]")
+      ) {
         event.preventDefault();
         event.stopPropagation();
         handleClick(event);
       }
     };
-    container.addEventListener('keydown', handleCitationKey, true);
+    container.addEventListener("keydown", handleCitationKey, true);
     return () => {
-      container.removeEventListener('click', handleClick);
-      container.removeEventListener('keydown', handleCitationKey, true);
+      container.removeEventListener("click", handleClick);
+      container.removeEventListener("keydown", handleCitationKey, true);
     };
   }, [editor, setIsSidebarOpen, frontmatter.review_status, diffMode]);
 
@@ -629,44 +1009,68 @@ export default function Editor({
   const handleTriggerAddComment = useCallback(() => {
     if (!editor || isSaving || !richMode) return;
     const { from, to } = editor.state.selection;
-    const selectedText = editor.state.doc.textBetween(from, to, ' ');
+    const selectedText = editor.state.doc.textBetween(from, to, " ");
     if (!selectedText.trim()) {
-      setMessageDialog({ title: 'Select text', message: 'Please select text in the article first to add a comment.' });
+      setMessageDialog({
+        title: "Select text",
+        message: "Please select text in the article first to add a comment.",
+      });
       return;
     }
 
     pendingCommentRange.current = { from, to };
     setPendingComment({ highlightedText: selectedText });
-    setSidebarTab('comments');
+    setSidebarTab("comments");
     setIsSidebarOpen(true);
   }, [editor, isSaving, richMode, setIsSidebarOpen]);
 
   // Keyboard shortcut Ctrl/Cmd+Alt+M to add comment on selection
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (richMode && (e.ctrlKey || e.metaKey) && e.altKey && (e.key === 'm' || e.key === 'M')) {
+      if (
+        richMode &&
+        (e.ctrlKey || e.metaKey) &&
+        e.altKey &&
+        (e.key === "m" || e.key === "M")
+      ) {
         e.preventDefault();
         handleTriggerAddComment();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleTriggerAddComment, richMode]);
 
   // Preserve the exact saved body when the editor has not changed it. The
   // Markdown serializer cannot round-trip every supported article construct.
-  const richBodyChanged = bodySnapshot !== null && editorMarkdown !== bodySnapshot.editorMarkdown;
-  const richBody = useMemo(() => bodySnapshot && richBodyChanged
-    ? preserveCommentMarkdown(bodySnapshot.body, bodySnapshot.editorMarkdown, editorMarkdown)
-    : bodySnapshot?.body ?? initialBody, [bodySnapshot, richBodyChanged, editorMarkdown, initialBody]);
-  const body = rawMarkdown === null ? richBody : rawMarkdown.separator + rawMarkdown.text;
-  const hasUnsavedBodyOrComments = body !== stripArticleTitle(savedDocument.content, savedDocument.data.title)
-    || JSON.stringify(comments) !== JSON.stringify(savedDocument.data.comments ?? []);
-  const hasUnsavedChanges = hasUnsavedBodyOrComments || JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data);
+  const richBodyChanged =
+    bodySnapshot !== null && editorMarkdown !== bodySnapshot.editorMarkdown;
+  const richBody = useMemo(
+    () =>
+      bodySnapshot && richBodyChanged
+        ? preserveCommentMarkdown(
+            bodySnapshot.body,
+            bodySnapshot.editorMarkdown,
+            editorMarkdown,
+          )
+        : (bodySnapshot?.body ?? initialBody),
+    [bodySnapshot, richBodyChanged, editorMarkdown, initialBody],
+  );
+  const body =
+    rawMarkdown === null ? richBody : rawMarkdown.separator + rawMarkdown.text;
+  const hasUnsavedBodyOrComments =
+    body !==
+      stripArticleTitle(savedDocument.content, savedDocument.data.title) ||
+    JSON.stringify(comments) !==
+      JSON.stringify(savedDocument.data.comments ?? []);
+  const hasUnsavedChanges =
+    hasUnsavedBodyOrComments ||
+    JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data);
   const showSaved = saveSuccess && !hasUnsavedChanges && !hasMetadataDraft;
   const panelCitationGroups = useMemo(() => {
-    if (rawMarkdown === null || !isSidebarOpen || sidebarTab !== 'references') return citationGroups;
+    if (rawMarkdown === null || !isSidebarOpen || sidebarTab !== "references")
+      return citationGroups;
     try {
       return sourceCitationGroups(rawMarkdown.text);
     } catch {
@@ -674,27 +1078,52 @@ export default function Editor({
       return citationGroups;
     }
   }, [rawMarkdown, citationGroups, isSidebarOpen, sidebarTab]);
-  const metadataSource = useMemo(() => advancedMarkdown ? editableFrontmatter(frontmatter, isEditor) : '',
-    [advancedMarkdown, frontmatter, isEditor]);
+  const metadataSource = useMemo(
+    () => (advancedMarkdown ? editableFrontmatter(frontmatter, isEditor) : ""),
+    [advancedMarkdown, frontmatter, isEditor],
+  );
   useEffect(() => {
     if (!saveSuccess) return;
     const timer = setTimeout(() => setSaveSuccess(false), 3000);
     return () => clearTimeout(timer);
   }, [saveSuccess]);
   const browserDrafts = useBrowserDrafts(
-    currentUser && normalizedUser.id !== 'usr_anon' ? normalizedUser.id : null,
-    filePath, savedSha, body, frontmatter, comments, Boolean(editor) && hasUnsavedChanges,
+    currentUser && normalizedUser.id !== "usr_anon" ? normalizedUser.id : null,
+    filePath,
+    savedSha,
+    body,
+    frontmatter,
+    comments,
+    Boolean(editor) && hasUnsavedChanges,
   );
 
-  if (!editor) return <p role="status" className="p-4 text-sm text-foreground-muted">Loading article editor…</p>;
+  if (!editor)
+    return (
+      <p role="status" className="p-4 text-sm text-foreground-muted">
+        Loading article editor…
+      </p>
+    );
 
   function applyWorkingDocument({ data, content }: ArticleDocument) {
-    if (!editor) throw new Error('The article editor is still loading.');
+    if (!editor) throw new Error("The article editor is still loading.");
     // Imported and recovered edits use the current saved editorial state.
-    const retainedFields = ['review_history', 'student_reviewers', 'reviewers', 'last_medical_review', 'contributor_names', 'media_inventory'];
-    if (!isEditor) retainedFields.push(...editorialAssignmentFields, ...editorialCreditFields, 'review_status');
+    const retainedFields = [
+      "review_history",
+      "student_reviewers",
+      "reviewers",
+      "last_medical_review",
+      "contributor_names",
+      "media_inventory",
+    ];
+    if (!isEditor)
+      retainedFields.push(
+        ...editorialAssignmentFields,
+        ...editorialCreditFields,
+        "review_status",
+      );
     for (const key of retainedFields) {
-      if (Object.hasOwn(savedDocument.data, key)) data[key] = savedDocument.data[key];
+      if (Object.hasOwn(savedDocument.data, key))
+        data[key] = savedDocument.data[key];
       else delete data[key];
     }
     const restoredBody = stripArticleTitle(content, data.title);
@@ -704,7 +1133,10 @@ export default function Editor({
     } else {
       editor.commands.setContent(restoredBody);
       // @ts-expect-error tiptap-markdown extends storage dynamically
-      setBodySnapshot({ body: restoredBody, editorMarkdown: editor.storage.markdown.getMarkdown() });
+      setBodySnapshot({
+        body: restoredBody,
+        editorMarkdown: editor.storage.markdown.getMarkdown(),
+      });
       setCitationGroups(editorEvidenceGroups(editor.state.doc));
     }
     setFrontmatter(data);
@@ -716,35 +1148,66 @@ export default function Editor({
     setEditingCitationIds(null);
     setTreatmentDialog(null);
     setSaveSuccess(false);
-    setSaveError('');
+    setSaveError("");
   }
 
   function restoreBrowserDraft(draft: BrowserDraft) {
-    if (isSaving || isLinking || isSuggesting || diffMode || hasUnsavedChanges || hasMetadataDraft || !editor) return;
+    if (
+      isSaving ||
+      isLinking ||
+      isSuggesting ||
+      diffMode ||
+      hasUnsavedChanges ||
+      hasMetadataDraft ||
+      !editor
+    )
+      return;
     try {
       const { data } = parseArticleDocument(draft.metadata);
       applyWorkingDocument({ data, content: draft.body });
       browserDrafts.markRestored(draft);
     } catch {
-      setSaveError('Studio could not restore this browser draft. Open its Markdown to copy your edits.');
+      setSaveError(
+        "Studio could not restore this browser draft. Open its Markdown to copy your edits.",
+      );
     }
   }
 
-  const canImportMarkdown = canEditContent && !isSaving && !isLinking && !isSuggesting && !diffMode && !previewMode
-    && !hasUnsavedChanges && !hasMetadataDraft && !pendingComment && !linkDialogState?.isOpen && !termSearchOpen && !mappingDialog && !infoDialog && !treatmentDialog;
+  const canImportMarkdown =
+    canEditContent &&
+    !isSaving &&
+    !isLinking &&
+    !isSuggesting &&
+    !diffMode &&
+    !previewMode &&
+    !hasUnsavedChanges &&
+    !hasMetadataDraft &&
+    !pendingComment &&
+    !linkDialogState?.isOpen &&
+    !termSearchOpen &&
+    !mappingDialog &&
+    !infoDialog &&
+    !treatmentDialog;
 
   function importMarkdown({ data, content }: ArticleDocument) {
-    if (!canImportMarkdown) throw new Error('Finish or save your open edits before importing.');
-    if (data.review_status === 'published') data.review_status = 'drafting';
+    if (!canImportMarkdown)
+      throw new Error("Finish or save your open edits before importing.");
+    if (data.review_status === "published") data.review_status = "drafting";
     applyWorkingDocument({ data, content });
   }
 
   const automaticLinks = terminologyLinks(frontmatter.snomed_links);
-  const openMappingCorrection = (phrase: string) => setMappingDialog({ phrase, adding: false, matchCase: terminologyTarget(automaticLinks[phrase]).matchCase });
-  const openMappingAddition = (phrase = '') => setMappingDialog({ phrase, adding: true });
+  const openMappingCorrection = (phrase: string) =>
+    setMappingDialog({
+      phrase,
+      adding: false,
+      matchCase: terminologyTarget(automaticLinks[phrase]).matchCase,
+    });
+  const openMappingAddition = (phrase = "") =>
+    setMappingDialog({ phrase, adding: true });
   const removeMapping = (phrase: string) => {
     if (!canEditBody || isLinking) return;
-    setFrontmatter(previous => {
+    setFrontmatter((previous) => {
       const links = terminologyLinks(previous.snomed_links);
       delete links[phrase];
       const next = { ...previous };
@@ -753,48 +1216,128 @@ export default function Editor({
       return next;
     });
   };
-  const matchCase = mappingDialog?.matchCase ?? defaultMatchCase(mappingDialog?.phrase ?? '');
-  const mappingPhrase = mappingDialog?.adding ? mappingDialog.phrase.trim() : mappingDialog?.phrase;
-  const mappingExists = mappingDialog && overlappingMapping(automaticLinks, mappingPhrase!, matchCase, mappingDialog.adding ? undefined : mappingPhrase);
-  const currentMapping = mappingDialog && !mappingDialog.adding ? terminologyTarget(automaticLinks[mappingDialog.phrase]) : undefined;
+  const matchCase =
+    mappingDialog?.matchCase ?? defaultMatchCase(mappingDialog?.phrase ?? "");
+  const mappingPhrase = mappingDialog?.adding
+    ? mappingDialog.phrase.trim()
+    : mappingDialog?.phrase;
+  const mappingExists =
+    mappingDialog &&
+    overlappingMapping(
+      automaticLinks,
+      mappingPhrase!,
+      matchCase,
+      mappingDialog.adding ? undefined : mappingPhrase,
+    );
+  const currentMapping =
+    mappingDialog && !mappingDialog.adding
+      ? terminologyTarget(automaticLinks[mappingDialog.phrase])
+      : undefined;
   const snomedMappings = [
     ...Object.entries(automaticLinks).map(([label, value]) => {
       const { target, matchCase } = terminologyTarget(value);
       return { label, target, matchCase, automatic: true };
     }),
-    ...explicitSnomedLinks(body).map(({ id, label }) => ({ label, target: id, automatic: false, matchCase: true })),
+    ...explicitSnomedLinks(body).map(({ id, label }) => ({
+      label,
+      target: id,
+      automatic: false,
+      matchCase: true,
+    })),
   ].sort((a, b) => a.label.localeCompare(b.label));
-  const studentAssignments = contributorIds(frontmatter.assigned_student_reviewers);
-  const professionalAssignments = contributorIds(frontmatter.assigned_reviewers);
-  const independentReviewer = (name: string) => !contributorIds(frontmatter.active_author).includes(name) && !contributorIds(frontmatter.authors).includes(name);
-  const studentCandidates = studentAssignments.filter(name => independentReviewer(name) && (isEditor || (isStudentReviewer && name === normalizedUser.id)));
-  const professionalCandidates = professionalAssignments.filter(name => independentReviewer(name) && (isEditor || (isReviewer && name === normalizedUser.id)));
-  const effectiveReviewKind = reviewKind === 'professional' && professionalCandidates.length === 0 ? 'student'
-    : reviewKind === 'student' && studentCandidates.length === 0 ? 'professional' : reviewKind;
-  const reviewCandidates = effectiveReviewKind === 'student' ? studentCandidates : professionalCandidates;
-  const selectedReviewer = reviewCandidates.includes(reviewer) ? reviewer : reviewCandidates.length === 1 ? reviewCandidates[0] : '';
-  const activeAuthorCredited = contributorIds(frontmatter.authors).includes(contributorIds(frontmatter.active_author)[0]);
-  const canRecordReview = isStaged && Boolean(savedSha) && !hasUnsavedChanges && !isSaving && !saveConflict && !isLinking && !isSuggesting
-    && Boolean(selectedReviewer) && reviewConfirmed && activeAuthorCredited
-    && ['in_review', 'approved'].includes(frontmatter.review_status);
-  const canRejectRevision = isEditor && isStaged && Boolean(savedSha && publishedSha) && !hasUnsavedChanges
-    && !isSaving && !saveConflict && !isLinking && !isSuggesting;
+  const studentAssignments = contributorIds(
+    frontmatter.assigned_student_reviewers,
+  );
+  const professionalAssignments = contributorIds(
+    frontmatter.assigned_reviewers,
+  );
+  const independentReviewer = (name: string) =>
+    !contributorIds(frontmatter.active_author).includes(name) &&
+    !contributorIds(frontmatter.authors).includes(name);
+  const studentCandidates = studentAssignments.filter(
+    (name) =>
+      independentReviewer(name) &&
+      (isEditor || (isStudentReviewer && name === normalizedUser.id)),
+  );
+  const professionalCandidates = professionalAssignments.filter(
+    (name) =>
+      independentReviewer(name) &&
+      (isEditor || (isReviewer && name === normalizedUser.id)),
+  );
+  const effectiveReviewKind =
+    reviewKind === "professional" && professionalCandidates.length === 0
+      ? "student"
+      : reviewKind === "student" && studentCandidates.length === 0
+        ? "professional"
+        : reviewKind;
+  const reviewCandidates =
+    effectiveReviewKind === "student"
+      ? studentCandidates
+      : professionalCandidates;
+  const selectedReviewer = reviewCandidates.includes(reviewer)
+    ? reviewer
+    : reviewCandidates.length === 1
+      ? reviewCandidates[0]
+      : "";
+  const activeAuthorCredited = contributorIds(frontmatter.authors).includes(
+    contributorIds(frontmatter.active_author)[0],
+  );
+  const canRecordReview =
+    isStaged &&
+    Boolean(savedSha) &&
+    !hasUnsavedChanges &&
+    !isSaving &&
+    !saveConflict &&
+    !isLinking &&
+    !isSuggesting &&
+    Boolean(selectedReviewer) &&
+    reviewConfirmed &&
+    activeAuthorCredited &&
+    ["in_review", "approved"].includes(frontmatter.review_status);
+  const canRejectRevision =
+    isEditor &&
+    isStaged &&
+    Boolean(savedSha && publishedSha) &&
+    !hasUnsavedChanges &&
+    !isSaving &&
+    !saveConflict &&
+    !isLinking &&
+    !isSuggesting;
 
-  function reviewStageAvailability(data: Record<string, unknown>, dirty: boolean) {
+  function reviewStageAvailability(
+    data: Record<string, unknown>,
+    dirty: boolean,
+  ) {
     const savedStatus = savedDocument.data.review_status;
     const author = contributorIds(data.active_author)[0];
     const overrideStage = isEditor && canOverrideStage && Boolean(author);
-    const declared = aiAssistanceDeclaration(data) !== 'unknown';
+    const declared = aiAssistanceDeclaration(data) !== "unknown";
     return {
       pitch: isEditor,
       accepted: isEditor,
-      drafting: isEditor || ['accepted', 'drafting', 'in_review'].includes(savedStatus),
-      in_review: declared && (overrideStage || contributorIds(data.authors).includes(author)
-        && (isEditor || ['drafting', 'in_review'].includes(savedStatus))),
-      approved: declared && (overrideStage || savedStatus === 'approved' || isEditor && isStaged
-        && Boolean(savedSha) && savedStatus === 'in_review' && (!dirty || frontmatter.review_status === 'approved')),
-      published: declared && (overrideStage || isEditor && isStaged && savedStatus === 'approved'
-        && (!dirty || frontmatter.review_status === 'published')),
+      drafting:
+        isEditor || ["accepted", "drafting", "in_review"].includes(savedStatus),
+      in_review:
+        declared &&
+        (overrideStage ||
+          (contributorIds(data.authors).includes(author) &&
+            (isEditor || ["drafting", "in_review"].includes(savedStatus)))),
+      approved:
+        declared &&
+        (overrideStage ||
+          savedStatus === "approved" ||
+          (isEditor &&
+            isStaged &&
+            Boolean(savedSha) &&
+            savedStatus === "in_review" &&
+            (!dirty || frontmatter.review_status === "approved"))),
+      published:
+        declared &&
+        (overrideStage ||
+          (isEditor &&
+            isStaged &&
+            savedStatus === "approved" &&
+            (!dirty || frontmatter.review_status === "published"))),
     };
   }
 
@@ -802,33 +1345,55 @@ export default function Editor({
 
   function resetMarkdownMetadata() {
     setMetadataDraft(null);
-    setMetadataError('');
+    setMetadataError("");
   }
 
   function applyMarkdownMetadata() {
     if (!canEditContent || isSaving || metadataDraft === null) return;
     try {
-      const next = applyEditableFrontmatter(metadataDraft, frontmatter, savedDocument.data, isEditor);
+      const next = applyEditableFrontmatter(
+        metadataDraft,
+        frontmatter,
+        savedDocument.data,
+        isEditor,
+      );
       if (next.review_status !== frontmatter.review_status) {
-        const withSavedStatus = { ...next, review_status: savedDocument.data.review_status };
-        const dirty = hasUnsavedBodyOrComments || JSON.stringify(withSavedStatus) !== JSON.stringify(savedDocument.data);
+        const withSavedStatus = {
+          ...next,
+          review_status: savedDocument.data.review_status,
+        };
+        const dirty =
+          hasUnsavedBodyOrComments ||
+          JSON.stringify(withSavedStatus) !==
+            JSON.stringify(savedDocument.data);
         const available = reviewStageAvailability(next, dirty);
         const status = String(next.review_status);
-        if (!Object.hasOwn(available, status) || !available[status as keyof typeof available]) {
-          throw new Error('This review status is unavailable for your role or the current revision.');
+        if (
+          !Object.hasOwn(available, status) ||
+          !available[status as keyof typeof available]
+        ) {
+          throw new Error(
+            "This review status is unavailable for your role or the current revision.",
+          );
         }
       }
-      if (next.title !== frontmatter.title || next.snomed_id !== frontmatter.snomed_id) setSnomedCandidates([]);
+      if (
+        next.title !== frontmatter.title ||
+        next.snomed_id !== frontmatter.snomed_id
+      )
+        setSnomedCandidates([]);
       setFrontmatter(next);
       resetMarkdownMetadata();
     } catch (error) {
-      setMetadataError(error instanceof Error ? error.message : 'Check the frontmatter YAML.');
+      setMetadataError(
+        error instanceof Error ? error.message : "Check the frontmatter YAML.",
+      );
     }
   }
 
   const toggleMarkdownMode = () => {
     if (hasMetadataDraft) return;
-    setSaveError('');
+    setSaveError("");
     if (diffMode) {
       setDiffMarkdown(!diffMarkdown);
       void loadDiff(diffBase, diffTarget, !diffMarkdown);
@@ -838,14 +1403,22 @@ export default function Editor({
       if (rawMarkdown !== null) {
         validateTreatmentDetailsSource(editor, body, frontmatter.references);
         const view = markdownViewRef.current;
-        const offset = view?.scrollDOM.scrollTop ? view.posAtCoords({
-          x: view.contentDOM.getBoundingClientRect().left + 1,
-          y: view.scrollDOM.getBoundingClientRect().top + 1,
-        }, false) : 0;
+        const offset = view?.scrollDOM.scrollTop
+          ? view.posAtCoords(
+              {
+                x: view.contentDOM.getBoundingClientRect().left + 1,
+                y: view.scrollDOM.getBoundingClientRect().top + 1,
+              },
+              false,
+            )
+          : 0;
         if (body !== richBody) {
           editor.commands.setContent(body);
           // @ts-expect-error tiptap-markdown extends storage dynamically
-          setBodySnapshot({ body, editorMarkdown: editor.storage.markdown.getMarkdown() });
+          setBodySnapshot({
+            body,
+            editorMarkdown: editor.storage.markdown.getMarkdown(),
+          });
           setCitationGroups(editorEvidenceGroups(editor.state.doc));
           citationRange.current = null;
           setEditingCitationIds(null);
@@ -864,63 +1437,114 @@ export default function Editor({
         setEditingCitationIds(null);
         const source = rawMarkdownBody(richBody);
         const scroller = editorScrollRef.current;
-        setRawMarkdown({ ...source, scrollOffset: scroller ? markdownScrollOffset(editor, scroller, source.text) : 0 });
+        setRawMarkdown({
+          ...source,
+          scrollOffset: scroller
+            ? markdownScrollOffset(editor, scroller, source.text)
+            : 0,
+        });
       }
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Unable to switch editor mode.');
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : "Unable to switch editor mode.",
+      );
     }
   };
 
-  function resolveComparison(base: string): ArticleComparison | null | Promise<ArticleComparison | null> {
-    if (base === 'saved') return savedSha ? {
-      body: stripArticleTitle(savedDocument.content, savedDocument.data.title), title: savedDocument.data.title, mediaRevision: savedMediaRevision,
-    } : null;
-    if (base === 'published' || base === 'reviewed' || base === 'latest') {
+  function resolveComparison(
+    base: string,
+  ): ArticleComparison | null | Promise<ArticleComparison | null> {
+    if (base === "saved")
+      return savedSha
+        ? {
+            body: stripArticleTitle(
+              savedDocument.content,
+              savedDocument.data.title,
+            ),
+            title: savedDocument.data.title,
+            mediaRevision: savedMediaRevision,
+          }
+        : null;
+    if (base === "published" || base === "reviewed" || base === "latest") {
       const review = latestArticleReview(savedDocument.data.review_history);
-      const key = base === 'reviewed' ? JSON.stringify(review ?? null) : base;
+      const key = base === "reviewed" ? JSON.stringify(review ?? null) : base;
       let entry = diffCache.current[base];
       if (!entry || entry.key !== key) {
         // The initial unstaged source is either a published article or a new
         // article. The editor already has everything needed for that baseline.
-        const known = base === 'published' && !initialIsStaged && saveConflict !== 'publication_changed'
-          ? (initialSha ? { body: initialBody, title: initialDocument.data.title, mediaRevision: initialMediaRevision ?? undefined } : null)
-          : base === 'reviewed' && !review ? null : undefined;
-        const promise = known !== undefined ? Promise.resolve(known) : loadArticleComparison(filePath, base).then(result => {
-          if (!result.success) throw new Error(result.error);
-          return result.comparison;
-        });
+        const known =
+          base === "published" &&
+          !initialIsStaged &&
+          saveConflict !== "publication_changed"
+            ? initialSha
+              ? {
+                  body: initialBody,
+                  title: initialDocument.data.title,
+                  mediaRevision: initialMediaRevision ?? undefined,
+                }
+              : null
+            : base === "reviewed" && !review
+              ? null
+              : undefined;
+        const promise =
+          known !== undefined
+            ? Promise.resolve(known)
+            : loadArticleComparison(filePath, base).then((result) => {
+                if (!result.success) throw new Error(result.error);
+                return result.comparison;
+              });
         entry = { key, promise };
         diffCache.current[base] = entry;
         // Share in-flight requests, but allow retry after a failure.
         const pending = entry;
         void promise.catch(() => {
-          if (diffCache.current[base] === pending) delete diffCache.current[base];
+          if (diffCache.current[base] === pending)
+            delete diffCache.current[base];
         });
       }
       return entry.promise;
     }
-    const revision = revisionHistory.revisions.find(item => revisionValue(item) === base);
-    if (!revision) throw new Error('Select a revision from the article history.');
+    const revision = revisionHistory.revisions.find(
+      (item) => revisionValue(item) === base,
+    );
+    if (!revision)
+      throw new Error("Select a revision from the article history.");
     let entry = diffCache.current[base];
     if (!entry) {
-      const promise = loadArticleRevision(filePath, revision.version).then(result => {
-        if (!result.success) throw new Error(result.error);
-        return result.comparison;
-      });
+      const promise = loadArticleRevision(filePath, revision.version).then(
+        (result) => {
+          if (!result.success) throw new Error(result.error);
+          return result.comparison;
+        },
+      );
       entry = { key: base, promise };
       diffCache.current[base] = entry;
       const pending = entry;
-      void promise.catch(() => { if (diffCache.current[base] === pending) delete diffCache.current[base]; });
+      void promise.catch(() => {
+        if (diffCache.current[base] === pending) delete diffCache.current[base];
+      });
     }
     return entry.promise;
   }
 
-  const missingComparison = (base: string) => base === 'published' ? 'This article has no published revision.'
-    : base === 'reviewed' ? 'This article has no recorded review.'
-      : base === 'saved' ? 'This article has no saved revision.'
-        : base === 'latest' ? 'The latest saved article is unavailable.' : 'This article does not exist at the selected revision.';
+  const missingComparison = (base: string) =>
+    base === "published"
+      ? "This article has no published revision."
+      : base === "reviewed"
+        ? "This article has no recorded review."
+        : base === "saved"
+          ? "This article has no saved revision."
+          : base === "latest"
+            ? "The latest saved article is unavailable."
+            : "This article does not exist at the selected revision.";
 
-  const loadDiff = async (base: string, target = 'working', markdown = diffMarkdown) => {
+  const loadDiff = async (
+    base: string,
+    target = "working",
+    markdown = diffMarkdown,
+  ) => {
     const request = ++diffRequest.current;
     setDiffBase(base);
     setDiffTarget(target);
@@ -929,28 +1553,60 @@ export default function Editor({
     lockArticleDiff(editor);
     try {
       const source = resolveComparison(base);
-      if (target === 'working' && !markdown && !rawMode && frontmatter.review_status !== 'pitch') {
+      if (
+        target === "working" &&
+        !markdown &&
+        !rawMode &&
+        frontmatter.review_status !== "pitch"
+      ) {
         // Keep the saved baseline synchronous; no network or editor replacement.
         const comparison = source instanceof Promise ? await source : source;
         if (request !== diffRequest.current || editor.isDestroyed) return;
-        setDiffResult(comparison ? {
-          count: showArticleDiff(editor, comparison.body, { baseline: comparison.mediaRevision }), title: comparison.title, reviewedAt: comparison.reviewedAt,
-        } : { message: missingComparison(base) });
+        setDiffResult(
+          comparison
+            ? {
+                count: showArticleDiff(editor, comparison.body, {
+                  baseline: comparison.mediaRevision,
+                }),
+                title: comparison.title,
+                reviewedAt: comparison.reviewedAt,
+              }
+            : { message: missingComparison(base) },
+        );
         return;
       }
-      const [baseline, selected] = await Promise.all([source, target === 'working'
-        ? { body, title: frontmatter.title } : resolveComparison(target)]);
+      const [baseline, selected] = await Promise.all([
+        source,
+        target === "working"
+          ? { body, title: frontmatter.title }
+          : resolveComparison(target),
+      ]);
       if (request !== diffRequest.current || editor.isDestroyed) return;
-      if (!baseline || !selected) setDiffResult({ message: missingComparison(!baseline ? base : target) });
-      else setRevisionPair({ request, baseline, target: selected, workingTarget: target === 'working' });
+      if (!baseline || !selected)
+        setDiffResult({
+          message: missingComparison(!baseline ? base : target),
+        });
+      else
+        setRevisionPair({
+          request,
+          baseline,
+          target: selected,
+          workingTarget: target === "working",
+        });
     } catch (error) {
-      if (request === diffRequest.current && !editor.isDestroyed) setDiffResult({ message: error instanceof Error ? error.message : 'Unable to load the comparison revision. Try again.' });
+      if (request === diffRequest.current && !editor.isDestroyed)
+        setDiffResult({
+          message:
+            error instanceof Error
+              ? error.message
+              : "Unable to load the comparison revision. Try again.",
+        });
     }
   };
 
   const toggleDiffMode = () => {
     if (hasMetadataDraft) return;
-    setSaveError('');
+    setSaveError("");
     if (diffMode) {
       diffRequest.current++;
       clearArticleDiff(editor);
@@ -962,7 +1618,7 @@ export default function Editor({
     setMediaOpen(false);
     setDiffMode(true);
     setDiffMarkdown(rawMode);
-    void loadDiff('published', 'working', rawMode);
+    void loadDiff("published", "working", rawMode);
   };
 
   function reviewSaveConflict() {
@@ -970,13 +1626,15 @@ export default function Editor({
     delete diffCache.current.latest;
     setDiffMode(true);
     setDiffMarkdown(rawMode);
-    if (saveConflict === 'publication_changed') {
+    if (saveConflict === "publication_changed") {
       delete diffCache.current.published;
-      void loadDiff('published', 'working', rawMode);
+      void loadDiff("published", "working", rawMode);
       return;
     }
     // Show changes made since our saved revision first, without touching the working copy.
-    void (savedSha ? loadDiff('saved', 'latest', rawMode) : loadDiff('latest', 'working', rawMode));
+    void (savedSha
+      ? loadDiff("saved", "latest", rawMode)
+      : loadDiff("latest", "working", rawMode));
   }
 
   // Submit new pending comment
@@ -986,9 +1644,17 @@ export default function Editor({
     const range = pendingCommentRange.current;
     const { highlightedText } = pendingComment;
     const threadId = generateCommentId();
-    if (!range || editor.state.doc.textBetween(range.from, range.to, ' ') !== highlightedText
-      || !editor.commands.setComment(threadId, range)) {
-      setMessageDialog({ title: 'Select the comment text again', message: 'Studio could not anchor this comment. Select the intended text and click Comment again to keep writing your note.' });
+    if (
+      !range ||
+      editor.state.doc.textBetween(range.from, range.to, " ") !==
+        highlightedText ||
+      !editor.commands.setComment(threadId, range)
+    ) {
+      setMessageDialog({
+        title: "Select the comment text again",
+        message:
+          "Studio could not anchor this comment. Select the intended text and click Comment again to keep writing your note.",
+      });
       return false;
     }
 
@@ -1004,13 +1670,13 @@ export default function Editor({
       },
       content,
       highlightedText,
-      status: 'open',
+      status: "open",
       resolvedBy: null,
       resolvedAt: null,
       replies: [],
     };
 
-    setComments(prev => [newThread, ...prev]);
+    setComments((prev) => [newThread, ...prev]);
     setActiveCommentId(threadId);
     handleCancelPendingComment();
     return true;
@@ -1025,7 +1691,9 @@ export default function Editor({
   function markdownCommentAnchors(threadId: string) {
     const view = markdownViewRef.current;
     if (!view) return [];
-    return [...view.state.doc.toString().matchAll(articleCommentMark)].filter(match => match[2] === threadId);
+    return [...view.state.doc.toString().matchAll(articleCommentMark)].filter(
+      (match) => match[2] === threadId,
+    );
   }
 
   function updateCommentAnchors(threadId: string, resolved: boolean | null) {
@@ -1035,13 +1703,20 @@ export default function Editor({
       else editor?.commands.updateCommentStatus(threadId, resolved);
       return;
     }
-    const changes = markdownCommentAnchors(threadId).map(match => ({
+    const changes = markdownCommentAnchors(threadId).map((match) => ({
       from: match.index!,
       to: match.index! + match[0].length,
-      insert: resolved === null ? match[3] : `<mark data-comment-id="${threadId}"${resolved ? ' data-resolved="true"' : ''}>${match[3]}</mark>`,
+      insert:
+        resolved === null
+          ? match[3]
+          : `<mark data-comment-id="${threadId}"${resolved ? ' data-resolved="true"' : ""}>${match[3]}</mark>`,
     }));
     // The sidebar owns the thread state, so Markdown undo must leave these changes intact.
-    if (changes.length) view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
+    if (changes.length)
+      view.dispatch({
+        changes,
+        annotations: Transaction.addToHistory.of(false),
+      });
   }
 
   // Select comment from sidebar & scroll editor to that highlight
@@ -1050,32 +1725,37 @@ export default function Editor({
     const view = markdownViewRef.current;
     if (view) {
       const [anchor] = markdownCommentAnchors(threadId);
-      if (anchor) view.dispatch({ effects: MarkdownEditorView.scrollIntoView(anchor.index!, { y: 'center' }) });
+      if (anchor)
+        view.dispatch({
+          effects: MarkdownEditorView.scrollIntoView(anchor.index!, {
+            y: "center",
+          }),
+        });
       return;
     }
     if (!editorContainerRef.current) return;
 
     const markEl = editorContainerRef.current.querySelector(
-      `mark[data-comment-id="${threadId}"]`
+      `mark[data-comment-id="${threadId}"]`,
     ) as HTMLElement | null;
 
     if (markEl) {
-      markEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      markEl.setAttribute('data-active', 'true');
+      markEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      markEl.setAttribute("data-active", "true");
       setTimeout(() => {
-        markEl.removeAttribute('data-active');
+        markEl.removeAttribute("data-active");
       }, 1800);
     }
   };
 
   // Mark thread as resolved
   const handleResolveComment = (threadId: string) => {
-    setComments(prev =>
-      prev.map(t =>
+    setComments((prev) =>
+      prev.map((t) =>
         t.id === threadId
           ? {
               ...t,
-              status: 'resolved',
+              status: "resolved",
               resolvedBy: {
                 id: normalizedUser.id,
                 name: normalizedUser.name,
@@ -1084,8 +1764,8 @@ export default function Editor({
               },
               resolvedAt: new Date().toISOString(),
             }
-          : t
-      )
+          : t,
+      ),
     );
 
     // Update mark in editor
@@ -1094,17 +1774,17 @@ export default function Editor({
 
   // Re-open thread
   const handleReopenComment = (threadId: string) => {
-    setComments(prev =>
-      prev.map(t =>
+    setComments((prev) =>
+      prev.map((t) =>
         t.id === threadId
           ? {
               ...t,
-              status: 'open',
+              status: "open",
               resolvedBy: null,
               resolvedAt: null,
             }
-          : t
-      )
+          : t,
+      ),
     );
 
     // Update mark in editor
@@ -1113,7 +1793,7 @@ export default function Editor({
 
   // Delete thread
   const handleDeleteComment = (threadId: string) => {
-    setComments(prev => prev.filter(t => t.id !== threadId));
+    setComments((prev) => prev.filter((t) => t.id !== threadId));
     // Remove mark from editor
     updateCommentAnchors(threadId, null);
     if (activeCommentId === threadId) {
@@ -1123,16 +1803,16 @@ export default function Editor({
 
   // Edit main comment content
   const handleEditComment = (threadId: string, newContent: string) => {
-    setComments(prev =>
-      prev.map(t =>
+    setComments((prev) =>
+      prev.map((t) =>
         t.id === threadId
           ? {
               ...t,
               content: newContent,
               updatedAt: new Date().toISOString(),
             }
-          : t
-      )
+          : t,
+      ),
     );
   };
 
@@ -1151,29 +1831,29 @@ export default function Editor({
       content: replyContent,
     };
 
-    setComments(prev =>
-      prev.map(t =>
+    setComments((prev) =>
+      prev.map((t) =>
         t.id === threadId
           ? {
               ...t,
               replies: [...(t.replies || []), reply],
             }
-          : t
-      )
+          : t,
+      ),
     );
   };
 
   // Delete reply
   const handleDeleteReply = (threadId: string, replyId: string) => {
-    setComments(prev =>
-      prev.map(t =>
+    setComments((prev) =>
+      prev.map((t) =>
         t.id === threadId
           ? {
               ...t,
-              replies: (t.replies || []).filter(r => r.id !== replyId),
+              replies: (t.replies || []).filter((r) => r.id !== replyId),
             }
-          : t
-      )
+          : t,
+      ),
     );
   };
 
@@ -1181,40 +1861,54 @@ export default function Editor({
   const handleEditReply = (
     threadId: string,
     replyId: string,
-    newContent: string
+    newContent: string,
   ) => {
-    setComments(prev =>
-      prev.map(t =>
+    setComments((prev) =>
+      prev.map((t) =>
         t.id === threadId
           ? {
               ...t,
-              replies: (t.replies || []).map(r =>
+              replies: (t.replies || []).map((r) =>
                 r.id === replyId
                   ? {
                       ...r,
                       content: newContent,
                       updatedAt: new Date().toISOString(),
                     }
-                  : r
+                  : r,
               ),
             }
-          : t
-      )
+          : t,
+      ),
     );
   };
 
   // Save to GitHub
-  const handleSave = async (reviewRequest?: { kind: ReviewKind; reviewer: string; confirmed: true }) => {
-    if (isSaving || saveConflict || diffMode || hasMetadataDraft || (reviewRequest && !canRecordReview)) return;
+  const handleSave = async (reviewRequest?: {
+    kind: ReviewKind;
+    reviewer: string;
+    confirmed: true;
+  }) => {
+    if (
+      isSaving ||
+      saveConflict ||
+      diffMode ||
+      hasMetadataDraft ||
+      (reviewRequest && !canRecordReview)
+    )
+      return;
     const started = performance.now();
-    const publishing = !reviewRequest && frontmatter.review_status === 'published' && filePath.startsWith('editorial/');
+    const publishing =
+      !reviewRequest &&
+      frontmatter.review_status === "published" &&
+      filePath.startsWith("editorial/");
     let actionStarted: number | undefined;
     let actionMs: number | undefined;
     let confirmationMs: number | undefined;
-    let outcome = 'validation_error';
+    let outcome = "validation_error";
     setIsSaving(true);
     setSaveSuccess(false);
-    setSaveError('');
+    setSaveError("");
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const dataToSave: Record<string, any> = {
@@ -1224,92 +1918,169 @@ export default function Editor({
 
       // The server records reviews against the already persisted document, not
       // a reserialization of it or a new version bundled with a review.
-      const fileContent = reviewRequest ? savedContent : stringifyArticleDocument(
-        body,
-        dataToSave,
-      );
+      const fileContent = reviewRequest
+        ? savedContent
+        : stringifyArticleDocument(body, dataToSave);
       if (!reviewRequest && !rawMode && richBodyChanged) {
-        const issues = citationErrors(dataToSave.references, editorEvidenceGroups(editor.state.doc));
-        if (issues.length) throw new Error(issues.join('\n'));
+        const issues = citationErrors(
+          dataToSave.references,
+          editorEvidenceGroups(editor.state.doc),
+        );
+        if (issues.length) throw new Error(issues.join("\n"));
         validateMarkdownTableRoundTrip(editor, body);
         validateMarkdownImageRoundTrip(editor, body);
         validateArticleInfoRoundTrip(editor, body);
         validateTreatmentDetailsRoundTrip(editor, body);
       }
-      if (!reviewRequest && rawMode) validateTreatmentDetailsSource(editor, body, dataToSave.references);
+      if (!reviewRequest && rawMode)
+        validateTreatmentDetailsSource(editor, body, dataToSave.references);
       validateCitationDocument(fileContent);
-      if (!validateArticleSynonyms(dataToSave.synonyms)) throw new Error('Synonyms must be a list of nonempty strings.');
+      if (!validateArticleSynonyms(dataToSave.synonyms))
+        throw new Error("Synonyms must be a list of nonempty strings.");
       terminologyLinks(dataToSave.snomed_links);
 
-      const publishArgs = [filePath, filePath.replace(/^editorial\//, 'articles/'), fileContent, `Publish ${filePath} to articles`, savedSha, publishedSha] as const;
+      const publishArgs = [
+        filePath,
+        filePath.replace(/^editorial\//, "articles/"),
+        fileContent,
+        `Publish ${filePath} to articles`,
+        savedSha,
+        publishedSha,
+      ] as const;
       const saveArgs = [
         filePath,
         fileContent,
-        reviewRequest ? `Record ${reviewRequest.kind} review of ${filePath}` : `Update ${filePath} via ThaiOML Studio`,
+        reviewRequest
+          ? `Record ${reviewRequest.kind} review of ${filePath}`
+          : `Update ${filePath} via ThaiOML Studio`,
         savedSha,
         reviewRequest,
       ] as const;
       // Next.js rejects requests over 1 MiB before the Server Action runs.
-      if (new Blob([JSON.stringify(publishing ? publishArgs : saveArgs)]).size > 1024 * 1024) {
-        throw new Error('This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.');
+      if (
+        new Blob([JSON.stringify(publishing ? publishArgs : saveArgs)]).size >
+        1024 * 1024
+      ) {
+        throw new Error(
+          "This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.",
+        );
       }
       actionStarted = performance.now();
-      outcome = 'error';
-      let result = await (publishing ? moveMarkdownFile(...publishArgs) : saveMarkdownFile(...saveArgs)).catch(() => null);
+      outcome = "error";
+      let result = await (
+        publishing
+          ? moveMarkdownFile(...publishArgs)
+          : saveMarkdownFile(...saveArgs)
+      ).catch(() => null);
       const actionEnded = performance.now();
       actionMs = Math.round(actionEnded - actionStarted);
-      if (!result || (!result.success && 'code' in result && result.code === 'unconfirmed')) {
-        const confirmed = await confirmArticleSave(filePath, fileContent, savedSha, reviewRequest, publishing ? { expectedSha: publishedSha } : undefined).catch(() => null);
+      if (
+        !result ||
+        (!result.success && "code" in result && result.code === "unconfirmed")
+      ) {
+        const confirmed = await confirmArticleSave(
+          filePath,
+          fileContent,
+          savedSha,
+          reviewRequest,
+          publishing ? { expectedSha: publishedSha } : undefined,
+        ).catch(() => null);
         confirmationMs = Math.round(performance.now() - actionEnded);
         if (confirmed) result = confirmed;
       }
       if (!result) {
-        outcome = 'unconfirmed';
-        throw new Error('Studio could not confirm whether your changes were saved. Your edits are still open. Check whether your changes appear in another tab before retrying. If you need to reload, copy your edits first or recover them from Browser drafts.');
+        outcome = "unconfirmed";
+        throw new Error(
+          "Studio could not confirm whether your changes were saved. Your edits are still open. Check whether your changes appear in another tab before retrying. If you need to reload, copy your edits first or recover them from Browser drafts.",
+        );
       }
       if (!result.success) {
-        if ('code' in result) outcome = result.code ?? outcome;
-        if ('code' in result && (result.code === 'article_changed' || result.code === 'publication_changed')) {
+        if ("code" in result) outcome = result.code ?? outcome;
+        if (
+          "code" in result &&
+          (result.code === "article_changed" ||
+            result.code === "publication_changed")
+        ) {
           setSaveConflict(result.code);
           return;
         }
         throw new Error(result.error);
       }
-      const canonical = acceptSavedArticle(result.content, result.sha ?? null, result.mediaRevision);
-      outcome = 'confirmed';
+      const canonical = acceptSavedArticle(
+        result.content,
+        result.sha ?? null,
+        result.mediaRevision,
+      );
+      outcome = "confirmed";
       setSaveConflict(null);
       delete diffCache.current.latest;
       browserDrafts.saved();
       notifyStudioDashboardChanged(normalizedUser.id);
       if (publishing) {
-        diffCache.current.published = { key: 'published', promise: Promise.resolve({ body: stripArticleTitle(canonical.content, canonical.data.title), title: canonical.data.title, mediaRevision: result.mediaRevision }) };
-        setMessageDialog({ title: 'Article published', message: 'Article published to the content repository. The public library will update after the next successful deployment.', closeEditor: true });
+        diffCache.current.published = {
+          key: "published",
+          promise: Promise.resolve({
+            body: stripArticleTitle(canonical.content, canonical.data.title),
+            title: canonical.data.title,
+            mediaRevision: result.mediaRevision,
+          }),
+        };
+        setMessageDialog({
+          title: "Article published",
+          message:
+            "Article published to the content repository. The public library will update after the next successful deployment.",
+          closeEditor: true,
+        });
       } else {
         const review = latestArticleReview(canonical.data.review_history);
-        if (reviewRequest && review && JSON.stringify(review) !== JSON.stringify(latestArticleReview(savedDocument.data.review_history))) {
+        if (
+          reviewRequest &&
+          review &&
+          JSON.stringify(review) !==
+            JSON.stringify(
+              latestArticleReview(savedDocument.data.review_history),
+            )
+        ) {
           // The saved review record points to the pre-review commit, not the
           // commit that recorded the review. Resolve its exact snapshot on demand.
           delete diffCache.current.reviewed;
         }
         setIsStaged(true);
-        if (rawMode) setRawMarkdown(rawMarkdownBody(stripArticleTitle(canonical.content, canonical.data.title)));
-        else setBodySnapshot({ body: stripArticleTitle(canonical.content, canonical.data.title), editorMarkdown });
-        setComments(Array.isArray(canonical.data.comments) ? canonical.data.comments : []);
+        if (rawMode)
+          setRawMarkdown(
+            rawMarkdownBody(
+              stripArticleTitle(canonical.content, canonical.data.title),
+            ),
+          );
+        else
+          setBodySnapshot({
+            body: stripArticleTitle(canonical.content, canonical.data.title),
+            editorMarkdown,
+          });
+        setComments(
+          Array.isArray(canonical.data.comments) ? canonical.data.comments : [],
+        );
         setReviewConfirmed(false);
         setSaveSuccess(true);
       }
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Error saving document to GitHub');
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : "Error saving document to GitHub",
+      );
     } finally {
       setIsSaving(false);
       const end = performance.now();
-      performance.measure?.('studio.article.save', {
-        start: started, end,
+      performance.measure?.("studio.article.save", {
+        start: started,
+        end,
         detail: {
-          operation: reviewRequest ? 'review' : publishing ? 'publish' : 'save',
+          operation: reviewRequest ? "review" : publishing ? "publish" : "save",
           outcome,
           validationMs: Math.round((actionStarted ?? end) - started),
-          actionMs, confirmationMs,
+          actionMs,
+          confirmationMs,
         },
       });
     }
@@ -1319,14 +2090,24 @@ export default function Editor({
     setRejectConfirmation(false);
     if (!canRejectRevision || !savedSha || !publishedSha) return;
     setIsSaving(true);
-    setSaveError('');
+    setSaveError("");
     setSaveSuccess(false);
     try {
-      const result = await rejectArticleRevision(filePath, savedSha, publishedSha).catch(() => {
-        throw new Error('Studio could not confirm whether the revision was rejected. Check the article in Studio before retrying.');
+      const result = await rejectArticleRevision(
+        filePath,
+        savedSha,
+        publishedSha,
+      ).catch(() => {
+        throw new Error(
+          "Studio could not confirm whether the revision was rejected. Check the article in Studio before retrying.",
+        );
       });
       if (!result.success) {
-        if ('code' in result && (result.code === 'article_changed' || result.code === 'publication_changed')) {
+        if (
+          "code" in result &&
+          (result.code === "article_changed" ||
+            result.code === "publication_changed")
+        ) {
           setSaveConflict(result.code);
           return;
         }
@@ -1334,32 +2115,50 @@ export default function Editor({
       }
       browserDrafts.saved();
       notifyStudioDashboardChanged(normalizedUser.id);
-      setMessageDialog({ title: 'Revision rejected', message: 'The proposed revision has been removed. The published article remains unchanged.', closeEditor: true });
+      setMessageDialog({
+        title: "Revision rejected",
+        message:
+          "The proposed revision has been removed. The published article remains unchanged.",
+        closeEditor: true,
+      });
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Unable to reject the revision.');
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : "Unable to reject the revision.",
+      );
     } finally {
       setIsSaving(false);
     }
   }
 
   async function uploadMedia(form: FormData) {
-    if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody) throw new Error('Save the draft before uploading images.');
+    if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody)
+      throw new Error("Save the draft before uploading images.");
     setIsSaving(true);
     try {
-      const url = form.get('url');
-      if (typeof url === 'string') {
+      const url = form.get("url");
+      if (typeof url === "string") {
         const attachment = await importImageUrl(url);
-        form.delete('url');
-        form.set('file', attachment);
+        form.delete("url");
+        form.set("file", attachment);
       }
-      form.set('filePath', filePath);
-      form.set('expectedSha', savedSha);
-      const { response, result } = await fetch('/api/media', { method: 'POST', body: form }).then(async response => ({ response, result: await response.json() })).catch(() => {
-        throw new Error('Studio could not confirm whether the image was uploaded. Check the saved article before retrying.');
-      });
+      form.set("filePath", filePath);
+      form.set("expectedSha", savedSha);
+      const { response, result } = await fetch("/api/media", {
+        method: "POST",
+        body: form,
+      })
+        .then(async (response) => ({ response, result: await response.json() }))
+        .catch(() => {
+          throw new Error(
+            "Studio could not confirm whether the image was uploaded. Check the saved article before retrying.",
+          );
+        });
       if (!response.ok) {
-        if (result.code === 'article_changed') setSaveConflict('article_changed');
-        throw new Error(result.error || 'Image upload failed.');
+        if (result.code === "article_changed")
+          setSaveConflict("article_changed");
+        throw new Error(result.error || "Image upload failed.");
       }
       acceptSavedArticle(result.content, result.sha, result.mediaRevision);
       return result.src as string;
@@ -1369,14 +2168,20 @@ export default function Editor({
   }
 
   async function removeMedia(id: string) {
-    if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody) throw new Error('Save the draft before deleting images.');
+    if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody)
+      throw new Error("Save the draft before deleting images.");
     setIsSaving(true);
     try {
-      const result = await removeArticleMedia(filePath, savedSha, id).catch(() => {
-        throw new Error('Studio could not confirm whether the image was removed. Check the saved article before retrying.');
-      });
+      const result = await removeArticleMedia(filePath, savedSha, id).catch(
+        () => {
+          throw new Error(
+            "Studio could not confirm whether the image was removed. Check the saved article before retrying.",
+          );
+        },
+      );
       if (!result.success) {
-        if ('code' in result && result.code === 'article_changed') setSaveConflict('article_changed');
+        if ("code" in result && result.code === "article_changed")
+          setSaveConflict("article_changed");
         throw new Error(result.error);
       }
       acceptSavedArticle(result.content, result.sha, result.mediaRevision);
@@ -1391,57 +2196,77 @@ export default function Editor({
       const result = await autoLinkContent(
         body,
         frontmatter.title,
-        frontmatter.snomed_id ?? frontmatter.id
+        frontmatter.snomed_id ?? frontmatter.id,
       );
 
-      if ('error' in result) {
-        setMessageDialog({ title: 'Auto Link failed', message: result.error });
+      if ("error" in result) {
+        setMessageDialog({ title: "Auto Link failed", message: result.error });
         return;
       }
       const links = terminologyLinks(result.links);
-      setFrontmatter(previous => ({
+      setFrontmatter((previous) => ({
         ...previous,
         snomed_links: mergeTerminologySuggestions(previous.snomed_links, links),
       }));
-      setMessageDialog({ title: 'Auto Link complete', message: `Identified ${Object.keys(links).length} medical terms. Save the article to publish their links.` });
+      setMessageDialog({
+        title: "Auto Link complete",
+        message: `Identified ${Object.keys(links).length} medical terms. Save the article to publish their links.`,
+      });
     } catch {
-      setMessageDialog({ title: 'Auto Link failed', message: 'Error running Auto Link. Ensure RAG backend is running.' });
+      setMessageDialog({
+        title: "Auto Link failed",
+        message: "Error running Auto Link. Ensure RAG backend is running.",
+      });
     } finally {
       setIsLinking(false);
     }
   };
 
   const handleFrontmatterChange = (key: string, value: unknown) => {
-    setFrontmatter(prev => ({ ...prev, [key]: value }));
+    setFrontmatter((prev) => ({ ...prev, [key]: value }));
   };
 
   const changeTitle = (value: string) => {
     setSnomedCandidates([]);
-    handleFrontmatterChange('title', value);
+    handleFrontmatterChange("title", value);
   };
-  const canEditTitle = canEditContent && !isSaving && !isSuggesting && !diffMode;
+  const canEditTitle =
+    canEditContent && !isSaving && !isSuggesting && !diffMode;
 
   const addEditorialFolder = (division: string, section?: string) => {
-    setFrontmatter(previous => ({
+    setFrontmatter((previous) => ({
       ...previous,
-      editorial_division: editorialFolderValues([...editorialFolderValues(previous.editorial_division), division]),
+      editorial_division: editorialFolderValues([
+        ...editorialFolderValues(previous.editorial_division),
+        division,
+      ]),
       ...(section && {
-        editorial_section: editorialFolderValues([...editorialFolderValues(previous.editorial_section), section]),
+        editorial_section: editorialFolderValues([
+          ...editorialFolderValues(previous.editorial_section),
+          section,
+        ]),
       }),
     }));
   };
 
   const removeEditorialSection = (section: string) => {
-    setFrontmatter(previous => {
-      const sections = editorialFolderValues(previous.editorial_section).filter(label => label !== section);
+    setFrontmatter((previous) => {
+      const sections = editorialFolderValues(previous.editorial_section).filter(
+        (label) => label !== section,
+      );
       const division = editorialSectionDivisions.get(section);
-      const removeParent = division && !sections.some(label => editorialSectionDivisions.get(label) === division);
+      const removeParent =
+        division &&
+        !sections.some(
+          (label) => editorialSectionDivisions.get(label) === division,
+        );
       return {
         ...previous,
         editorial_section: sections,
         ...(removeParent && {
-          editorial_division: editorialFolderValues(previous.editorial_division)
-            .filter(label => label.toLowerCase() !== division.toLowerCase()),
+          editorial_division: editorialFolderValues(
+            previous.editorial_division,
+          ).filter((label) => label.toLowerCase() !== division.toLowerCase()),
         }),
       };
     });
@@ -1449,33 +2274,49 @@ export default function Editor({
 
   const handleAutoSuggestSnomed = async () => {
     if (!frontmatter.title) {
-      setMessageDialog({ title: 'Article title required', message: 'Please enter a title first to auto-suggest a SNOMED Concept ID.' });
+      setMessageDialog({
+        title: "Article title required",
+        message:
+          "Please enter a title first to auto-suggest a SNOMED Concept ID.",
+      });
       return;
     }
     setIsSuggesting(true);
     setSnomedCandidates([]);
     try {
       const data = await getSnomedSuggestion(frontmatter.title as string);
-      if ('error' in data) {
-        setMessageDialog({ title: 'SNOMED suggestion failed', message: data.error });
+      if ("error" in data) {
+        setMessageDialog({
+          title: "SNOMED suggestion failed",
+          message: data.error,
+        });
       } else if (data.candidates.length === 1) {
-        handleFrontmatterChange('snomed_id', data.candidates[0].id);
+        handleFrontmatterChange("snomed_id", data.candidates[0].id);
       } else if (data.candidates.length > 1) {
         setSnomedCandidates(data.candidates);
       } else {
-        setMessageDialog({ title: 'No matching concept', message: 'No specific SNOMED concept could be confidently matched for this title.' });
+        setMessageDialog({
+          title: "No matching concept",
+          message:
+            "No specific SNOMED concept could be confidently matched for this title.",
+        });
       }
     } catch {
-      setMessageDialog({ title: 'SNOMED suggestion failed', message: 'Failed to auto-suggest SNOMED ID. Make sure the RAG backend is running.' });
+      setMessageDialog({
+        title: "SNOMED suggestion failed",
+        message:
+          "Failed to auto-suggest SNOMED ID. Make sure the RAG backend is running.",
+      });
     } finally {
       setIsSuggesting(false);
     }
   };
 
   const handleAddLink = () => {
-    const previousUrl = editor.getAttributes('link').href || '';
+    const previousUrl = editor.getAttributes("link").href || "";
     const { from, to } = editor.state.selection;
-    const selectedText = from !== to ? editor.state.doc.textBetween(from, to) : '';
+    const selectedText =
+      from !== to ? editor.state.doc.textBetween(from, to) : "";
     setLinkDialogState({
       isOpen: true,
       initialUrl: previousUrl,
@@ -1486,11 +2327,17 @@ export default function Editor({
 
   const handleArticleInfo = () => {
     const selection = editor.state.selection;
-    const existing = selection instanceof NodeSelection && selection.node.type.name === 'articleInfo' ? selection.node : null;
+    const existing =
+      selection instanceof NodeSelection &&
+      selection.node.type.name === "articleInfo"
+        ? selection.node
+        : null;
     setInfoDialog({
-      range: existing ? { from: selection.from, to: selection.to } : { from: selection.to, to: selection.to },
-      kind: existing?.attrs.kind ?? 'institution-dependent',
-      explanation: existing?.attrs.explanation ?? '',
+      range: existing
+        ? { from: selection.from, to: selection.to }
+        : { from: selection.to, to: selection.to },
+      kind: existing?.attrs.kind ?? "institution-dependent",
+      explanation: existing?.attrs.explanation ?? "",
     });
   };
 
@@ -1499,32 +2346,65 @@ export default function Editor({
     const { from, to } = editor.state.selection;
     const target = treatmentDetailsTarget(editor, { from, to });
     if (!target) {
-      setMessageDialog({ title: 'Select treatment text', message: 'Select treatment text within one paragraph, or place the cursor inside existing treatment details.' });
+      setMessageDialog({
+        title: "Select treatment text",
+        message:
+          "Select treatment text within one paragraph, or place the cursor inside existing treatment details.",
+      });
       return;
     }
-    setTreatmentError('');
+    setTreatmentError("");
     setTreatmentDialog(target);
   };
 
-  const treatmentReferences: ArticleReference[] = Array.isArray(frontmatter.references) ? frontmatter.references.filter((reference: ArticleReference) => reference && typeof reference.id === 'string') : [];
-  const treatmentReferenceNumbers = treatmentDialog?.viewing ? numberReferences(treatmentReferences, citationGroups) : undefined;
+  const treatmentReferences: ArticleReference[] = Array.isArray(
+    frontmatter.references,
+  )
+    ? frontmatter.references.filter(
+        (reference: ArticleReference) =>
+          reference && typeof reference.id === "string",
+      )
+    : [];
+  const treatmentReferenceNumbers = treatmentDialog?.viewing
+    ? numberReferences(treatmentReferences, citationGroups)
+    : undefined;
   const applyTreatmentDetails = (remove = false) => {
-    if (!treatmentDialog || treatmentDialog.viewing || !canEditTreatment || !editor.isEditable) return;
+    if (
+      !treatmentDialog ||
+      treatmentDialog.viewing ||
+      !canEditTreatment ||
+      !editor.isEditable
+    )
+      return;
     if (editor.state.doc !== treatmentDialog.doc) {
-      setTreatmentError('The article changed while this dialog was open. Close it and select the text again.');
+      setTreatmentError(
+        "The article changed while this dialog was open. Close it and select the text again.",
+      );
       return;
     }
     try {
       const type = editor.schema.marks.treatmentDetails;
       const { from, to } = treatmentDialog.range;
-      const value = remove ? null : normalizeTreatmentDetails(treatmentDialog.value);
-      if (value && value.referenceIds.some(id => !treatmentReferences.some(reference => reference.id === id))) throw new Error('Select existing article references.');
+      const value = remove
+        ? null
+        : normalizeTreatmentDetails(treatmentDialog.value);
+      if (
+        value &&
+        value.referenceIds.some(
+          (id) => !treatmentReferences.some((reference) => reference.id === id),
+        )
+      )
+        throw new Error("Select existing article references.");
       const tr = editor.state.tr.removeMark(from, to, type);
       if (value) tr.addMark(from, to, type.create(value));
       if (tr.docChanged) editor.view.dispatch(tr);
       setTreatmentDialog(null);
     } catch (error) {
-      setTreatmentError(error instanceof Error ? error.message : 'Unable to save treatment details.');
+      setTreatmentError(
+        error instanceof Error
+          ? error.message
+          : "Unable to save treatment details.",
+      );
     }
   };
 
@@ -1541,7 +2421,7 @@ export default function Editor({
       editor
         .chain()
         .setTextSelection(linkDialogState.pos)
-        .extendMarkRange('link')
+        .extendMarkRange("link")
         .setLink({ href: newUrl })
         .focus()
         .run();
@@ -1549,7 +2429,7 @@ export default function Editor({
       editor
         .chain()
         .focus()
-        .extendMarkRange('link')
+        .extendMarkRange("link")
         .setLink({ href: newUrl })
         .run();
     }
@@ -1561,692 +2441,1315 @@ export default function Editor({
       editor
         .chain()
         .setTextSelection(linkDialogState.pos)
-        .extendMarkRange('link')
+        .extendMarkRange("link")
         .unsetLink()
         .focus()
         .run();
     } else {
-      editor
-        .chain()
-        .focus()
-        .extendMarkRange('link')
-        .unsetLink()
-        .run();
+      editor.chain().focus().extendMarkRange("link").unsetLink().run();
     }
     setLinkDialogState(null);
   };
 
   // Word count & character count calculations
-  const characterCount = rawMarkdown !== null ? rawMarkdown.text.length : editor.storage.characterCount
-    ? editor.storage.characterCount.characters()
-    : editor.getText().length;
+  const characterCount =
+    rawMarkdown !== null
+      ? rawMarkdown.text.length
+      : editor.storage.characterCount
+        ? editor.storage.characterCount.characters()
+        : editor.getText().length;
   const countText = (rawMarkdown?.text ?? editor.getText()).trim();
-  const wordCount = countText
-    ? countText.split(/\s+/).length
-    : 0;
+  const wordCount = countText ? countText.split(/\s+/).length : 0;
 
   return (
     <div className="relative isolate flex h-[max(30rem,calc(100dvh-12rem))] min-w-0 border border-border rounded-lg overflow-hidden bg-background">
       {/* Main Document & Editor Area */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0" inert={isOverlayOpen}>
-        {saveError && <p role="alert" className="p-3 text-red-600 whitespace-pre-line">{saveError}</p>}
-        {saveConflict && <div className="p-3 border-b border-border text-sm">
-          <p role="alert" className="text-red-600">{saveConflict === 'publication_changed' ? 'The published article has changed since you opened this tab.' : 'This article has changed since you opened or last saved it.'} Your edits are still open. Review the changes, then open the article in another tab and apply your edits to the latest version. If asked to recover unsaved edits, choose Keep editing.</p>
-          {!diffMode && <button type="button" onClick={reviewSaveConflict} disabled={isSaving || isLinking || isSuggesting || hasMetadataDraft || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null} className="mt-2 rounded-md border border-border bg-surface px-3 py-1.5 font-medium text-foreground disabled:opacity-50">Review changes</button>}
-          {diffMode && <p className="mt-1 text-foreground-muted">The comparison shows the title and body. Check article details and references separately in the latest article.</p>}
-        </div>}
-        {browserDrafts.backupFailed && <p role="status" className="px-3 py-2 text-sm text-foreground-muted">Browser storage is unavailable. Copy any unsaved edits before closing or reloading.</p>}
-        <BrowserDraftRecovery drafts={browserDrafts.drafts} savedSha={savedSha} busy={isSaving || isLinking || isSuggesting || diffMode || hasMetadataDraft}
-          dirty={hasUnsavedChanges} onRestore={restoreBrowserDraft} onDiscard={browserDrafts.discard} />
-        {importOpen && <ImportMarkdownDialog onImport={importMarkdown} onClose={() => setImportOpen(false)} />}
-        <div className={`bg-surface border-b border-border p-2 flex flex-wrap items-center gap-1 shrink-0 relative z-20 ${richMode ? '' : 'justify-end'}`}>
-            {richMode && <>
-            <fieldset disabled={!canEditBody} className="contents disabled:[&>*]:opacity-50">
-            {/* History */}
-            <div className="flex items-center border-r border-border pr-1 mr-1">
+      <div
+        className="flex-1 flex flex-col min-w-0 min-h-0"
+        inert={isOverlayOpen}
+      >
+        {saveError && (
+          <p role="alert" className="p-3 text-red-600 whitespace-pre-line">
+            {saveError}
+          </p>
+        )}
+        {saveConflict && (
+          <div className="p-3 border-b border-border text-sm">
+            <p role="alert" className="text-red-600">
+              {saveConflict === "publication_changed"
+                ? "The published article has changed since you opened this tab."
+                : "This article has changed since you opened or last saved it."}{" "}
+              Your edits are still open. Review the changes, then open the
+              article in another tab and apply your edits to the latest version.
+              If asked to recover unsaved edits, choose Keep editing.
+            </p>
+            {!diffMode && (
               <button
                 type="button"
-                onClick={() => editor.chain().focus().undo().run()}
-                disabled={!editor.can().undo()}
-                className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-border/60 disabled:opacity-40 transition"
-                title="Undo (Ctrl+Z)"
+                onClick={reviewSaveConflict}
+                disabled={
+                  isSaving ||
+                  isLinking ||
+                  isSuggesting ||
+                  hasMetadataDraft ||
+                  !!pendingComment ||
+                  !!linkDialogState?.isOpen ||
+                  termSearchOpen ||
+                  mappingDialog !== null
+                }
+                className="mt-2 rounded-md border border-border bg-surface px-3 py-1.5 font-medium text-foreground disabled:opacity-50"
               >
-                <Undo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().redo().run()}
-                disabled={!editor.can().redo()}
-                className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-border/60 disabled:opacity-40 transition"
-                title="Redo (Ctrl+Y)"
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Typography formats */}
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleBold().run()}
-              className={`p-1.5 rounded text-xs font-semibold transition ${
-                editor.isActive('bold')
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Bold (Ctrl+B)"
-            >
-              <Bold className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleItalic().run()}
-              className={`p-1.5 rounded text-xs transition ${
-                editor.isActive('italic')
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Italic (Ctrl+I)"
-            >
-              <Italic className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleStrike().run()}
-              className={`p-1.5 rounded text-xs transition ${
-                editor.isActive('strike')
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Strikethrough"
-            >
-              <Strikethrough className="w-4 h-4" />
-            </button>
-
-            <div className="w-px h-5 bg-border mx-1" />
-
-            {/* Theme-Adaptive Text Color & Highlight Pickers */}
-            <TextColorPickerDropdown
-              currentColor={
-                editor.isActive('textColor')
-                  ? (editor.getAttributes('textColor').color as TextColor)
-                  : null
-              }
-              onSelect={color => editor.chain().focus().setTextColor(color).run()}
-              onClear={() => editor.chain().focus().unsetTextColor().run()}
-            />
-            <HighlightPickerDropdown
-              currentColor={
-                editor.isActive('highlight')
-                  ? (editor.getAttributes('highlight').color as HighlightColor)
-                  : null
-              }
-              onSelect={color => editor.chain().focus().setHighlight({ color }).run()}
-              onClear={() => editor.chain().focus().unsetHighlight().run()}
-            />
-
-            <div className="w-px h-5 bg-border mx-1" />
-
-            {/* Headings */}
-            <button
-              type="button"
-              onClick={() =>
-                editor.chain().focus().toggleHeading({ level: 2 }).run()
-              }
-              className={`px-2 py-1 rounded text-xs font-bold transition ${
-                editor.isActive('heading', { level: 2 })
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Heading 2"
-            >
-              <Heading2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                editor.chain().focus().toggleHeading({ level: 3 }).run()
-              }
-              className={`px-2 py-1 rounded text-xs font-bold transition ${
-                editor.isActive('heading', { level: 3 })
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Heading 3"
-            >
-              <Heading3 className="w-4 h-4" />
-            </button>
-
-            <div className="w-px h-5 bg-border mx-1" />
-
-            {/* Lists & Quotes */}
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleBulletList().run()}
-              className={`p-1.5 rounded text-xs transition ${
-                editor.isActive('bulletList')
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Bullet List"
-            >
-              <List className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleOrderedList().run()}
-              className={`p-1.5 rounded text-xs transition ${
-                editor.isActive('orderedList')
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Ordered List"
-            >
-              <ListOrdered className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleBlockquote().run()}
-              className={`p-1.5 rounded text-xs transition ${
-                editor.isActive('blockquote')
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Blockquote"
-            >
-              <Quote className="w-4 h-4" />
-            </button>
-
-            <div className="w-px h-5 bg-border mx-1" />
-
-            <TableToolbar editor={editor} />
-            <button type="button" title="Insert / edit information marker" aria-label="Insert / edit information marker"
-              className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
-              disabled={editor.isActive('link') || editor.isActive('code')} onClick={handleArticleInfo}>
-              <Info className="w-4 h-4" />
-            </button>
-            <button type="button" title="Add / edit treatment details" aria-label="Add / edit treatment details" aria-haspopup="dialog"
-              className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
-              disabled={!canEditTreatment} onMouseDown={event => event.preventDefault()} onClick={handleTreatmentDetails}>
-              <Pill className="w-4 h-4" />
-            </button>
-            <button type="button" title="Insert image" aria-label="Insert image" aria-haspopup="dialog"
-              className="p-1.5 rounded text-foreground-muted hover:bg-border/60"
-              onMouseDown={event => event.preventDefault()} onClick={() => setMediaOpen(true)}>
-              <ImagePlus className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={handleAddLink}
-              className={`p-1.5 rounded text-xs transition ${
-                editor.isActive('link')
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Insert / Edit Link"
-            >
-              <LinkIcon className="w-4 h-4" />
-            </button>
-            {editor.isActive('link') && (
-              <button
-                type="button"
-                onClick={() => editor.chain().focus().unsetLink().run()}
-                className="p-1.5 rounded text-xs text-foreground-muted hover:text-foreground hover:bg-border/60 transition"
-                title="Remove Link"
-              >
-                <Unlink className="w-4 h-4" />
+                Review changes
               </button>
             )}
+            {diffMode && (
+              <p className="mt-1 text-foreground-muted">
+                The comparison shows the title and body. Check article details
+                and references separately in the latest article.
+              </p>
+            )}
+          </div>
+        )}
+        {browserDrafts.backupFailed && (
+          <p role="status" className="px-3 py-2 text-sm text-foreground-muted">
+            Browser storage is unavailable. Copy any unsaved edits before
+            closing or reloading.
+          </p>
+        )}
+        <BrowserDraftRecovery
+          drafts={browserDrafts.drafts}
+          savedSha={savedSha}
+          busy={
+            isSaving ||
+            isLinking ||
+            isSuggesting ||
+            diffMode ||
+            hasMetadataDraft
+          }
+          dirty={hasUnsavedChanges}
+          onRestore={restoreBrowserDraft}
+          onDiscard={browserDrafts.discard}
+        />
+        {importOpen && (
+          <ImportMarkdownDialog
+            onImport={importMarkdown}
+            onClose={() => setImportOpen(false)}
+          />
+        )}
+        <div
+          className={`bg-surface border-b border-border p-2 flex flex-wrap items-center gap-1 shrink-0 relative z-20 ${richMode ? "" : "justify-end"}`}
+        >
+          {richMode && (
+            <>
+              <fieldset
+                disabled={!canEditBody}
+                className="contents disabled:[&>*]:opacity-50"
+              >
+                {/* History */}
+                <div className="flex items-center border-r border-border pr-1 mr-1">
+                  <button
+                    type="button"
+                    onClick={() => editor.chain().focus().undo().run()}
+                    disabled={!editor.can().undo()}
+                    className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-border/60 disabled:opacity-40 transition"
+                    title="Undo (Ctrl+Z)"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => editor.chain().focus().redo().run()}
+                    disabled={!editor.can().redo()}
+                    className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-border/60 disabled:opacity-40 transition"
+                    title="Redo (Ctrl+Y)"
+                  >
+                    <Redo2 className="w-4 h-4" />
+                  </button>
+                </div>
 
-            <div className="w-px h-5 bg-border mx-1" />
+                {/* Typography formats */}
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleBold().run()}
+                  className={`p-1.5 rounded text-xs font-semibold transition ${
+                    editor.isActive("bold")
+                      ? "bg-border text-foreground-strong"
+                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                  }`}
+                  title="Bold (Ctrl+B)"
+                >
+                  <Bold className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleItalic().run()}
+                  className={`p-1.5 rounded text-xs transition ${
+                    editor.isActive("italic")
+                      ? "bg-border text-foreground-strong"
+                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                  }`}
+                  title="Italic (Ctrl+I)"
+                >
+                  <Italic className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleStrike().run()}
+                  className={`p-1.5 rounded text-xs transition ${
+                    editor.isActive("strike")
+                      ? "bg-border text-foreground-strong"
+                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                  }`}
+                  title="Strikethrough"
+                >
+                  <Strikethrough className="w-4 h-4" />
+                </button>
 
-            </fieldset>
-            {/* Google Docs Comment Button */}
+                <div className="w-px h-5 bg-border mx-1" />
+
+                {/* Theme-Adaptive Text Color & Highlight Pickers */}
+                <TextColorPickerDropdown
+                  currentColor={
+                    editor.isActive("textColor")
+                      ? (editor.getAttributes("textColor").color as TextColor)
+                      : null
+                  }
+                  onSelect={(color) =>
+                    editor.chain().focus().setTextColor(color).run()
+                  }
+                  onClear={() => editor.chain().focus().unsetTextColor().run()}
+                />
+                <HighlightPickerDropdown
+                  currentColor={
+                    editor.isActive("highlight")
+                      ? (editor.getAttributes("highlight")
+                          .color as HighlightColor)
+                      : null
+                  }
+                  onSelect={(color) =>
+                    editor.chain().focus().setHighlight({ color }).run()
+                  }
+                  onClear={() => editor.chain().focus().unsetHighlight().run()}
+                />
+
+                <div className="w-px h-5 bg-border mx-1" />
+
+                {/* Headings */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    editor.chain().focus().toggleHeading({ level: 2 }).run()
+                  }
+                  className={`px-2 py-1 rounded text-xs font-bold transition ${
+                    editor.isActive("heading", { level: 2 })
+                      ? "bg-border text-foreground-strong"
+                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                  }`}
+                  title="Heading 2"
+                >
+                  <Heading2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    editor.chain().focus().toggleHeading({ level: 3 }).run()
+                  }
+                  className={`px-2 py-1 rounded text-xs font-bold transition ${
+                    editor.isActive("heading", { level: 3 })
+                      ? "bg-border text-foreground-strong"
+                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                  }`}
+                  title="Heading 3"
+                >
+                  <Heading3 className="w-4 h-4" />
+                </button>
+
+                <div className="w-px h-5 bg-border mx-1" />
+
+                {/* Lists & Quotes */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    editor.chain().focus().toggleBulletList().run()
+                  }
+                  className={`p-1.5 rounded text-xs transition ${
+                    editor.isActive("bulletList")
+                      ? "bg-border text-foreground-strong"
+                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                  }`}
+                  title="Bullet List"
+                >
+                  <List className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    editor.chain().focus().toggleOrderedList().run()
+                  }
+                  className={`p-1.5 rounded text-xs transition ${
+                    editor.isActive("orderedList")
+                      ? "bg-border text-foreground-strong"
+                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                  }`}
+                  title="Ordered List"
+                >
+                  <ListOrdered className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    editor.chain().focus().toggleBlockquote().run()
+                  }
+                  className={`p-1.5 rounded text-xs transition ${
+                    editor.isActive("blockquote")
+                      ? "bg-border text-foreground-strong"
+                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                  }`}
+                  title="Blockquote"
+                >
+                  <Quote className="w-4 h-4" />
+                </button>
+
+                <div className="w-px h-5 bg-border mx-1" />
+
+                <TableToolbar editor={editor} />
+                <button
+                  type="button"
+                  title="Insert / edit information marker"
+                  aria-label="Insert / edit information marker"
+                  className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
+                  disabled={editor.isActive("link") || editor.isActive("code")}
+                  onClick={handleArticleInfo}
+                >
+                  <Info className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Add / edit treatment details"
+                  aria-label="Add / edit treatment details"
+                  aria-haspopup="dialog"
+                  className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
+                  disabled={!canEditTreatment}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={handleTreatmentDetails}
+                >
+                  <Pill className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Insert image"
+                  aria-label="Insert image"
+                  aria-haspopup="dialog"
+                  className="p-1.5 rounded text-foreground-muted hover:bg-border/60"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setMediaOpen(true)}
+                >
+                  <ImagePlus className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddLink}
+                  className={`p-1.5 rounded text-xs transition ${
+                    editor.isActive("link")
+                      ? "bg-border text-foreground-strong"
+                      : "text-foreground-muted hover:text-foreground hover:bg-border/60"
+                  }`}
+                  title="Insert / Edit Link"
+                >
+                  <LinkIcon className="w-4 h-4" />
+                </button>
+                {editor.isActive("link") && (
+                  <button
+                    type="button"
+                    onClick={() => editor.chain().focus().unsetLink().run()}
+                    className="p-1.5 rounded text-xs text-foreground-muted hover:text-foreground hover:bg-border/60 transition"
+                    title="Remove Link"
+                  >
+                    <Unlink className="w-4 h-4" />
+                  </button>
+                )}
+
+                <div className="w-px h-5 bg-border mx-1" />
+              </fieldset>
+              {/* Google Docs Comment Button */}
+              <button
+                type="button"
+                onClick={handleTriggerAddComment}
+                disabled={isSaving || frontmatter.review_status === "pitch"}
+                className="px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 text-foreground-muted hover:text-foreground hover:bg-background"
+                title="Add Comment on Selection (Ctrl+Alt+M)"
+              >
+                <MessageSquarePlus className="w-4 h-4" />
+                <span className="sr-only">Comment</span>
+                {openCommentsCount > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-border text-foreground text-[10px] font-bold">
+                    {openCommentsCount}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
+          {canEditContent && !previewMode && !diffMode && (
             <button
-              type="button"
-              onClick={handleTriggerAddComment}
-              disabled={isSaving || frontmatter.review_status === 'pitch'}
-              className="px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 text-foreground-muted hover:text-foreground hover:bg-background"
-              title="Add Comment on Selection (Ctrl+Alt+M)"
-            >
-              <MessageSquarePlus className="w-4 h-4" />
-              <span className="sr-only">Comment</span>
-              {openCommentsCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-border text-foreground text-[10px] font-bold">
-                  {openCommentsCount}
-                </span>
-              )}
-            </button>
-            </>}
-            {canEditContent && !previewMode && !diffMode && <button
               type="button"
               onClick={() => setImportOpen(true)}
               disabled={!canImportMarkdown}
               className="px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 text-foreground-muted hover:text-foreground hover:bg-background"
-              title={hasUnsavedChanges ? 'Save your open edits before importing' : 'Import a complete article Markdown document'}
+              title={
+                hasUnsavedChanges
+                  ? "Save your open edits before importing"
+                  : "Import a complete article Markdown document"
+              }
             >
               <FileInput className="w-4 h-4" />
               <span className="sr-only">Import Markdown</span>
-            </button>}
-            {(!previewMode || diffMode) && <button
+            </button>
+          )}
+          {(!previewMode || diffMode) && (
+            <button
               type="button"
               onClick={toggleMarkdownMode}
               aria-pressed={diffMode ? diffMarkdown : rawMode}
-              disabled={!diffMode && (isSaving || isLinking || isSuggesting || hasMetadataDraft || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
-              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${(diffMode ? diffMarkdown : rawMode) ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
-              title={diffMode ? 'Toggle Markdown comparison' : 'Toggle raw Markdown mode'}
+              disabled={
+                !diffMode &&
+                (isSaving ||
+                  isLinking ||
+                  isSuggesting ||
+                  hasMetadataDraft ||
+                  !!pendingComment ||
+                  !!linkDialogState?.isOpen ||
+                  termSearchOpen ||
+                  mappingDialog !== null)
+              }
+              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${(diffMode ? diffMarkdown : rawMode) ? "bg-border text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
+              title={
+                diffMode
+                  ? "Toggle Markdown comparison"
+                  : "Toggle raw Markdown mode"
+              }
             >
               <Code className="w-4 h-4" />
               <span className="sr-only">Markdown</span>
-            </button>}
-            {rawMode && canEditContent && !diffMode && !previewMode && <button
+            </button>
+          )}
+          {rawMode && canEditContent && !diffMode && !previewMode && (
+            <button
               type="button"
-              onClick={() => setAdvancedMarkdown(open => !open)}
+              onClick={() => setAdvancedMarkdown((open) => !open)}
               aria-pressed={advancedMarkdown}
-              disabled={isSaving || isLinking || isSuggesting || hasMetadataDraft || mappingDialog !== null}
-              className={`px-2.5 py-1.5 rounded-md border border-border transition text-xs font-medium disabled:opacity-50 ${advancedMarkdown ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
+              disabled={
+                isSaving ||
+                isLinking ||
+                isSuggesting ||
+                hasMetadataDraft ||
+                mappingDialog !== null
+              }
+              className={`px-2.5 py-1.5 rounded-md border border-border transition text-xs font-medium disabled:opacity-50 ${advancedMarkdown ? "bg-border text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
             >
               Advanced Markdown
-            </button>}
-            {(diffMode || !previewMode) && <button
+            </button>
+          )}
+          {(diffMode || !previewMode) && (
+            <button
               type="button"
               onClick={toggleDiffMode}
               aria-pressed={diffMode}
-              disabled={!diffMode && (isSaving || isLinking || isSuggesting || hasMetadataDraft || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
-              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${diffMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
+              disabled={
+                !diffMode &&
+                (isSaving ||
+                  isLinking ||
+                  isSuggesting ||
+                  hasMetadataDraft ||
+                  frontmatter.review_status === "pitch" ||
+                  !!pendingComment ||
+                  !!linkDialogState?.isOpen ||
+                  termSearchOpen ||
+                  mappingDialog !== null)
+              }
+              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${diffMode ? "bg-border text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
               title="Compare the article body with saved, reviewed or published versions"
             >
               <GitCompare className="w-4 h-4" />
               <span className="sr-only">Show changes</span>
-            </button>}
-            {!diffMode && <button
+            </button>
+          )}
+          {!diffMode && (
+            <button
               type="button"
-              onClick={() => { setMediaOpen(false); setPreviewMode(open => !open); }}
+              onClick={() => {
+                setMediaOpen(false);
+                setPreviewMode((open) => !open);
+              }}
               aria-pressed={previewMode}
-              disabled={!previewMode && (isSaving || isLinking || isSuggesting || hasMetadataDraft || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen || mappingDialog !== null)}
-              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${previewMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
-              title={previewMode ? 'Return to editor' : 'Preview article'}
+              disabled={
+                !previewMode &&
+                (isSaving ||
+                  isLinking ||
+                  isSuggesting ||
+                  hasMetadataDraft ||
+                  frontmatter.review_status === "pitch" ||
+                  !!pendingComment ||
+                  !!linkDialogState?.isOpen ||
+                  termSearchOpen ||
+                  mappingDialog !== null)
+              }
+              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${previewMode ? "bg-border text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
+              title={previewMode ? "Return to editor" : "Preview article"}
             >
               <Eye className="w-4 h-4" />
-              <span className="sr-only">{previewMode ? 'Back to editor' : 'Preview'}</span>
-            </button>}
-            {/* Sidebar toggle button */}
-            {showSidebarToggle && <button
+              <span className="sr-only">
+                {previewMode ? "Back to editor" : "Preview"}
+              </span>
+            </button>
+          )}
+          {/* Sidebar toggle button */}
+          {showSidebarToggle && (
+            <button
               type="button"
               ref={sidebarToggleRef}
-              onMouseDown={event => event.preventDefault()}
-              onClick={() => isSidebarOpen ? closeSidebar() : setIsSidebarOpen(true)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() =>
+                isSidebarOpen ? closeSidebar() : setIsSidebarOpen(true)
+              }
               aria-expanded={isSidebarOpen}
               aria-controls="studio-article-sidebar"
-              aria-label={isSidebarOpen ? 'Collapse article details' : 'Expand article details'}
-              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium ${isSidebarOpen ? 'bg-background text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
-              title={isSidebarOpen ? 'Collapse article details' : 'Expand article details'}
+              aria-label={
+                isSidebarOpen
+                  ? "Collapse article details"
+                  : "Expand article details"
+              }
+              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium ${isSidebarOpen ? "bg-background text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
+              title={
+                isSidebarOpen
+                  ? "Collapse article details"
+                  : "Expand article details"
+              }
             >
-              {isSidebarOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRight className="w-4 h-4" />}
-              <span className="sr-only">Details</span>
-            </button>}
-
-            {/* Save Button */}
-            <button
-              type="button"
-              onClick={() => handleSave()}
-              disabled={isSaving || Boolean(saveConflict) || isLinking || isSuggesting || diffMode || hasMetadataDraft}
-              title={isSaving ? savingLabel : showSaved ? 'Saved!' : 'Save to GitHub'}
-              className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
-                showSaved
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-foreground text-background hover:opacity-90 disabled:opacity-50'
-              }`}
-            >
-              {isSaving ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>{savingLabel}</span>
-                </>
-              ) : showSaved ? (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  <span className="sr-only">Saved!</span>
-                </>
+              {isSidebarOpen ? (
+                <PanelRightClose className="w-4 h-4" />
               ) : (
-                <>
-                  <Save className="w-3.5 h-3.5" />
-                  <span className="sr-only">Save to GitHub</span>
-                </>
+                <PanelRight className="w-4 h-4" />
               )}
+              <span className="sr-only">Details</span>
             </button>
-        </div>
-
-        {diffMode && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs border-b border-border bg-surface text-foreground-muted">
-          <label className="flex min-w-0 items-center gap-2">
-            Compare version
-            <select value={diffTarget} onChange={event => void loadDiff(diffBase, event.target.value)} className="min-w-0 max-w-64 rounded-md border border-border bg-background px-2 py-1 text-foreground">
-              <option value="working">Working article</option>
-              <option value="published">Last published</option>
-              <option value="reviewed">Last reviewed</option>
-              <option value="saved">{saveConflict ? 'Last saved in this tab' : 'Last saved'}</option>
-              {saveConflict && <option value="latest">Latest saved article</option>}
-              <RevisionOptions revisions={revisionHistory.revisions} />
-            </select>
-          </label>
-          <label className="flex min-w-0 items-center gap-2">
-            Compare with
-            <select value={diffBase} onChange={event => void loadDiff(event.target.value, diffTarget)} className="min-w-0 max-w-64 rounded-md border border-border bg-background px-2 py-1 text-foreground">
-              <option value="published">Last published</option>
-              <option value="reviewed">Last reviewed</option>
-              <option value="saved">{saveConflict ? 'Last saved in this tab' : 'Last saved'}</option>
-              {saveConflict && <option value="latest">Latest saved article</option>}
-              <RevisionOptions revisions={revisionHistory.revisions} />
-            </select>
-          </label>
-          {savedSha && <RevisionHistoryControls {...revisionHistory} />}
-          <span>Read-only</span>
-          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {diffResult === null ? <span className="flex items-center gap-1"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading comparison…</span>
-              : 'message' in diffResult ? <span>{diffResult.message}</span>
-              : <>
-                {diffResult.reviewedAt && <span>Reviewed {diffResult.reviewedAt.slice(0, 10)}</span>}
-                {diffResult.count > 0 || (diffResult.title !== undefined && diffResult.title !== (diffTarget === 'working' ? frontmatter.title : diffResult.targetTitle)) ? <>
-                  <span className="theme-highlight-emerald px-1 rounded">Added or changed</span>
-                  <del className="theme-highlight-rose theme-text-red px-1 rounded">Removed</del>
-                </> : <span>{diffMarkdown ? 'No changes in the Markdown body.' : 'No changes in the rich-text body.'}</span>}
-              </>}
-          </div>
-        </div>}
-        <div ref={editorScrollRef} className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain flex flex-col">
-        {mediaOpen && richMode && <MediaPanel editor={editor} slug={articleSlug(filePath)} inventory={mediaInventory(savedDocument.data.media_inventory)}
-          busy={isSaving || isLinking || isSuggesting}
-          canInsert={canEditBody} canManage={canEditBody && isStaged && Boolean(savedSha) && !hasUnsavedChanges && !saveConflict}
-          onUpload={uploadMedia} onRemove={removeMedia} onClose={() => setMediaOpen(false)} />}
-        {/* Warning Banner for Active Author */}
-        {showActiveAuthorWarning &&
-          frontmatter.active_author &&
-          frontmatter.active_author !== normalizedUser.id && (
-            <div role="alert" className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-center font-medium">
-              ⚠️ Warning: {contributorLabel(frontmatter.active_author)} is currently the active author
-              of this draft. Edit with caution to avoid concurrent merge conflicts.
-            </div>
           )}
 
-        {/* Floating Bubble Menu on text selection */}
-        {editor && richMode && (
-          <BubbleMenu
-            editor={editor}
-            className="flex items-center gap-1 bg-surface border border-border rounded-lg p-1 shadow-xl text-foreground text-xs z-30 animate-in fade-in zoom-in-95 duration-150"
+          {/* Save Button */}
+          <button
+            type="button"
+            onClick={() => handleSave()}
+            disabled={
+              isSaving ||
+              Boolean(saveConflict) ||
+              isLinking ||
+              isSuggesting ||
+              diffMode ||
+              hasMetadataDraft
+            }
+            title={
+              isSaving ? savingLabel : showSaved ? "Saved!" : "Save to GitHub"
+            }
+            className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
+              showSaved
+                ? "bg-emerald-600 text-white"
+                : "bg-foreground text-background hover:opacity-90 disabled:opacity-50"
+            }`}
           >
-            <fieldset disabled={!canEditBody} className="flex items-center gap-1 disabled:opacity-50">
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleBold().run()}
-              className={`p-1.5 rounded transition ${
-                editor.isActive('bold')
-                  ? 'bg-border text-foreground-strong'
-                  : 'hover:bg-border/60 text-foreground-muted hover:text-foreground'
-              }`}
-              title="Bold"
+            {isSaving ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>{savingLabel}</span>
+              </>
+            ) : showSaved ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span className="sr-only">Saved!</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-3.5 h-3.5" />
+                <span className="sr-only">Save to GitHub</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {diffMode && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs border-b border-border bg-surface text-foreground-muted">
+            <label className="flex min-w-0 items-center gap-2">
+              Compare version
+              <select
+                value={diffTarget}
+                onChange={(event) =>
+                  void loadDiff(diffBase, event.target.value)
+                }
+                className="min-w-0 max-w-64 rounded-md border border-border bg-background px-2 py-1 text-foreground"
+              >
+                <option value="working">Working article</option>
+                <option value="published">Last published</option>
+                <option value="reviewed">Last reviewed</option>
+                <option value="saved">
+                  {saveConflict ? "Last saved in this tab" : "Last saved"}
+                </option>
+                {saveConflict && (
+                  <option value="latest">Latest saved article</option>
+                )}
+                <RevisionOptions revisions={revisionHistory.revisions} />
+              </select>
+            </label>
+            <label className="flex min-w-0 items-center gap-2">
+              Compare with
+              <select
+                value={diffBase}
+                onChange={(event) =>
+                  void loadDiff(event.target.value, diffTarget)
+                }
+                className="min-w-0 max-w-64 rounded-md border border-border bg-background px-2 py-1 text-foreground"
+              >
+                <option value="published">Last published</option>
+                <option value="reviewed">Last reviewed</option>
+                <option value="saved">
+                  {saveConflict ? "Last saved in this tab" : "Last saved"}
+                </option>
+                {saveConflict && (
+                  <option value="latest">Latest saved article</option>
+                )}
+                <RevisionOptions revisions={revisionHistory.revisions} />
+              </select>
+            </label>
+            {savedSha && <RevisionHistoryControls {...revisionHistory} />}
+            <span>Read-only</span>
+            <div
+              role="status"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1"
             >
-              <Bold className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleItalic().run()}
-              className={`p-1.5 rounded transition ${
-                editor.isActive('italic')
-                  ? 'bg-border text-foreground-strong'
-                  : 'hover:bg-border/60 text-foreground-muted hover:text-foreground'
-              }`}
-              title="Italic"
-            >
-              <Italic className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleStrike().run()}
-              className={`p-1.5 rounded transition ${
-                editor.isActive('strike')
-                  ? 'bg-border text-foreground-strong'
-                  : 'hover:bg-border/60 text-foreground-muted hover:text-foreground'
-              }`}
-              title="Strikethrough"
-            >
-              <Strikethrough className="w-3.5 h-3.5" />
-            </button>
-
-            <div className="w-px h-4 bg-border mx-0.5" />
-
-            {/* Floating Text Color & Highlight Pickers */}
-            <TextColorPickerDropdown
-              compact
-              currentColor={
-                editor.isActive('textColor')
-                  ? (editor.getAttributes('textColor').color as TextColor)
-                  : null
-              }
-              onSelect={color => editor.chain().focus().setTextColor(color).run()}
-              onClear={() => editor.chain().focus().unsetTextColor().run()}
-            />
-            <HighlightPickerDropdown
-              compact
-              currentColor={
-                editor.isActive('highlight')
-                  ? (editor.getAttributes('highlight').color as HighlightColor)
-                  : null
-              }
-              onSelect={color => editor.chain().focus().setHighlight({ color }).run()}
-              onClear={() => editor.chain().focus().unsetHighlight().run()}
-            />
-
-            <div className="w-px h-4 bg-border mx-0.5" />
-
-            <button
-              type="button"
-              onClick={handleAddLink}
-              className={`p-1.5 rounded transition ${
-                editor.isActive('link')
-                  ? 'bg-border text-foreground-strong'
-                  : 'hover:bg-border/60 text-foreground-muted hover:text-foreground'
-              }`}
-              title="Link"
-            >
-              <LinkIcon className="w-3.5 h-3.5" />
-            </button>
-
-            <div className="w-px h-4 bg-border mx-0.5" />
-
-            </fieldset>
-            {/* Floating "+ Comment" action */}
-            <button
-              type="button"
-              onClick={handleTriggerAddComment}
-              disabled={isSaving}
-              className="p-1.5 rounded transition hover:bg-border/60 text-foreground-muted hover:text-foreground disabled:opacity-50"
-              title="Add Comment (Ctrl+Alt+M)"
-            >
-              <MessageSquarePlus className="w-3.5 h-3.5" />
-              <span className="sr-only">Comment</span>
-            </button>
-          </BubbleMenu>
-        )}
-
-        {/* The article title belongs to frontmatter, outside both body editors. */}
-        {(!previewMode || diffMode) && (!advancedMarkdown || diffMode) && (!diffMode || diffTarget === 'working' || revisionPair) && <h1 className="px-4 sm:px-8 pt-4 sm:pt-8 pb-2 text-4xl font-semibold leading-tight text-foreground shrink-0 wrap-anywhere">
-          {canEditTitle ? <textarea
-            aria-label="Article heading"
-            rows={1}
-            value={frontmatter.title || ''}
-            onChange={event => changeTitle(event.target.value.replace(/[\r\n]+/g, ' '))}
-            onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
-            placeholder="Untitled article"
-            className="block w-full resize-none overflow-hidden field-sizing-content bg-transparent rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-          /> : diffMode && diffResult && 'count' in diffResult && diffResult.title !== undefined && diffResult.title !== (diffTarget === 'working' ? frontmatter.title : diffResult.targetTitle)
-            ? <><del className="theme-highlight-rose theme-text-red">{diffResult.title}</del>{' '}<span className="theme-highlight-emerald">{diffTarget === 'working' ? frontmatter.title : diffResult.targetTitle}</span></>
-            : (diffMode && diffTarget !== 'working' ? revisionPair?.target.title : frontmatter.title) || 'Untitled article'}
-        </h1>}
-        {advancedMarkdown && !previewMode && !diffMode && (
-          <fieldset disabled={!canEditContent || isSaving} className="shrink-0 space-y-2 border-b border-border bg-surface px-4 py-3">
-            <label htmlFor="studio-markdown-frontmatter" className="block text-sm font-semibold">Editable frontmatter (YAML)</label>
-            <textarea
-              id="studio-markdown-frontmatter"
-              spellCheck={false}
-              value={metadataDraft ?? metadataSource}
-              onChange={event => {
-                setMetadataDraft(event.target.value === metadataSource ? null : event.target.value);
-                setMetadataError('');
-              }}
-              className="block h-[clamp(5rem,25dvh,14rem)] w-full resize-y rounded-md border border-border bg-background p-2 font-mono text-sm"
-            />
-            {hasMetadataDraft && <p className="text-xs text-foreground-muted">Apply the YAML to include your changes in the article and its browser draft.</p>}
-            {metadataError && <p role="alert" className="text-sm text-red-600">{metadataError}</p>}
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!hasMetadataDraft} onClick={applyMarkdownMetadata} className="rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background disabled:opacity-50">Apply metadata</button>
-              {hasMetadataDraft && <button type="button" onClick={resetMarkdownMetadata} className="rounded-md border border-border px-3 py-1.5 text-xs font-medium">Discard YAML edits</button>}
+              {diffResult === null ? (
+                <span className="flex items-center gap-1">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading
+                  comparison…
+                </span>
+              ) : "message" in diffResult ? (
+                <span>{diffResult.message}</span>
+              ) : (
+                <>
+                  {diffResult.reviewedAt && (
+                    <span>Reviewed {diffResult.reviewedAt.slice(0, 10)}</span>
+                  )}
+                  {diffResult.count > 0 ||
+                  (diffResult.title !== undefined &&
+                    diffResult.title !==
+                      (diffTarget === "working"
+                        ? frontmatter.title
+                        : diffResult.targetTitle)) ? (
+                    <>
+                      <span className="theme-highlight-emerald px-1 rounded">
+                        Added or changed
+                      </span>
+                      <del className="theme-highlight-rose theme-text-red px-1 rounded">
+                        Removed
+                      </del>
+                    </>
+                  ) : (
+                    <span>
+                      {diffMarkdown
+                        ? "No changes in the Markdown body."
+                        : "No changes in the rich-text body."}
+                    </span>
+                  )}
+                </>
+              )}
             </div>
-          </fieldset>
-        )}
-        {/* Editor Content Area */}
-        {frontmatter.review_status === 'pitch' ? (!diffMode &&
-          <div className="p-4 sm:p-8 bg-background flex-1 flex flex-col items-center justify-center text-foreground-muted">
-            <Info className="w-12 h-12 text-foreground-muted mb-4" />
-            <h3 className="text-lg font-medium text-foreground">
-              Main Body Disabled
-            </h3>
-            <p className="max-w-md text-center mt-2 text-sm leading-relaxed">
-              The main body of the article is disabled during the Pitch phase.
-              Please complete the abstract {advancedMarkdown ? 'in the YAML above.' : 'in the metadata sidebar.'}
-            </p>
-            {!advancedMarkdown && <button type="button" className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground" onClick={() => { setSidebarTab('metadata'); setIsSidebarOpen(true); }}>Open metadata</button>}
-          </div>
-        ) : (
-          <div
-            ref={editorContainerRef}
-            hidden={rawMode || (previewMode && !diffMode) || (diffMode && (diffMarkdown || diffTarget !== 'working'))}
-            className={`flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full ${richMode ? 'studio-treatment-markers' : ''}`}
-          >
-            <EditorContent editor={editor} />
-            {richMode && <ImageDetailsGestures editor={editor} disabled={!canEditBody || isLinking || isSuggesting} />}
-            {diffMode && diffTarget === 'working' && <DiffImageGestures editor={editor} />}
           </div>
         )}
-        {diffMode && revisionPair && (diffMarkdown
-          ? <MarkdownArticleDiff pair={revisionPair} onResult={onHistoricalDiffResult} />
-          : <div className="flex-1 min-w-0 bg-background [&>div]:min-h-full" aria-label="Historical article comparison">
-            <HistoricalArticleDiff key={revisionPair.request} pair={revisionPair} onResult={onHistoricalDiffResult} />
-          </div>)}
-        {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} initialScrollOffset={rawMarkdown.scrollOffset} onViewChange={onMarkdownViewChange} hidden={previewMode || diffMode || frontmatter.review_status === 'pitch'} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
-        {previewMode && !diffMode && <Suspense fallback={<p role="status" className="p-4 text-sm text-foreground-muted">Loading preview…</p>}>
-          <ArticlePreview body={body} metadata={frontmatter} filePath={filePath} />
-        </Suspense>}
+        <div
+          ref={editorScrollRef}
+          className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain flex flex-col"
+        >
+          {mediaOpen && richMode && (
+            <MediaPanel
+              editor={editor}
+              slug={articleSlug(filePath)}
+              inventory={mediaInventory(savedDocument.data.media_inventory)}
+              busy={isSaving || isLinking || isSuggesting}
+              canInsert={canEditBody}
+              canManage={
+                canEditBody &&
+                isStaged &&
+                Boolean(savedSha) &&
+                !hasUnsavedChanges &&
+                !saveConflict
+              }
+              onUpload={uploadMedia}
+              onRemove={removeMedia}
+              onClose={() => setMediaOpen(false)}
+            />
+          )}
+          {/* Warning Banner for Active Author */}
+          {showActiveAuthorWarning &&
+            frontmatter.active_author &&
+            frontmatter.active_author !== normalizedUser.id && (
+              <div
+                role="alert"
+                className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-center font-medium"
+              >
+                ⚠️ Warning: {contributorLabel(frontmatter.active_author)} is
+                currently the active author of this draft. Edit with caution to
+                avoid concurrent merge conflicts.
+              </div>
+            )}
+
+          {/* Floating Bubble Menu on text selection */}
+          {editor && richMode && (
+            <BubbleMenu
+              editor={editor}
+              className="flex items-center gap-1 bg-surface border border-border rounded-lg p-1 shadow-xl text-foreground text-xs z-30 animate-in fade-in zoom-in-95 duration-150"
+            >
+              <fieldset
+                disabled={!canEditBody}
+                className="flex items-center gap-1 disabled:opacity-50"
+              >
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleBold().run()}
+                  className={`p-1.5 rounded transition ${
+                    editor.isActive("bold")
+                      ? "bg-border text-foreground-strong"
+                      : "hover:bg-border/60 text-foreground-muted hover:text-foreground"
+                  }`}
+                  title="Bold"
+                >
+                  <Bold className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleItalic().run()}
+                  className={`p-1.5 rounded transition ${
+                    editor.isActive("italic")
+                      ? "bg-border text-foreground-strong"
+                      : "hover:bg-border/60 text-foreground-muted hover:text-foreground"
+                  }`}
+                  title="Italic"
+                >
+                  <Italic className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().toggleStrike().run()}
+                  className={`p-1.5 rounded transition ${
+                    editor.isActive("strike")
+                      ? "bg-border text-foreground-strong"
+                      : "hover:bg-border/60 text-foreground-muted hover:text-foreground"
+                  }`}
+                  title="Strikethrough"
+                >
+                  <Strikethrough className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="w-px h-4 bg-border mx-0.5" />
+
+                {/* Floating Text Color & Highlight Pickers */}
+                <TextColorPickerDropdown
+                  compact
+                  currentColor={
+                    editor.isActive("textColor")
+                      ? (editor.getAttributes("textColor").color as TextColor)
+                      : null
+                  }
+                  onSelect={(color) =>
+                    editor.chain().focus().setTextColor(color).run()
+                  }
+                  onClear={() => editor.chain().focus().unsetTextColor().run()}
+                />
+                <HighlightPickerDropdown
+                  compact
+                  currentColor={
+                    editor.isActive("highlight")
+                      ? (editor.getAttributes("highlight")
+                          .color as HighlightColor)
+                      : null
+                  }
+                  onSelect={(color) =>
+                    editor.chain().focus().setHighlight({ color }).run()
+                  }
+                  onClear={() => editor.chain().focus().unsetHighlight().run()}
+                />
+
+                <div className="w-px h-4 bg-border mx-0.5" />
+
+                <button
+                  type="button"
+                  onClick={handleAddLink}
+                  className={`p-1.5 rounded transition ${
+                    editor.isActive("link")
+                      ? "bg-border text-foreground-strong"
+                      : "hover:bg-border/60 text-foreground-muted hover:text-foreground"
+                  }`}
+                  title="Link"
+                >
+                  <LinkIcon className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="w-px h-4 bg-border mx-0.5" />
+              </fieldset>
+              {/* Floating "+ Comment" action */}
+              <button
+                type="button"
+                onClick={handleTriggerAddComment}
+                disabled={isSaving}
+                className="p-1.5 rounded transition hover:bg-border/60 text-foreground-muted hover:text-foreground disabled:opacity-50"
+                title="Add Comment (Ctrl+Alt+M)"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5" />
+                <span className="sr-only">Comment</span>
+              </button>
+            </BubbleMenu>
+          )}
+
+          {/* The article title belongs to frontmatter, outside both body editors. */}
+          {(!previewMode || diffMode) &&
+            (!advancedMarkdown || diffMode) &&
+            (!diffMode || diffTarget === "working" || revisionPair) && (
+              <h1 className="px-4 sm:px-8 pt-4 sm:pt-8 pb-2 text-4xl font-semibold leading-tight text-foreground shrink-0 wrap-anywhere">
+                {canEditTitle ? (
+                  <textarea
+                    aria-label="Article heading"
+                    rows={1}
+                    value={frontmatter.title || ""}
+                    onChange={(event) =>
+                      changeTitle(event.target.value.replace(/[\r\n]+/g, " "))
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.preventDefault();
+                    }}
+                    placeholder="Untitled article"
+                    className="block w-full resize-none overflow-hidden field-sizing-content bg-transparent rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                  />
+                ) : diffMode &&
+                  diffResult &&
+                  "count" in diffResult &&
+                  diffResult.title !== undefined &&
+                  diffResult.title !==
+                    (diffTarget === "working"
+                      ? frontmatter.title
+                      : diffResult.targetTitle) ? (
+                  <>
+                    <del className="theme-highlight-rose theme-text-red">
+                      {diffResult.title}
+                    </del>{" "}
+                    <span className="theme-highlight-emerald">
+                      {diffTarget === "working"
+                        ? frontmatter.title
+                        : diffResult.targetTitle}
+                    </span>
+                  </>
+                ) : (
+                  (diffMode && diffTarget !== "working"
+                    ? revisionPair?.target.title
+                    : frontmatter.title) || "Untitled article"
+                )}
+              </h1>
+            )}
+          {advancedMarkdown && !previewMode && !diffMode && (
+            <fieldset
+              disabled={!canEditContent || isSaving}
+              className="shrink-0 space-y-2 border-b border-border bg-surface px-4 py-3"
+            >
+              <label
+                htmlFor="studio-markdown-frontmatter"
+                className="block text-sm font-semibold"
+              >
+                Editable frontmatter (YAML)
+              </label>
+              <textarea
+                id="studio-markdown-frontmatter"
+                spellCheck={false}
+                value={metadataDraft ?? metadataSource}
+                onChange={(event) => {
+                  setMetadataDraft(
+                    event.target.value === metadataSource
+                      ? null
+                      : event.target.value,
+                  );
+                  setMetadataError("");
+                }}
+                className="block h-[clamp(5rem,25dvh,14rem)] w-full resize-y rounded-md border border-border bg-background p-2 font-mono text-sm"
+              />
+              {hasMetadataDraft && (
+                <p className="text-xs text-foreground-muted">
+                  Apply the YAML to include your changes in the article and its
+                  browser draft.
+                </p>
+              )}
+              {metadataError && (
+                <p role="alert" className="text-sm text-red-600">
+                  {metadataError}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!hasMetadataDraft}
+                  onClick={applyMarkdownMetadata}
+                  className="rounded-md bg-foreground px-3 py-1.5 text-xs font-medium text-background disabled:opacity-50"
+                >
+                  Apply metadata
+                </button>
+                {hasMetadataDraft && (
+                  <button
+                    type="button"
+                    onClick={resetMarkdownMetadata}
+                    className="rounded-md border border-border px-3 py-1.5 text-xs font-medium"
+                  >
+                    Discard YAML edits
+                  </button>
+                )}
+              </div>
+            </fieldset>
+          )}
+          {/* Editor Content Area */}
+          {frontmatter.review_status === "pitch" ? (
+            !diffMode && (
+              <div className="p-4 sm:p-8 bg-background flex-1 flex flex-col items-center justify-center text-foreground-muted">
+                <Info className="w-12 h-12 text-foreground-muted mb-4" />
+                <h3 className="text-lg font-medium text-foreground">
+                  Main Body Disabled
+                </h3>
+                <p className="max-w-md text-center mt-2 text-sm leading-relaxed">
+                  The main body of the article is disabled during the Pitch
+                  phase. Please complete the abstract{" "}
+                  {advancedMarkdown
+                    ? "in the YAML above."
+                    : "in the metadata sidebar."}
+                </p>
+                {!advancedMarkdown && (
+                  <button
+                    type="button"
+                    className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground"
+                    onClick={() => {
+                      setSidebarTab("metadata");
+                      setIsSidebarOpen(true);
+                    }}
+                  >
+                    Open metadata
+                  </button>
+                )}
+              </div>
+            )
+          ) : (
+            <div
+              ref={editorContainerRef}
+              hidden={
+                rawMode ||
+                (previewMode && !diffMode) ||
+                (diffMode && (diffMarkdown || diffTarget !== "working"))
+              }
+              className={`flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full ${richMode ? "studio-treatment-markers" : ""}`}
+            >
+              <EditorContent editor={editor} />
+              {richMode && (
+                <ImageDetailsGestures
+                  editor={editor}
+                  disabled={!canEditBody || isLinking || isSuggesting}
+                />
+              )}
+              {diffMode && diffTarget === "working" && (
+                <DiffImageGestures editor={editor} />
+              )}
+            </div>
+          )}
+          {diffMode &&
+            revisionPair &&
+            (diffMarkdown ? (
+              <MarkdownArticleDiff
+                pair={revisionPair}
+                onResult={onHistoricalDiffResult}
+              />
+            ) : (
+              <div
+                className="flex-1 min-w-0 bg-background [&>div]:min-h-full"
+                aria-label="Historical article comparison"
+              >
+                <HistoricalArticleDiff
+                  key={revisionPair.request}
+                  pair={revisionPair}
+                  onResult={onHistoricalDiffResult}
+                />
+              </div>
+            ))}
+          {rawMarkdown !== null && (
+            <RawMarkdownEditor
+              value={rawMarkdown.text}
+              initialScrollOffset={rawMarkdown.scrollOffset}
+              onViewChange={onMarkdownViewChange}
+              hidden={
+                previewMode || diffMode || frontmatter.review_status === "pitch"
+              }
+              editable={canEditBody && !previewMode}
+              onChange={changeRawMarkdown}
+            />
+          )}
+          {previewMode && !diffMode && (
+            <Suspense
+              fallback={
+                <p role="status" className="p-4 text-sm text-foreground-muted">
+                  Loading preview…
+                </p>
+              }
+            >
+              <ArticlePreview
+                body={body}
+                metadata={frontmatter}
+                filePath={filePath}
+              />
+            </Suspense>
+          )}
         </div>
 
         {/* Link Hover Preview and Quick Actions Popup */}
-        {richMode && <LinkHoverPopup
-          editor={editor}
-          containerRef={editorContainerRef}
-          onEditLink={handleEditLinkFromHover}
-          onCorrectMapping={openMappingCorrection}
-          onRemoveMapping={removeMapping}
-          mappingsEditable={canEditBody && !isLinking}
-          editable={canEditBody}
-        />}
+        {richMode && (
+          <LinkHoverPopup
+            editor={editor}
+            containerRef={editorContainerRef}
+            onEditLink={handleEditLinkFromHover}
+            onCorrectMapping={openMappingCorrection}
+            onRemoveMapping={removeMapping}
+            mappingsEditable={canEditBody && !isLinking}
+            editable={canEditBody}
+          />
+        )}
 
         {/* Custom Link Dialog replacing window.prompt */}
-        {treatmentDialog && <Modal title="Treatment details" onClose={() => setTreatmentDialog(null)} closeOnOutside={false}>
-          {treatmentDialog.viewing ? <div className="space-y-4 p-5">
-            <p className="break-words font-medium">{treatmentDialog.doc.textBetween(treatmentDialog.range.from, treatmentDialog.range.to)}</p>
-            <p className="whitespace-pre-wrap break-words">{treatmentDialog.value.details}</p>
-            <div className="space-y-2">
-              <p className="font-medium">References</p>
-              {treatmentDialog.value.referenceIds.map(id => {
-                const reference = treatmentReferences.find(reference => reference.id === id);
-                const number = treatmentReferenceNumbers?.get(id);
-                return <p key={id} className="break-words text-sm text-foreground-muted">{reference ? <><strong>[{number}]</strong> {reference.text}</> : `Missing reference: ${id}`}</p>;
-              })}
-            </div>
-            <div className="flex flex-wrap justify-end gap-2">
-              {canEditTreatment && <Button type="button" variant="ghost" onClick={() => setTreatmentDialog({ ...treatmentDialog, viewing: false })}>Edit details</Button>}
-              <Button type="button" onClick={() => setTreatmentDialog(null)}>Close</Button>
-            </div>
-          </div> : <form className="space-y-4 p-5" onSubmit={event => { event.preventDefault(); applyTreatmentDetails(); }}>
-            <p className="break-words text-foreground-muted">{treatmentDialog.doc.textBetween(treatmentDialog.range.from, treatmentDialog.range.to)}</p>
-            <fieldset disabled={!canEditTreatment} className="space-y-4">
-              <label className="block font-medium">Details
-                <textarea data-dialog-focus required rows={6} maxLength={4000} className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-normal"
-                  value={treatmentDialog.value.details} onChange={event => { setTreatmentError(''); setTreatmentDialog({ ...treatmentDialog, value: { ...treatmentDialog.value, details: event.target.value } }); }} />
+        {treatmentDialog && (
+          <Modal
+            title="Treatment details"
+            onClose={() => setTreatmentDialog(null)}
+            closeOnOutside={false}
+          >
+            {treatmentDialog.viewing ? (
+              <div className="space-y-4 p-5">
+                <p className="break-words font-medium">
+                  {treatmentDialog.doc.textBetween(
+                    treatmentDialog.range.from,
+                    treatmentDialog.range.to,
+                  )}
+                </p>
+                <p className="whitespace-pre-wrap break-words">
+                  {treatmentDialog.value.details}
+                </p>
+                <div className="space-y-2">
+                  <p className="font-medium">References</p>
+                  {treatmentDialog.value.referenceIds.map((id) => {
+                    const reference = treatmentReferences.find(
+                      (reference) => reference.id === id,
+                    );
+                    const number = treatmentReferenceNumbers?.get(id);
+                    return (
+                      <p
+                        key={id}
+                        className="break-words text-sm text-foreground-muted"
+                      >
+                        {reference ? (
+                          <>
+                            <strong>[{number}]</strong> {reference.text}
+                          </>
+                        ) : (
+                          `Missing reference: ${id}`
+                        )}
+                      </p>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  {canEditTreatment && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() =>
+                        setTreatmentDialog({
+                          ...treatmentDialog,
+                          viewing: false,
+                        })
+                      }
+                    >
+                      Edit details
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    onClick={() => setTreatmentDialog(null)}
+                  >
+                    Close
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <form
+                className="space-y-4 p-5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  applyTreatmentDetails();
+                }}
+              >
+                <p className="break-words text-foreground-muted">
+                  {treatmentDialog.doc.textBetween(
+                    treatmentDialog.range.from,
+                    treatmentDialog.range.to,
+                  )}
+                </p>
+                <fieldset disabled={!canEditTreatment} className="space-y-4">
+                  <label className="block font-medium">
+                    Details
+                    <textarea
+                      data-dialog-focus
+                      required
+                      rows={6}
+                      maxLength={4000}
+                      className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-normal"
+                      value={treatmentDialog.value.details}
+                      onChange={(event) => {
+                        setTreatmentError("");
+                        setTreatmentDialog({
+                          ...treatmentDialog,
+                          value: {
+                            ...treatmentDialog.value,
+                            details: event.target.value,
+                          },
+                        });
+                      }}
+                    />
+                  </label>
+                  <fieldset className="space-y-2">
+                    <legend className="font-medium">
+                      References (required)
+                    </legend>
+                    {!treatmentReferences.length && (
+                      <p className="text-foreground-muted">
+                        Add references in the article&apos;s References panel
+                        first.
+                      </p>
+                    )}
+                    {treatmentReferences.map((reference) => (
+                      <label
+                        className="flex items-start gap-2"
+                        key={reference.id}
+                      >
+                        <input
+                          className="mt-1"
+                          type="checkbox"
+                          checked={treatmentDialog.value.referenceIds.includes(
+                            reference.id,
+                          )}
+                          onChange={(event) => {
+                            const ids = treatmentDialog.value.referenceIds;
+                            setTreatmentError("");
+                            setTreatmentDialog({
+                              ...treatmentDialog,
+                              value: {
+                                ...treatmentDialog.value,
+                                referenceIds: event.target.checked
+                                  ? [...ids, reference.id]
+                                  : ids.filter((id) => id !== reference.id),
+                              },
+                            });
+                          }}
+                        />
+                        <span className="min-w-0 break-words">
+                          <strong>{reference.id}</strong> — {reference.text}
+                        </span>
+                      </label>
+                    ))}
+                    {treatmentDialog.value.referenceIds
+                      .filter(
+                        (id) =>
+                          !treatmentReferences.some(
+                            (reference) => reference.id === id,
+                          ),
+                      )
+                      .map((id) => (
+                        <label className="flex items-center gap-2" key={id}>
+                          <input
+                            type="checkbox"
+                            checked
+                            onChange={() =>
+                              setTreatmentDialog({
+                                ...treatmentDialog,
+                                value: {
+                                  ...treatmentDialog.value,
+                                  referenceIds:
+                                    treatmentDialog.value.referenceIds.filter(
+                                      (value) => value !== id,
+                                    ),
+                                },
+                              })
+                            }
+                          />
+                          Missing reference: {id}
+                        </label>
+                      ))}
+                  </fieldset>
+                </fieldset>
+                {treatmentError && (
+                  <p role="alert" className="text-red-600">
+                    {treatmentError}
+                  </p>
+                )}
+                <div className="flex flex-wrap justify-end gap-2">
+                  {treatmentDialog.existing && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={!canEditTreatment}
+                      onClick={() => applyTreatmentDetails(true)}
+                    >
+                      Remove details
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setTreatmentDialog(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={
+                      !canEditTreatment ||
+                      !treatmentDialog.value.details.trim() ||
+                      !treatmentDialog.value.referenceIds.length ||
+                      treatmentDialog.value.referenceIds.some(
+                        (id) =>
+                          !treatmentReferences.some(
+                            (reference) => reference.id === id,
+                          ),
+                      )
+                    }
+                  >
+                    Apply details
+                  </Button>
+                </div>
+              </form>
+            )}
+          </Modal>
+        )}
+        {infoDialog && (
+          <Modal title="Information marker" onClose={() => setInfoDialog(null)}>
+            <form
+              className="space-y-4 p-5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const explanation = infoDialog.explanation
+                  .replace(/\s+/g, " ")
+                  .trim();
+                if (!canEditBody || !explanation) return;
+                if (
+                  editor
+                    .chain()
+                    .focus()
+                    .insertContentAt(infoDialog.range, {
+                      type: "articleInfo",
+                      attrs: { kind: infoDialog.kind, explanation },
+                    })
+                    .run()
+                )
+                  setInfoDialog(null);
+              }}
+            >
+              <label className="block font-medium">
+                Category
+                <select
+                  className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2"
+                  value={infoDialog.kind}
+                  onChange={(event) =>
+                    setInfoDialog({
+                      ...infoDialog,
+                      kind: event.target.value as ArticleInfoKind,
+                    })
+                  }
+                >
+                  {Object.entries(articleInfoLabels).map(([kind, label]) => (
+                    <option key={kind} value={kind}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <fieldset className="space-y-2">
-                <legend className="font-medium">References (required)</legend>
-                {!treatmentReferences.length && <p className="text-foreground-muted">Add references in the article&apos;s References panel first.</p>}
-                {treatmentReferences.map(reference => <label className="flex items-start gap-2" key={reference.id}>
-                  <input className="mt-1" type="checkbox" checked={treatmentDialog.value.referenceIds.includes(reference.id)} onChange={event => {
-                    const ids = treatmentDialog.value.referenceIds;
-                    setTreatmentError('');
-                    setTreatmentDialog({ ...treatmentDialog, value: { ...treatmentDialog.value, referenceIds: event.target.checked ? [...ids, reference.id] : ids.filter(id => id !== reference.id) } });
-                  }} />
-                  <span className="min-w-0 break-words"><strong>{reference.id}</strong> — {reference.text}</span>
-                </label>)}
-                {treatmentDialog.value.referenceIds.filter(id => !treatmentReferences.some(reference => reference.id === id)).map(id => <label className="flex items-center gap-2" key={id}>
-                  <input type="checkbox" checked onChange={() => setTreatmentDialog({ ...treatmentDialog, value: { ...treatmentDialog.value, referenceIds: treatmentDialog.value.referenceIds.filter(value => value !== id) } })} />
-                  Missing reference: {id}
-                </label>)}
-              </fieldset>
-            </fieldset>
-            {treatmentError && <p role="alert" className="text-red-600">{treatmentError}</p>}
-            <div className="flex flex-wrap justify-end gap-2">
-              {treatmentDialog.existing && <Button type="button" variant="ghost" disabled={!canEditTreatment} onClick={() => applyTreatmentDetails(true)}>Remove details</Button>}
-              <Button type="button" variant="ghost" onClick={() => setTreatmentDialog(null)}>Cancel</Button>
-              <Button type="submit" disabled={!canEditTreatment || !treatmentDialog.value.details.trim() || !treatmentDialog.value.referenceIds.length || treatmentDialog.value.referenceIds.some(id => !treatmentReferences.some(reference => reference.id === id))}>Apply details</Button>
-            </div>
-          </form>}
-        </Modal>}
-        {infoDialog && <Modal title="Information marker" onClose={() => setInfoDialog(null)}>
-          <form className="space-y-4 p-5" onSubmit={event => {
-            event.preventDefault();
-            const explanation = infoDialog.explanation.replace(/\s+/g, ' ').trim();
-            if (!canEditBody || !explanation) return;
-            if (editor.chain().focus().insertContentAt(infoDialog.range, {
-              type: 'articleInfo', attrs: { kind: infoDialog.kind, explanation },
-            }).run()) setInfoDialog(null);
-          }}>
-            <label className="block font-medium">Category
-              <select className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2"
-                value={infoDialog.kind} onChange={event => setInfoDialog({ ...infoDialog, kind: event.target.value as ArticleInfoKind })}>
-                {Object.entries(articleInfoLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
-              </select>
-            </label>
-            <label className="block font-medium">Explanation
-              <textarea data-dialog-focus required rows={4} className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-normal"
-                value={infoDialog.explanation} onChange={event => setInfoDialog({ ...infoDialog, explanation: event.target.value })} />
-            </label>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setInfoDialog(null)}>Cancel</Button>
-              <Button type="submit" disabled={!infoDialog.explanation.trim() || !canEditBody}>Save marker</Button>
-            </div>
-          </form>
-        </Modal>}
+              <label className="block font-medium">
+                Explanation
+                <textarea
+                  data-dialog-focus
+                  required
+                  rows={4}
+                  className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-normal"
+                  value={infoDialog.explanation}
+                  onChange={(event) =>
+                    setInfoDialog({
+                      ...infoDialog,
+                      explanation: event.target.value,
+                    })
+                  }
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setInfoDialog(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={!infoDialog.explanation.trim() || !canEditBody}
+                >
+                  Save marker
+                </Button>
+              </div>
+            </form>
+          </Modal>
+        )}
         {linkDialogState?.isOpen && (
           <LinkDialog
-            key={`${linkDialogState.initialUrl}-${linkDialogState.pos ?? 'new'}`}
+            key={`${linkDialogState.initialUrl}-${linkDialogState.pos ?? "new"}`}
             isOpen={linkDialogState.isOpen}
             initialUrl={linkDialogState.initialUrl}
             selectedText={linkDialogState.selectedText}
             onSave={handleSaveLink}
             onRemove={handleRemoveLinkFromDialog}
-            onLinkAll={canEditBody && !isLinking && !linkDialogState.initialUrl && linkDialogState.selectedText?.trim() ? () => {
-              openMappingAddition(linkDialogState.selectedText?.trim());
-              setLinkDialogState(null);
-            } : undefined}
+            onLinkAll={
+              canEditBody &&
+              !isLinking &&
+              !linkDialogState.initialUrl &&
+              linkDialogState.selectedText?.trim()
+                ? () => {
+                    openMappingAddition(linkDialogState.selectedText?.trim());
+                    setLinkDialogState(null);
+                  }
+                : undefined
+            }
             onClose={() => setLinkDialogState(null)}
           />
         )}
         {termSearchOpen && (
           <TermSearchDialog
-            onClose={() => { setTermSearchOpen(false); termPosition.current = null; editor.commands.focus(); }}
+            onClose={() => {
+              setTermSearchOpen(false);
+              termPosition.current = null;
+              editor.commands.focus();
+            }}
             onInsert={(id, term) => {
               const pos = termPosition.current;
               if (canEditBody && pos !== null) {
-                editor.chain().focus().insertContentAt(pos, [
-                  { type: 'text', text: term, marks: [{ type: 'link', attrs: { href: `snomed:${id}` } }] },
-                  { type: 'text', text: ' ' },
-                ]).run();
+                editor
+                  .chain()
+                  .focus()
+                  .insertContentAt(pos, [
+                    {
+                      type: "text",
+                      text: term,
+                      marks: [
+                        { type: "link", attrs: { href: `snomed:${id}` } },
+                      ],
+                    },
+                    { type: "text", text: " " },
+                  ])
+                  .run();
               }
               termPosition.current = null;
               setTermSearchOpen(false);
@@ -2266,10 +3769,10 @@ export default function Editor({
 
           <div className="min-w-0 break-words">
             <span>
-              Signed in as{' '}
+              Signed in as{" "}
               <strong className="text-foreground font-medium">
                 {normalizedUser.name}
-              </strong>{' '}
+              </strong>{" "}
               (@{normalizedUser.username})
             </span>
           </div>
@@ -2277,436 +3780,807 @@ export default function Editor({
       </div>
 
       {/* Keep panel contents mounted so collapsing does not discard draft input. */}
-      {isOverlayOpen && <button type="button" tabIndex={-1} aria-label="Dismiss article details" onClick={closeSidebar} className="absolute inset-0 z-40 bg-black/30 [[data-md-color-scheme=leuko]_&]:bg-black/18" />}
+      {isOverlayOpen && (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Dismiss article details"
+          onClick={closeSidebar}
+          className="absolute inset-0 z-40 bg-black/30 [[data-md-color-scheme=leuko]_&]:bg-black/18"
+        />
+      )}
       <aside
         ref={sidebarRef}
         id="studio-article-sidebar"
         aria-label="Article details"
         hidden={!isSidebarOpen}
-        className={`${isSidebarOpen ? 'flex' : 'hidden'} w-full max-w-96 xl:w-96 bg-surface flex-col shrink-0 min-h-0 border-l border-border absolute inset-y-0 right-0 z-50 shadow-xl xl:static xl:z-auto xl:shadow-none`}
-        onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.stopPropagation(); closeSidebar(); } }}
+        className={`${isSidebarOpen ? "flex" : "hidden"} w-full max-w-96 xl:w-96 bg-surface flex-col shrink-0 min-h-0 border-l border-border absolute inset-y-0 right-0 z-50 shadow-xl xl:static xl:z-auto xl:shadow-none`}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.defaultPrevented) {
+            event.stopPropagation();
+            closeSidebar();
+          }
+        }}
       >
-          <div className="px-3 py-2 border-b border-border bg-background flex items-center justify-between shrink-0">
-            <h2 className="text-sm font-semibold text-foreground">Article details</h2>
-            <button ref={sidebarCloseRef} type="button" aria-label="Close article details" title="Close article details" onClick={closeSidebar} className="rounded-md p-2 text-foreground-muted hover:bg-surface hover:text-foreground"><X className="w-4 h-4" /></button>
-          </div>
-          {/* Top segmented tab switch */}
-          <div className="p-2 border-b border-border bg-background shrink-0">
-            <div className="flex flex-wrap p-0.5 rounded-lg bg-surface border border-border w-full text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => setSidebarTab('metadata')}
-                aria-pressed={sidebarTab === 'metadata'}
-                className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${
-                  sidebarTab === 'metadata'
-                    ? 'bg-background text-foreground shadow-xs font-semibold'
-                    : 'text-foreground-muted hover:text-foreground'
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Metadata</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarTab('comments')}
-                aria-pressed={sidebarTab === 'comments'}
-                className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${
-                  sidebarTab === 'comments'
-                    ? 'bg-background text-foreground shadow-xs font-semibold'
-                    : 'text-foreground-muted hover:text-foreground'
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-amber-500" />
-                <span>Comments</span>
-                {openCommentsCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-amber-700 text-white dark:bg-amber-300 dark:text-amber-950 text-[10px] font-bold">
-                    {openCommentsCount}
-                  </span>
-                )}
-              </button>
-              <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => {
-                citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
+        <div className="px-3 py-2 border-b border-border bg-background flex items-center justify-between shrink-0">
+          <h2 className="text-sm font-semibold text-foreground">
+            Article details
+          </h2>
+          <button
+            ref={sidebarCloseRef}
+            type="button"
+            aria-label="Close article details"
+            title="Close article details"
+            onClick={closeSidebar}
+            className="rounded-md p-2 text-foreground-muted hover:bg-surface hover:text-foreground"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {/* Top segmented tab switch */}
+        <div className="p-2 border-b border-border bg-background shrink-0">
+          <div className="flex flex-wrap p-0.5 rounded-lg bg-surface border border-border w-full text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => setSidebarTab("metadata")}
+              aria-pressed={sidebarTab === "metadata"}
+              className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${
+                sidebarTab === "metadata"
+                  ? "bg-background text-foreground shadow-xs font-semibold"
+                  : "text-foreground-muted hover:text-foreground"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Metadata</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab("comments")}
+              aria-pressed={sidebarTab === "comments"}
+              className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${
+                sidebarTab === "comments"
+                  ? "bg-background text-foreground shadow-xs font-semibold"
+                  : "text-foreground-muted hover:text-foreground"
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-amber-500" />
+              <span>Comments</span>
+              {openCommentsCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-700 text-white dark:bg-amber-300 dark:text-amber-950 text-[10px] font-bold">
+                  {openCommentsCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                citationRange.current = {
+                  from: editor.state.selection.from,
+                  to: editor.state.selection.to,
+                };
                 setEditingCitationIds(null);
-                setSidebarTab('references');
-              }} className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${sidebarTab === 'references' ? 'bg-background text-foreground shadow-xs font-semibold' : 'text-foreground-muted hover:text-foreground'}`} aria-pressed={sidebarTab === 'references'}><BookOpen className="w-3.5 h-3.5" /><span>References</span></button>
-            </div>
-          </div>
-
-          {/* Comments stream */}
-          {sidebarTab === 'comments' ? (
-            <fieldset disabled={isSaving} className="flex-1 overflow-hidden min-w-0 min-h-0">
-              <CommentsSidebar
-                threads={comments}
-                currentUser={normalizedUser}
-                isEditor={isEditor}
-                activeCommentId={activeCommentId}
-                pendingComment={pendingComment}
-                onSelectComment={handleSelectComment}
-                onSubmitPendingComment={handleSubmitPendingComment}
-                onCancelPendingComment={handleCancelPendingComment}
-                onResolve={handleResolveComment}
-                onReopen={handleReopenComment}
-                onDelete={handleDeleteComment}
-                onEdit={handleEditComment}
-                onReply={handleAddReply}
-                onDeleteReply={handleDeleteReply}
-                onEditReply={handleEditReply}
-              />
-            </fieldset>
-          ) : sidebarTab === 'references' ? (
-            <ReferencesPanel
-              key={editingCitationIds?.join(';') ?? 'insert'}
-              value={frontmatter.references}
-              groups={panelCitationGroups}
-              editable={canEditBody}
-              idInputRef={referenceIdInput}
-              onChange={value => handleFrontmatterChange('references', value)}
-              editingIds={editingCitationIds}
-              onCancelEdit={() => setEditingCitationIds(null)}
-              onInsert={ids => {
-                if (!canEditBody) return;
-                const view = markdownViewRef.current;
-                if (view) {
-                  view.dispatch(view.state.replaceSelection(citationSyntax(ids)));
-                  if (!isNarrow) view.focus();
-                } else {
-                  const range = citationRange.current ?? { from: editor.state.selection.from, to: editor.state.selection.to };
-                  editor.chain().focus().insertContentAt(range, { type: 'citation', attrs: { ids } }).run();
-                  citationRange.current = { from: editor.state.selection.from, to: editor.state.selection.to };
-                }
-                setEditingCitationIds(null);
-                if (isNarrow) setIsSidebarOpen(false);
+                setSidebarTab("references");
               }}
+              className={`flex-1 py-1.5 rounded-md transition flex items-center justify-center gap-1.5 ${sidebarTab === "references" ? "bg-background text-foreground shadow-xs font-semibold" : "text-foreground-muted hover:text-foreground"}`}
+              aria-pressed={sidebarTab === "references"}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>References</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Comments stream */}
+        {sidebarTab === "comments" ? (
+          <fieldset
+            disabled={isSaving}
+            className="flex-1 overflow-hidden min-w-0 min-h-0"
+          >
+            <CommentsSidebar
+              threads={comments}
+              currentUser={normalizedUser}
+              isEditor={isEditor}
+              activeCommentId={activeCommentId}
+              pendingComment={pendingComment}
+              onSelectComment={handleSelectComment}
+              onSubmitPendingComment={handleSubmitPendingComment}
+              onCancelPendingComment={handleCancelPendingComment}
+              onResolve={handleResolveComment}
+              onReopen={handleReopenComment}
+              onDelete={handleDeleteComment}
+              onEdit={handleEditComment}
+              onReply={handleAddReply}
+              onDeleteReply={handleDeleteReply}
+              onEditReply={handleEditReply}
             />
-          ) : (
-            /* Article frontmatter metadata */
-            <fieldset disabled={isSaving} className="p-4 divide-y divide-border overflow-y-auto overscroll-contain flex-1 min-w-0 min-h-0 text-sm">
-              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
-                <h3 className="text-sm font-semibold text-foreground">Article information</h3>
-                <div>
-                  <label htmlFor="studio-article-title" className="block text-sm font-medium text-foreground mb-1">
-                    Title
+          </fieldset>
+        ) : sidebarTab === "references" ? (
+          <ReferencesPanel
+            key={editingCitationIds?.join(";") ?? "insert"}
+            value={frontmatter.references}
+            groups={panelCitationGroups}
+            editable={canEditBody}
+            idInputRef={referenceIdInput}
+            onChange={(value) => handleFrontmatterChange("references", value)}
+            editingIds={editingCitationIds}
+            onCancelEdit={() => setEditingCitationIds(null)}
+            onInsert={(ids) => {
+              if (!canEditBody) return;
+              const view = markdownViewRef.current;
+              if (view) {
+                view.dispatch(view.state.replaceSelection(citationSyntax(ids)));
+                if (!isNarrow) view.focus();
+              } else {
+                const range = citationRange.current ?? {
+                  from: editor.state.selection.from,
+                  to: editor.state.selection.to,
+                };
+                editor
+                  .chain()
+                  .focus()
+                  .insertContentAt(range, { type: "citation", attrs: { ids } })
+                  .run();
+                citationRange.current = {
+                  from: editor.state.selection.from,
+                  to: editor.state.selection.to,
+                };
+              }
+              setEditingCitationIds(null);
+              if (isNarrow) setIsSidebarOpen(false);
+            }}
+          />
+        ) : (
+          /* Article frontmatter metadata */
+          <fieldset
+            disabled={isSaving}
+            className="p-4 divide-y divide-border overflow-y-auto overscroll-contain flex-1 min-w-0 min-h-0 text-sm"
+          >
+            <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+              <h3 className="text-sm font-semibold text-foreground">
+                Article information
+              </h3>
+              <div>
+                <label
+                  htmlFor="studio-article-title"
+                  className="block text-sm font-medium text-foreground mb-1"
+                >
+                  Title
+                </label>
+                <input
+                  id="studio-article-title"
+                  type="text"
+                  value={frontmatter.title || ""}
+                  disabled={!canEditTitle}
+                  onChange={(e) => changeTitle(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
+                  placeholder="Article title"
+                />
+              </div>
+
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1">
+                  <label
+                    htmlFor="studio-snomed-id"
+                    className="text-sm font-medium text-foreground"
+                  >
+                    SNOMED Concept ID
                   </label>
+                  <a
+                    href="https://browser.ihtsdotools.org/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+                    aria-label="SNOMED Browser (opens in a new tab)"
+                  >
+                    SNOMED Browser{" "}
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  </a>
+                </div>
+                <div className="flex items-center space-x-2">
                   <input
-                    id="studio-article-title"
+                    id="studio-snomed-id"
                     type="text"
-                    value={frontmatter.title || ''}
-                    disabled={!canEditTitle}
-                    onChange={e => changeTitle(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
-                    placeholder="Article title"
-                  />
-                </div>
-
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1">
-                    <label htmlFor="studio-snomed-id" className="text-sm font-medium text-foreground">
-                      SNOMED Concept ID
-                    </label>
-                    <a href="https://browser.ihtsdotools.org/" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-accent hover:underline" aria-label="SNOMED Browser (opens in a new tab)">
-                      SNOMED Browser <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                    </a>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <input
-                      id="studio-snomed-id"
-                      type="text"
-                      value={frontmatter.snomed_id || ''}
-                      disabled={!canEditContent || isSuggesting}
-                      onChange={e => {
-                        setSnomedCandidates([]);
-                        handleFrontmatterChange('snomed_id', e.target.value);
-                      }}
-                      className="flex-1 min-w-0 px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
-                      placeholder="e.g. 123456789"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAutoSuggestSnomed}
-                      disabled={!canEditContent || isSuggesting}
-                      title="Auto-suggest SNOMED ID based on Title"
-                      className="p-1.5 bg-surface text-foreground-muted rounded-md hover:bg-border transition disabled:opacity-50"
-                    >
-                      {isSuggesting ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                  {canEditContent && snomedCandidates.length > 1 && <div className="mt-2 space-y-2 text-sm">
-                    <p>Select the intended SNOMED CT concept.</p>
-                    <SnomedCandidateList candidates={snomedCandidates} onSelect={candidate => {
-                      handleFrontmatterChange('snomed_id', candidate.id);
+                    value={frontmatter.snomed_id || ""}
+                    disabled={!canEditContent || isSuggesting}
+                    onChange={(e) => {
                       setSnomedCandidates([]);
-                    }} />
-                  </div>}
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">
-                    Abstract
-                  </label>
-                  <textarea
-                    value={frontmatter.abstract || ''}
-                    disabled={!canEditContent}
-                    onChange={e =>
-                      handleFrontmatterChange('abstract', e.target.value)
-                    }
-                    className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
-                    placeholder="Short list of key clinical points..."
-                    rows={3}
+                      handleFrontmatterChange("snomed_id", e.target.value);
+                    }}
+                    className="flex-1 min-w-0 px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
+                    placeholder="e.g. 123456789"
                   />
+                  <button
+                    type="button"
+                    onClick={handleAutoSuggestSnomed}
+                    disabled={!canEditContent || isSuggesting}
+                    title="Auto-suggest SNOMED ID based on Title"
+                    className="p-1.5 bg-surface text-foreground-muted rounded-md hover:bg-border transition disabled:opacity-50"
+                  >
+                    {isSuggesting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
+                  </button>
                 </div>
+                {canEditContent && snomedCandidates.length > 1 && (
+                  <div className="mt-2 space-y-2 text-sm">
+                    <p>Select the intended SNOMED CT concept.</p>
+                    <SnomedCandidateList
+                      candidates={snomedCandidates}
+                      onSelect={(candidate) => {
+                        handleFrontmatterChange("snomed_id", candidate.id);
+                        setSnomedCandidates([]);
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
 
-                <div>
-                  <label htmlFor="studio-ai-declaration" className="block text-sm font-medium text-foreground mb-1">AI declaration</label>
-                  <select id="studio-ai-declaration" value={aiAssistanceDeclaration(frontmatter)}
-                    disabled={!canEditContent || diffMode}
-                    onChange={event => handleFrontmatterChange('ai_assistance', event.target.value)}
-                    className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground text-sm">
-                    {aiAssistanceValues.map(value => <option key={value} value={value}>{aiAssistanceLabels[value]}</option>)}
-                  </select>
-                  <p className="mt-1 text-xs text-foreground-muted">Declare AI contributions throughout article development before submitting for review. Human authorship and independent review are credited separately.</p>
-                </div>
-                <SynonymEditor values={articleSynonyms(frontmatter.synonyms)}
-                  disabled={!canEditContent || isSaving}
-                  onChange={values => setFrontmatter(previous => {
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-1">
+                  Abstract
+                </label>
+                <textarea
+                  value={frontmatter.abstract || ""}
+                  disabled={!canEditContent}
+                  onChange={(e) =>
+                    handleFrontmatterChange("abstract", e.target.value)
+                  }
+                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground placeholder:text-foreground-muted shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm"
+                  placeholder="Short list of key clinical points..."
+                  rows={3}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="studio-ai-declaration"
+                  className="block text-sm font-medium text-foreground mb-1"
+                >
+                  AI declaration
+                </label>
+                <select
+                  id="studio-ai-declaration"
+                  value={aiAssistanceDeclaration(frontmatter)}
+                  disabled={!canEditContent || diffMode}
+                  onChange={(event) =>
+                    handleFrontmatterChange("ai_assistance", event.target.value)
+                  }
+                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground text-sm"
+                >
+                  {aiAssistanceValues.map((value) => (
+                    <option key={value} value={value}>
+                      {aiAssistanceLabels[value]}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-foreground-muted">
+                  Declare AI contributions throughout article development before
+                  submitting for review. Human authorship and independent review
+                  are credited separately.
+                </p>
+              </div>
+              <SynonymEditor
+                values={articleSynonyms(frontmatter.synonyms)}
+                disabled={!canEditContent || isSaving}
+                onChange={(values) =>
+                  setFrontmatter((previous) => {
                     const next = { ...previous };
                     if (values.length) next.synonyms = values;
                     else delete next.synonyms;
                     return next;
-                  })} />
-                <details className="rounded-md border border-border p-3">
-                  <summary className="cursor-pointer font-semibold text-foreground">
-                    Medical term links ({snomedMappings.length})
-                  </summary>
-                  <p className="mt-2 text-foreground-muted">Connect medical terms to related articles and SNOMED CT concepts. Link all eligible occurrences of a phrase or edit selected occurrences directly in the article.</p>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                  })
+                }
+              />
+              <details className="rounded-md border border-border p-3">
+                <summary className="cursor-pointer font-semibold text-foreground">
+                  Medical term links ({snomedMappings.length})
+                </summary>
+                <p className="mt-2 text-foreground-muted">
+                  Connect medical terms to related articles and SNOMED CT
+                  concepts. Link all eligible occurrences of a phrase or edit
+                  selected occurrences directly in the article.
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleAutoLink}
+                    disabled={!canEditBody || isLinking}
+                    className="px-2 py-1 rounded-md text-xs font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800 disabled:opacity-50 transition flex items-center gap-1"
+                    title="Automatically match medical terms in the article to SNOMED CT concepts"
+                  >
+                    {isLinking ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>Auto Link</span>
+                  </button>
+                  {canEditBody && (
                     <button
                       type="button"
-                      onClick={handleAutoLink}
-                      disabled={!canEditBody || isLinking}
-                      className="px-2 py-1 rounded-md text-xs font-medium bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 border border-purple-200 dark:border-purple-800 disabled:opacity-50 transition flex items-center gap-1"
-                      title="Automatically match medical terms in the article to SNOMED CT concepts"
+                      disabled={isLinking}
+                      onClick={() => openMappingAddition()}
+                      className="rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-border/60 disabled:opacity-50"
                     >
-                      {isLinking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                      <span>Auto Link</span>
+                      Add link to all occurrences
                     </button>
-                    {canEditBody && <button type="button" disabled={isLinking} onClick={() => openMappingAddition()} className="rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-border/60 disabled:opacity-50">Add link to all occurrences</button>}
-                  </div>
-                  <dl className="mt-2 space-y-2 break-words">
-                    {snomedMappings.map(({ label, target, automatic, matchCase }) => (
+                  )}
+                </div>
+                <dl className="mt-2 space-y-2 break-words">
+                  {snomedMappings.map(
+                    ({ label, target, automatic, matchCase }) => (
                       <div key={JSON.stringify([automatic, label, target])}>
                         <dt className="flex items-center gap-1 font-medium text-foreground">
-                          <span className="min-w-0 break-words">{label || 'SNOMED CT link'}</span>
-                          {automatic && canEditBody && <>
-                            <button type="button" disabled={isLinking} aria-label={`Correct mapping ${label}`} title="Correct mapping" onClick={() => openMappingCorrection(label)} className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-foreground disabled:opacity-50"><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></button>
-                            <button type="button" disabled={isLinking} aria-label={`Remove mapping ${label}`} title="Remove mapping" onClick={() => removeMapping(label)} className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-red-500 disabled:opacity-50"><X className="h-3.5 w-3.5" aria-hidden="true" /></button>
-                          </>}
+                          <span className="min-w-0 break-words">
+                            {label || "SNOMED CT link"}
+                          </span>
+                          {automatic && canEditBody && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isLinking}
+                                aria-label={`Correct mapping ${label}`}
+                                title="Correct mapping"
+                                onClick={() => openMappingCorrection(label)}
+                                className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-foreground disabled:opacity-50"
+                              >
+                                <Pencil
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isLinking}
+                                aria-label={`Remove mapping ${label}`}
+                                title="Remove mapping"
+                                onClick={() => removeMapping(label)}
+                                className="shrink-0 rounded p-1 text-foreground-muted hover:bg-border/60 hover:text-red-500 disabled:opacity-50"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
                         </dt>
                         <dd className="text-foreground-muted">{target}</dd>
-                        <dd className="text-xs text-foreground-muted">{automatic ? `All occurrences · ${matchCase ? 'Match case' : 'Ignore case'}` : 'Selected occurrences'}</dd>
+                        <dd className="text-xs text-foreground-muted">
+                          {automatic
+                            ? `All occurrences · ${matchCase ? "Match case" : "Ignore case"}`
+                            : "Selected occurrences"}
+                        </dd>
                       </div>
-                    ))}
-                  </dl>
-                </details>
-              </section>
-              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
-                <h3 className="text-sm font-semibold text-foreground">Specialties</h3>
-                <div className="flex flex-wrap gap-1 empty:hidden">
-                  <EditorialFolderLabels labels={standaloneDivisions} disabled={isSaving}
-                    onRemove={canEditContent ? division => handleFrontmatterChange(
-                      'editorial_division', editorialFolderValues(frontmatter.editorial_division).filter(label => label !== division),
-                    ) : undefined} />
-                  <EditorialFolderLabels labels={editorialSections} disabled={isSaving}
-                    onRemove={canEditContent ? removeEditorialSection : undefined} />
-                </div>
-                {canEditContent && <EditorialFolderMenu disabled={isSaving} onSelect={addEditorialFolder} />}
-              </section>
-              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
-                <h3 className="text-sm font-semibold text-foreground">Assignments</h3>
-                <UserAutocomplete {...contributorPicker}
-                  label="Active Author"
-                  value={frontmatter.active_author || ''}
-                  onChange={val => handleFrontmatterChange('active_author', val)}
-                  disabled={!isEditor || isSaving}
-                  placeholder="Search ThaiOML users"
-                />
-                <UserAutocomplete {...contributorPicker}
-                  label="Assigned Editor"
-                  value={frontmatter.assigned_editor || ''}
-                  onChange={val =>
-                    handleFrontmatterChange('assigned_editor', val)
+                    ),
+                  )}
+                </dl>
+              </details>
+            </section>
+            <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+              <h3 className="text-sm font-semibold text-foreground">
+                Specialties
+              </h3>
+              <div className="flex flex-wrap gap-1 empty:hidden">
+                <EditorialFolderLabels
+                  labels={standaloneDivisions}
+                  disabled={isSaving}
+                  onRemove={
+                    canEditContent
+                      ? (division) =>
+                          handleFrontmatterChange(
+                            "editorial_division",
+                            editorialFolderValues(
+                              frontmatter.editorial_division,
+                            ).filter((label) => label !== division),
+                          )
+                      : undefined
                   }
-                  disabled={!isEditor || isSaving}
-                  placeholder="Search ThaiOML users"
                 />
-                <UserAutocomplete {...contributorPicker}
-                  label="Assigned Student Reviewers"
-                  requiredRole="student_reviewer"
-                  value={studentAssignments}
-                  onChange={val => handleFrontmatterChange('assigned_student_reviewers', val)}
+                <EditorialFolderLabels
+                  labels={editorialSections}
+                  disabled={isSaving}
+                  onRemove={canEditContent ? removeEditorialSection : undefined}
+                />
+              </div>
+              {canEditContent && (
+                <EditorialFolderMenu
+                  disabled={isSaving}
+                  onSelect={addEditorialFolder}
+                />
+              )}
+            </section>
+            <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+              <h3 className="text-sm font-semibold text-foreground">
+                Assignments
+              </h3>
+              <UserAutocomplete
+                {...contributorPicker}
+                label="Active Author"
+                value={frontmatter.active_author || ""}
+                onChange={(val) =>
+                  handleFrontmatterChange("active_author", val)
+                }
+                disabled={!isEditor || isSaving}
+                placeholder="Search ThaiOML users"
+              />
+              <UserAutocomplete
+                {...contributorPicker}
+                label="Assigned Editor"
+                value={frontmatter.assigned_editor || ""}
+                onChange={(val) =>
+                  handleFrontmatterChange("assigned_editor", val)
+                }
+                disabled={!isEditor || isSaving}
+                placeholder="Search ThaiOML users"
+              />
+              <UserAutocomplete
+                {...contributorPicker}
+                label="Assigned Student Reviewers"
+                requiredRole="student_reviewer"
+                value={studentAssignments}
+                onChange={(val) =>
+                  handleFrontmatterChange("assigned_student_reviewers", val)
+                }
+                disabled={!isEditor || isSaving}
+                multiple
+                placeholder="Search ThaiOML users"
+              />
+              <UserAutocomplete
+                {...contributorPicker}
+                label="Assigned Reviewers"
+                requiredRole="reviewer"
+                value={professionalAssignments}
+                onChange={(val) =>
+                  handleFrontmatterChange("assigned_reviewers", val)
+                }
+                disabled={!isEditor || isSaving}
+                multiple={true}
+                placeholder="Search ThaiOML users"
+              />
+            </section>
+            <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+              <h3 className="text-sm font-semibold text-foreground">
+                Article credits
+              </h3>
+              {(["authors", "editors"] as const).map((field) => (
+                <UserAutocomplete
+                  key={field}
+                  {...contributorPicker}
+                  label={field === "authors" ? "Authors" : "Editors"}
+                  value={contributorIds(frontmatter[field])}
+                  lockedValues={contributorIds(savedDocument.data[field])}
+                  onChange={(val) => handleFrontmatterChange(field, val)}
                   disabled={!isEditor || isSaving}
                   multiple
                   placeholder="Search ThaiOML users"
                 />
-                <UserAutocomplete {...contributorPicker}
-                  label="Assigned Reviewers"
-                  requiredRole="reviewer"
-                  value={professionalAssignments}
-                  onChange={val =>
-                    handleFrontmatterChange('assigned_reviewers', val)
+              ))}
+              <UserAutocomplete
+                {...contributorPicker}
+                label="Student reviewers (current saved revision)"
+                value={contributorIds(frontmatter.student_reviewers)}
+                multiple
+                disabled
+              />
+              <UserAutocomplete
+                {...contributorPicker}
+                label="Reviewers (current saved revision)"
+                value={contributorIds(frontmatter.reviewers)}
+                multiple
+                disabled
+              />
+              {hasUnsavedChanges && (
+                <p className="text-xs text-foreground-muted">
+                  Credits are for the saved revision. Save changes to update
+                  them.
+                </p>
+              )}
+            </section>
+            <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+              <h3 className="text-sm font-semibold text-foreground">
+                Review and publication
+              </h3>
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-1">
+                  Review Status
+                </label>
+                <select
+                  value={frontmatter.review_status || "pitch"}
+                  onChange={(e) =>
+                    handleFrontmatterChange("review_status", e.target.value)
                   }
-                  disabled={!isEditor || isSaving}
-                  multiple={true}
-                  placeholder="Search ThaiOML users"
-                />
-              </section>
-              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
-                <h3 className="text-sm font-semibold text-foreground">Article credits</h3>
-                <p className="text-xs text-foreground-muted">Saved author and editor credits are retained across revisions.</p>
-                <p className="text-xs text-foreground-muted">Published credits identify contributors by name and link to their public profiles. Inform contributors before crediting them in a published article.</p>
-                {(['authors', 'editors'] as const).map(field => (
-                  <UserAutocomplete key={field} {...contributorPicker}
-                    label={field === 'authors' ? 'Authors' : 'Editors'}
-                    value={contributorIds(frontmatter[field])}
-                    lockedValues={contributorIds(savedDocument.data[field])}
-                    onChange={val => handleFrontmatterChange(field, val)}
-                    disabled={!isEditor || isSaving}
-                    multiple placeholder="Search ThaiOML users"
-                  />
-                ))}
-                <UserAutocomplete {...contributorPicker} label="Student reviewers (current saved revision)"
-                  value={contributorIds(frontmatter.student_reviewers)} multiple disabled />
-                <UserAutocomplete {...contributorPicker} label="Reviewers (current saved revision)"
-                  value={contributorIds(frontmatter.reviewers)} multiple disabled />
-                {hasUnsavedChanges && <p className="text-xs text-foreground-muted">Credits are for the saved revision. Save changes to update them.</p>}
-              </section>
-              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
-                <h3 className="text-sm font-semibold text-foreground">Review and publication</h3>
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">
-                    Review Status
-                  </label>
-                  <select
-                    value={frontmatter.review_status || 'pitch'}
-                    onChange={e =>
-                      handleFrontmatterChange('review_status', e.target.value)
-                    }
-                    disabled={!canEditContent}
-                    data-status={frontmatter.review_status || 'pitch'}
-                    className="article-status w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <option value="pitch" disabled={!reviewStages.pitch}>Pitch</option>
-                    <option value="accepted" disabled={!reviewStages.accepted}>Accepted</option>
-                    <option value="drafting" disabled={!reviewStages.drafting}>Drafting</option>
-                    <option value="in_review" disabled={!reviewStages.in_review}>In Review</option>
-                    <option value="approved" disabled={!reviewStages.approved}>Approved</option>
-                    <option value="published" disabled={!reviewStages.published}>Published</option>
-                  </select>
-                </div>
-                <dl className="space-y-2">
-                  {publication && <>
-                    <div><dt className="font-semibold">Published version (deployed library)</dt><dd>{publication.version}</dd></div>
-                    <div><dt className="font-semibold">First published</dt><dd>{publication.first_published}</dd></div>
-                    <div><dt className="font-semibold">Last published content modification</dt><dd>{publication.last_modified}</dd></div>
-                  </>}
-                  <div><dt className="font-semibold">Last medical review</dt><dd>{frontmatter.last_medical_review ? String(frontmatter.last_medical_review) : 'None'}</dd></div>
-                </dl>
-                {(studentCandidates.length > 0 || professionalCandidates.length > 0) && (
-                  <div className="space-y-2 rounded-md border border-border p-3">
-                    <h4 className="text-sm font-semibold">Record completed review</h4>
-                    <label className="block text-sm font-medium">Review type
-                      <select className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal" value={effectiveReviewKind} onChange={event => { setReviewKind(event.target.value as ReviewKind); setReviewer(''); setReviewConfirmed(false); }}>
-                        {studentCandidates.length > 0 && <option value="student">Student review</option>}
-                        {professionalCandidates.length > 0 && <option value="professional">Formal review</option>}
-                      </select>
-                    </label>
-                    <label className="block text-sm font-medium">Reviewer
-                      <select className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal" value={selectedReviewer} onChange={event => { setReviewer(event.target.value); setReviewConfirmed(false); }}>
-                        <option value="">Select assigned reviewer</option>
-                        {reviewCandidates.map(name => <option key={name} value={name}>{contributorLabel(name)}</option>)}
-                      </select>
-                    </label>
-                    <label className="flex items-start gap-2 text-sm">
-                      <input type="checkbox" checked={reviewConfirmed} onChange={event => setReviewConfirmed(event.target.checked)} disabled={!selectedReviewer || hasUnsavedChanges || !savedSha || !isStaged} />
-                      {selectedReviewer && selectedReviewer !== normalizedUser.id
-                        ? `I received verbal or written confirmation from ${contributorLabel(selectedReviewer)} that they reviewed this exact saved revision.`
-                        : 'I confirm that I have reviewed this exact saved revision.'}
-                    </label>
-                    {(!isStaged || !savedSha || hasUnsavedChanges) && <p className="text-xs text-foreground-muted">Save the article before recording a review.</p>}
-                    {!['in_review', 'approved'].includes(frontmatter.review_status) && <p className="text-xs text-foreground-muted">The article must be in review or approved.</p>}
-                    {!activeAuthorCredited && <p className="text-xs text-foreground-muted">Credit the active author before recording a review.</p>}
-                    <button type="button" disabled={!canRecordReview} onClick={() => handleSave({ kind: effectiveReviewKind, reviewer: selectedReviewer, confirmed: true })} className="w-full rounded-md bg-foreground text-background px-3 py-2 text-sm font-semibold disabled:opacity-50">Record review</button>
-                  </div>
+                  disabled={!canEditContent}
+                  data-status={frontmatter.review_status || "pitch"}
+                  className="article-status w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <option value="pitch" disabled={!reviewStages.pitch}>
+                    Pitch
+                  </option>
+                  <option value="accepted" disabled={!reviewStages.accepted}>
+                    Accepted
+                  </option>
+                  <option value="drafting" disabled={!reviewStages.drafting}>
+                    Drafting
+                  </option>
+                  <option value="in_review" disabled={!reviewStages.in_review}>
+                    In Review
+                  </option>
+                  <option value="approved" disabled={!reviewStages.approved}>
+                    Approved
+                  </option>
+                  <option value="published" disabled={!reviewStages.published}>
+                    Published
+                  </option>
+                </select>
+              </div>
+              <dl className="space-y-2">
+                {publication && (
+                  <>
+                    <div>
+                      <dt className="font-semibold">
+                        Published version (deployed library)
+                      </dt>
+                      <dd>{publication.version}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-semibold">First published</dt>
+                      <dd>{publication.first_published}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-semibold">
+                        Last published content modification
+                      </dt>
+                      <dd>{publication.last_modified}</dd>
+                    </div>
+                  </>
                 )}
-                {isEditor && isStaged && publishedSha && <div className="space-y-2">
-                  <button type="button" disabled={!canRejectRevision} onClick={() => setRejectConfirmation(true)} className="w-full rounded-md border border-red-600 px-3 py-2 text-sm font-semibold text-red-600 disabled:opacity-50">Reject revision</button>
-                  <p className="text-xs text-foreground-muted">{hasUnsavedChanges ? 'Save or undo your unsaved edits before rejecting the revision.' : 'Remove the proposed revision and keep the published article.'}</p>
-                </div>}
-                <details className="rounded-md border border-border p-3">
-                  <summary className="cursor-pointer font-semibold text-foreground">Review history ({Array.isArray(frontmatter.review_history) ? frontmatter.review_history.length : 0})</summary>
-                  <ul className="mt-2 space-y-2">
-                    {(Array.isArray(frontmatter.review_history) ? frontmatter.review_history as ReviewRecord[] : []).map((record, index) => (
-                      <li key={`${record.revision}-${record.kind}-${record.reviewer}-${index}`} className="border-b border-border pb-2">
-                        <div className="font-medium">{contributorLabel(record.reviewer)} · {record.kind === 'student' ? 'Student review' : 'Formal review'}</div>
-                        <div>{record.reviewed_at} · Recorded by {contributorLabel(record.recorded_by)}</div>
-                        <div className="text-foreground-muted break-all">Revision: {record.revision}</div>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </section>
-              <section className="space-y-3 py-4 first:pt-0 last:pb-0">
-                <h3 className="text-sm font-semibold text-foreground">Editor shortcuts</h3>
-                <ul className="list-disc pl-4 space-y-1 text-xs text-foreground-muted">
-                  <li>
-                    <kbd className="bg-border px-1 rounded">Ctrl+Alt+M</kbd> Add
-                    comment to selection
-                  </li>
-                  <li>
-                    Type <code className="bg-border px-1 rounded">/term</code> to
-                    lookup SNOMED CT terms
-                  </li>
-                  <li>Type <code className="bg-border px-1 rounded">/ref</code> to add a reference or <code className="bg-border px-1 rounded">@</code> followed by its ID to insert a citation.</li>
-                  <li>
-                    Use <b>Auto Link</b> for automatic entity linking
-                  </li>
+                <div>
+                  <dt className="font-semibold">Last medical review</dt>
+                  <dd>
+                    {frontmatter.last_medical_review
+                      ? String(frontmatter.last_medical_review)
+                      : "None"}
+                  </dd>
+                </div>
+              </dl>
+              {(studentCandidates.length > 0 ||
+                professionalCandidates.length > 0) && (
+                <div className="space-y-2 rounded-md border border-border p-3">
+                  <h4 className="text-sm font-semibold">
+                    Record completed review
+                  </h4>
+                  <label className="block text-sm font-medium">
+                    Review type
+                    <select
+                      className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal"
+                      value={effectiveReviewKind}
+                      onChange={(event) => {
+                        setReviewKind(event.target.value as ReviewKind);
+                        setReviewer("");
+                        setReviewConfirmed(false);
+                      }}
+                    >
+                      {studentCandidates.length > 0 && (
+                        <option value="student">Student review</option>
+                      )}
+                      {professionalCandidates.length > 0 && (
+                        <option value="professional">Formal review</option>
+                      )}
+                    </select>
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Reviewer
+                    <select
+                      className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal"
+                      value={selectedReviewer}
+                      onChange={(event) => {
+                        setReviewer(event.target.value);
+                        setReviewConfirmed(false);
+                      }}
+                    >
+                      <option value="">Select assigned reviewer</option>
+                      {reviewCandidates.map((name) => (
+                        <option key={name} value={name}>
+                          {contributorLabel(name)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={reviewConfirmed}
+                      onChange={(event) =>
+                        setReviewConfirmed(event.target.checked)
+                      }
+                      disabled={
+                        !selectedReviewer ||
+                        hasUnsavedChanges ||
+                        !savedSha ||
+                        !isStaged
+                      }
+                    />
+                    {selectedReviewer && selectedReviewer !== normalizedUser.id
+                      ? `I received verbal or written confirmation from ${contributorLabel(selectedReviewer)} that they reviewed this exact saved revision.`
+                      : "I confirm that I have reviewed this exact saved revision."}
+                  </label>
+                  {(!isStaged || !savedSha || hasUnsavedChanges) && (
+                    <p className="text-xs text-foreground-muted">
+                      Save the article before recording a review.
+                    </p>
+                  )}
+                  {!["in_review", "approved"].includes(
+                    frontmatter.review_status,
+                  ) && (
+                    <p className="text-xs text-foreground-muted">
+                      The article must be in review or approved.
+                    </p>
+                  )}
+                  {!activeAuthorCredited && (
+                    <p className="text-xs text-foreground-muted">
+                      Credit the active author before recording a review.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!canRecordReview}
+                    onClick={() =>
+                      handleSave({
+                        kind: effectiveReviewKind,
+                        reviewer: selectedReviewer,
+                        confirmed: true,
+                      })
+                    }
+                    className="w-full rounded-md bg-foreground text-background px-3 py-2 text-sm font-semibold disabled:opacity-50"
+                  >
+                    Record review
+                  </button>
+                </div>
+              )}
+              {isEditor && isStaged && publishedSha && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={!canRejectRevision}
+                    onClick={() => setRejectConfirmation(true)}
+                    className="w-full rounded-md border border-red-600 px-3 py-2 text-sm font-semibold text-red-600 disabled:opacity-50"
+                  >
+                    Reject revision
+                  </button>
+                  <p className="text-xs text-foreground-muted">
+                    {hasUnsavedChanges
+                      ? "Save or undo your unsaved edits before rejecting the revision."
+                      : "Remove the proposed revision and keep the published article."}
+                  </p>
+                </div>
+              )}
+              <details className="rounded-md border border-border p-3">
+                <summary className="cursor-pointer font-semibold text-foreground">
+                  Review history (
+                  {Array.isArray(frontmatter.review_history)
+                    ? frontmatter.review_history.length
+                    : 0}
+                  )
+                </summary>
+                <ul className="mt-2 space-y-2">
+                  {(Array.isArray(frontmatter.review_history)
+                    ? (frontmatter.review_history as ReviewRecord[])
+                    : []
+                  ).map((record, index) => (
+                    <li
+                      key={`${record.revision}-${record.kind}-${record.reviewer}-${index}`}
+                      className="border-b border-border pb-2"
+                    >
+                      <div className="font-medium">
+                        {contributorLabel(record.reviewer)} ·{" "}
+                        {record.kind === "student"
+                          ? "Student review"
+                          : "Formal review"}
+                      </div>
+                      <div>
+                        {record.reviewed_at} · Recorded by{" "}
+                        {contributorLabel(record.recorded_by)}
+                      </div>
+                      <div className="text-foreground-muted break-all">
+                        Revision: {record.revision}
+                      </div>
+                    </li>
+                  ))}
                 </ul>
-              </section>
-            </fieldset>
-          )}
+              </details>
+            </section>
+            <section className="space-y-3 py-4 first:pt-0 last:pb-0">
+              <h3 className="text-sm font-semibold text-foreground">
+                Editor shortcuts
+              </h3>
+              <ul className="list-disc pl-4 space-y-1 text-xs text-foreground-muted">
+                <li>
+                  <kbd className="bg-border px-1 rounded">Ctrl+Alt+M</kbd> Add
+                  comment to selection
+                </li>
+                <li>
+                  Type <code className="bg-border px-1 rounded">/term</code> to
+                  lookup SNOMED CT terms
+                </li>
+                <li>
+                  Type <code className="bg-border px-1 rounded">/ref</code> to
+                  add a reference or{" "}
+                  <code className="bg-border px-1 rounded">@</code> followed by
+                  its ID to insert a citation.
+                </li>
+                <li>
+                  Use <b>Auto Link</b> for automatic entity linking
+                </li>
+              </ul>
+            </section>
+          </fieldset>
+        )}
       </aside>
-      {rejectConfirmation && <MessageDialog title="Reject revision?" message="This removes the saved proposed revision and its private image uploads from Studio. The published article is unchanged. The rejected revision remains in Git history." confirmLabel="Reject revision" onClose={() => setRejectConfirmation(false)} onConfirm={handleRejectRevision} />}
-      {messageDialog && <MessageDialog title={messageDialog.title} message={messageDialog.message} onClose={() => {
-        setMessageDialog(null);
-        if (messageDialog.closeEditor) {
-          window.close();
-          // Directly opened tabs may not be script-closable.
-          if (!window.closed) router.push('/studio');
-        }
-      }} />}
-      {mappingDialog && <TermSearchDialog
-        mapping={{
-          phrase: mappingDialog.phrase,
-          onChange: mappingDialog.adding ? phrase => setMappingDialog(previous => previous && { ...previous, phrase }) : undefined,
-          matchCase,
-          onMatchCaseChange: matchCase => setMappingDialog(previous => previous && { ...previous, matchCase }),
-          current: currentMapping && { id: currentMapping.id, term: currentMapping.label },
-          error: mappingExists ? `A link already exists for “${mappingExists}” with overlapping capitalization. Edit that link or adjust Match case.` : undefined,
-        }}
-        onClose={() => setMappingDialog(null)}
-        onInsert={(id, term) => {
-          const phrase = mappingPhrase!;
-          if (!canEditBody || isLinking || !phrase || mappingExists) return;
-          setFrontmatter(previous => ({
-            ...previous,
-            snomed_links: { ...terminologyLinks(previous.snomed_links), [phrase]: mappingTarget(term ? `${id} | ${term}` : id, matchCase) },
-          }));
-          setMappingDialog(null);
-        }}
-      />}
+      {rejectConfirmation && (
+        <MessageDialog
+          title="Reject revision?"
+          message="This removes the saved proposed revision and its private image uploads from Studio. The published article is unchanged. The rejected revision remains in Git history."
+          confirmLabel="Reject revision"
+          onClose={() => setRejectConfirmation(false)}
+          onConfirm={handleRejectRevision}
+        />
+      )}
+      {messageDialog && (
+        <MessageDialog
+          title={messageDialog.title}
+          message={messageDialog.message}
+          onClose={() => {
+            setMessageDialog(null);
+            if (messageDialog.closeEditor) {
+              window.close();
+              // Directly opened tabs may not be script-closable.
+              if (!window.closed) router.push("/studio");
+            }
+          }}
+        />
+      )}
+      {mappingDialog && (
+        <TermSearchDialog
+          mapping={{
+            phrase: mappingDialog.phrase,
+            onChange: mappingDialog.adding
+              ? (phrase) =>
+                  setMappingDialog(
+                    (previous) => previous && { ...previous, phrase },
+                  )
+              : undefined,
+            matchCase,
+            onMatchCaseChange: (matchCase) =>
+              setMappingDialog(
+                (previous) => previous && { ...previous, matchCase },
+              ),
+            current: currentMapping && {
+              id: currentMapping.id,
+              term: currentMapping.label,
+            },
+            error: mappingExists
+              ? `A link already exists for “${mappingExists}” with overlapping capitalization. Edit that link or adjust Match case.`
+              : undefined,
+          }}
+          onClose={() => setMappingDialog(null)}
+          onInsert={(id, term) => {
+            const phrase = mappingPhrase!;
+            if (!canEditBody || isLinking || !phrase || mappingExists) return;
+            setFrontmatter((previous) => ({
+              ...previous,
+              snomed_links: {
+                ...terminologyLinks(previous.snomed_links),
+                [phrase]: mappingTarget(
+                  term ? `${id} | ${term}` : id,
+                  matchCase,
+                ),
+              },
+            }));
+            setMappingDialog(null);
+          }}
+        />
+      )}
     </div>
   );
 }
