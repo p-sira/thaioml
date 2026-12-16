@@ -203,6 +203,7 @@ import {
   Pencil,
   GitCompare,
   Menu,
+  Printer,
 } from "lucide-react";
 
 const ArticlePreview = lazy(() => import("./ArticlePreview"));
@@ -641,6 +642,11 @@ export default function Editor({
   >(null);
   const [importOpen, setImportOpen] = useState(false);
   const [articleActionsOpen, setArticleActionsOpen] = useState(false);
+  const [printDocument, setPrintDocument] = useState<ArticleDocument | null>(null);
+  const finishPrinting = useCallback((error?: string) => {
+    setPrintDocument(null);
+    if (error) setSaveError(error);
+  }, [setPrintDocument, setSaveError]);
   const articleActionsRef = useRef<HTMLDivElement>(null);
   const articleActionsTrigger = useRef<HTMLButtonElement>(null);
 
@@ -2649,6 +2655,22 @@ export default function Editor({
                     <GitCompare aria-hidden="true" className="h-4 w-4" />
                     {diffMode ? "Close comparison" : "Show comparison"}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeArticleActions();
+                      setPrintDocument({ content: body, data: frontmatter });
+                    }}
+                    disabled={
+                      Boolean(printDocument) ||
+                      hasMetadataDraft ||
+                      frontmatter.review_status === "pitch"
+                    }
+                    className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-border/60 disabled:opacity-50"
+                  >
+                    <Printer aria-hidden="true" className="h-4 w-4" />
+                    Print
+                  </button>
                 </div>
               )}
             </div>
@@ -3478,6 +3500,17 @@ export default function Editor({
             </Suspense>
           )}
         </div>
+
+        {printDocument && (
+          <Suspense fallback={<p role="status" className="sr-only">Preparing article for printing…</p>}>
+            <ArticlePreview
+              body={printDocument.content}
+              metadata={printDocument.data}
+              filePath={filePath}
+              onPrintComplete={finishPrinting}
+            />
+          </Suspense>
+        )}
 
         {/* Link Hover Preview and Quick Actions Popup */}
         {richMode && (

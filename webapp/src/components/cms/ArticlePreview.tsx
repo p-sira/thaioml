@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, type ComponentPropsWithoutRef } from 'react';
+import { useEffect, useMemo, useRef, type ComponentPropsWithoutRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -17,6 +18,7 @@ import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
 import { articlePreviewAttributes } from '@/lib/article-preview';
 import { articleSlug, parseArticleImagePath } from '@/lib/article-media';
+import { figureTimeoutMs } from '@/lib/figure-loading';
 import type { TerminologyIndex } from '@/lib/terminology';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import ArticleListItem from '@/components/ArticleListItem';
@@ -52,10 +54,11 @@ function safeUrl(value: string | undefined, path: string, image = false) {
   } catch { return; }
 }
 
-export default function ArticlePreview({ body, metadata, filePath }: {
+export default function ArticlePreview({ body, metadata, filePath, onPrintComplete }: {
   body: string;
   metadata: Record<string, unknown>;
   filePath: string;
+  onPrintComplete?: (error?: string) => void;
 }) {
   const path = `/articles/${articleSlug(filePath)}`;
   const result = useMemo(() => {
@@ -67,6 +70,34 @@ export default function ArticlePreview({ body, metadata, filePath }: {
       return { error: error instanceof Error ? error.message : 'Unable to render this draft.' };
     }
   }, [body, metadata]);
+
+  const printRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!onPrintComplete || !printRef.current) return;
+    if (result.error) {
+      onPrintComplete(`Unable to print article: ${result.error}`);
+      return;
+    }
+
+    const images = Array.from(printRef.current.querySelectorAll('img'));
+    for (const image of images) image.loading = 'eager';
+    let cancelled = false;
+    const afterPrint = () => onPrintComplete();
+    function print() {
+      if (cancelled) return;
+      cancelled = true;
+      clearTimeout(timeout);
+      window.addEventListener('afterprint', afterPrint, { once: true });
+      window.print();
+    }
+    const timeout = window.setTimeout(print, figureTimeoutMs);
+    void Promise.allSettled(images.map(image => image.decode())).then(print);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      window.removeEventListener('afterprint', afterPrint);
+    };
+  }, [onPrintComplete, result.error]);
 
   function Link({ href, ...props }: ComponentPropsWithoutRef<'a'>) {
     const destination = safeUrl(href, path);
@@ -90,10 +121,13 @@ export default function ArticlePreview({ body, metadata, filePath }: {
     return <div className="my-4 overflow-x-auto"><table {...props} className="my-0" /></div>;
   }
 
-  return <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+  const preview = <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 print:max-w-none print:p-0">
     {result.tree ? <ArticleAbstractPreviews className="prose prose-slate dark:prose-invert max-w-none prose-headings:text-foreground prose-headings:font-semibold prose-p:text-foreground prose-p:leading-relaxed prose-code:text-foreground prose-code:bg-foreground/10 prose-code:rounded prose-code:px-1 prose-pre:bg-foreground/5 prose-pre:border prose-pre:border-foreground/10 prose-blockquote:border-foreground/30 prose-blockquote:text-foreground/70 prose-strong:text-foreground prose-li:text-foreground prose-h1:mb-5 prose-h2:mt-7 prose-h2:mb-3 prose-h3:mt-5 prose-h3:mb-2 prose-li:my-1">
       {typeof metadata.title === 'string' && <h1>{metadata.title}</h1>}
       {toJsxRuntime(result.tree, { Fragment, jsx, jsxs, components: { a: Link, img: Image, li: ArticleListItem, table: Table } })}
     </ArticleAbstractPreviews> : <p role="alert" className="text-sm text-red-600 whitespace-pre-line">Preview unavailable: {result.error}</p>}
   </div>;
+  return onPrintComplete
+    ? createPortal(<div ref={printRef} className="article-page studio-print hidden">{preview}</div>, document.body)
+    : preview;
 }

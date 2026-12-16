@@ -588,6 +588,9 @@ select.article-status option:disabled {
   body:has(.article-page) [data-tippy-root] {
     display: none !important;
   }
+  body:has(> .studio-print) > :not(.studio-print) {
+    display: none !important;
+  }
   .article-page {
     display: block !important;
     max-width: none !important;
