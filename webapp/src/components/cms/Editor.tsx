@@ -6,7 +6,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
 import { ArrowInput } from "./extensions/ArrowInput";
-import { Markdown } from "tiptap-markdown";
+import { Markdown, type MarkdownStorage } from "tiptap-markdown";
 import RawMarkdownEditor from "./RawMarkdownEditor";
 import {
   applyEditableFrontmatter,
@@ -206,6 +206,13 @@ import {
 } from "lucide-react";
 
 const ArticlePreview = lazy(() => import("./ArticlePreview"));
+
+function getEditorMarkdown(editor: TiptapEditor): string {
+  const { markdown } = editor.storage as typeof editor.storage & {
+    markdown: MarkdownStorage;
+  };
+  return markdown.getMarkdown();
+}
 
 export function articleEditorExtensions() {
   return [
@@ -826,8 +833,7 @@ export default function Editor({
   // updates can reuse its Markdown without serializing the whole article.
   const editorDoc = editor?.state.doc;
   const editorMarkdown = useMemo((): string => {
-    // @ts-expect-error tiptap-markdown extends storage dynamically
-    return editorDoc ? editor.storage.markdown.getMarkdown() : "";
+    return editorDoc ? getEditorMarkdown(editor) : "";
   }, [editor, editorDoc]);
 
   // Capture the initial document when TipTap supplies a new editor instance.
@@ -1147,10 +1153,9 @@ export default function Editor({
       setRawMarkdown(rawMarkdownBody(restoredBody));
     } else {
       editor.commands.setContent(restoredBody);
-      // @ts-expect-error tiptap-markdown extends storage dynamically
       setBodySnapshot({
         body: restoredBody,
-        editorMarkdown: editor.storage.markdown.getMarkdown(),
+        editorMarkdown: getEditorMarkdown(editor),
       });
       setCitationGroups(editorEvidenceGroups(editor.state.doc));
     }
@@ -1429,10 +1434,9 @@ export default function Editor({
           : 0;
         if (body !== richBody) {
           editor.commands.setContent(body);
-          // @ts-expect-error tiptap-markdown extends storage dynamically
           setBodySnapshot({
             body,
-            editorMarkdown: editor.storage.markdown.getMarkdown(),
+            editorMarkdown: getEditorMarkdown(editor),
           });
           setCitationGroups(editorEvidenceGroups(editor.state.doc));
           citationRange.current = null;
