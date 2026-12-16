@@ -131,8 +131,10 @@ describe('Terminology editor integration', () => {
     const drugStart = dom.editor.state.doc.textContent.indexOf('drug') + 1;
     act(() => { dom.editor.commands.setTextSelection({ from: drugStart, to: drugStart + 4 }); });
     fireEvent.click(screen.getByTitle('Insert / Edit Link'));
-    fireEvent.click(screen.getByRole('button', { name: 'Link all occurrences to a medical concept' }));
+    expect(screen.getByRole('tab', { name: 'SNOMED CT', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Link all occurrences' })).toBeChecked();
     expect(screen.getByLabelText('Text to link')).toHaveValue('drug');
+    expect(screen.getByLabelText('Medical term')).toHaveValue('drug');
     expect(screen.getByRole('checkbox', { name: 'Match case' })).not.toBeChecked();
     jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [{ id: '789', term: 'Drug', fsn: 'Drug (substance)' }] });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
@@ -155,4 +157,46 @@ describe('Terminology editor integration', () => {
     expect(saved.content).toBe(body);
   });
 
+  it('keeps tab inputs and applies links to the original selection', async () => {
+    const stored = stringifyArticleDocument('Claim drug drug.', parseArticleDocument(source).data);
+    jest.mocked(getSnomedSuggestion).mockResolvedValue({
+      candidates: [{ id: '789', term: 'Drug', fsn: 'Drug (substance)' }],
+    });
+    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
+    const dom = await waitFor(() => {
+      const element = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
+      expect(element).toBeInTheDocument();
+      return element;
+    });
+    act(() => { dom.editor.commands.setTextSelection({ from: 1, to: 6 }); });
+    fireEvent.click(screen.getByRole('button', { name: 'Insert / Edit Link' }));
+    const dialog = screen.getByRole('dialog', { name: 'Insert Link' });
+    fireEvent.change(within(dialog).getByLabelText('Medical term'), { target: { value: 'Hypertension' } });
+
+    const externalTab = within(dialog).getByRole('tab', { name: 'External link' });
+    const snomedTab = within(dialog).getByRole('tab', { name: 'SNOMED CT' });
+    fireEvent.mouseDown(externalTab, { button: 0 });
+    expect(externalTab).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).queryByRole('checkbox', { name: 'Link all occurrences' })).toBeNull();
+    const url = within(dialog).getByRole('textbox', { name: 'Destination URL' });
+    fireEvent.change(url, { target: { value: 'example.com' } });
+
+    fireEvent.mouseDown(snomedTab, { button: 0 });
+    expect(within(dialog).getByLabelText('Medical term')).toHaveValue('Hypertension');
+    fireEvent.mouseDown(externalTab, { button: 0 });
+    expect(url).toHaveValue('example.com');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Insert link' }));
+    expect(dom.querySelector('a[href="https://example.com"]')).toHaveTextContent('Claim');
+    expect(screen.queryByRole('dialog', { name: 'Insert Link' })).toBeNull();
+
+    act(() => { dom.editor.commands.setTextSelection({ from: 7, to: 11 }); });
+    fireEvent.click(screen.getByTitle('Insert / Edit Link'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Link all occurrences' }));
+    expect(screen.getByLabelText('Medical term')).toHaveValue('drug');
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByText('SNOMED CT 789');
+    fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+    expect(dom.querySelectorAll('a[href="snomed:789"]')).toHaveLength(1);
+    expect(dom.querySelector('[data-snomed-mapping]')).toBeNull();
+  });
 });

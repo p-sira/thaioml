@@ -449,11 +449,6 @@ export default function Editor({
   const [mediaOpen, setMediaOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isLinking, setIsLinking] = useState(false);
-  const [mappingDialog, setMappingDialog] = useState<{
-    phrase: string;
-    adding: boolean;
-    matchCase?: boolean;
-  } | null>(null);
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [snomedCandidates, setSnomedCandidates] = useState<SnomedCandidate[]>(
     [],
@@ -703,13 +698,11 @@ export default function Editor({
   } | null>(null);
   const [rejectConfirmation, setRejectConfirmation] = useState(false);
 
-  // Link modal state
-  const [linkDialogState, setLinkDialogState] = useState<{
-    isOpen: boolean;
-    initialUrl: string;
-    selectedText?: string;
-    pos?: number;
+  const [linkDialog, setLinkDialog] = useState<{
+    inline?: { initialUrl: string; selectedText?: string; pos?: number };
+    mapping?: { phrase: string; adding: boolean; matchCase?: boolean };
   } | null>(null);
+  const mappingDialog = linkDialog?.mapping;
 
   // Container ref for click-to-focus and scroll synchronization
   const editorContainerRef = useRef<HTMLDivElement>(null);
@@ -1203,9 +1196,8 @@ export default function Editor({
     !hasUnsavedChanges &&
     !hasMetadataDraft &&
     !pendingComment &&
-    !linkDialogState?.isOpen &&
+    !linkDialog &&
     !termSearchOpen &&
-    !mappingDialog &&
     !infoDialog &&
     !treatmentDialog;
 
@@ -1218,13 +1210,19 @@ export default function Editor({
 
   const automaticLinks = terminologyLinks(frontmatter.snomed_links);
   const openMappingCorrection = (phrase: string) =>
-    setMappingDialog({
-      phrase,
-      adding: false,
-      matchCase: terminologyTarget(automaticLinks[phrase]).matchCase,
+    setLinkDialog({
+      mapping: {
+        phrase,
+        adding: false,
+        matchCase: terminologyTarget(automaticLinks[phrase]).matchCase,
+      },
     });
-  const openMappingAddition = (phrase = "") =>
-    setMappingDialog({ phrase, adding: true });
+  const updateLinkMapping = (update: { phrase?: string; matchCase?: boolean }) =>
+    setLinkDialog((previous) =>
+      previous?.mapping
+        ? { ...previous, mapping: { ...previous.mapping, ...update } }
+        : previous,
+    );
   const removeMapping = (phrase: string) => {
     if (!canEditBody || isLinking) return;
     setFrontmatter((previous) => {
@@ -2340,12 +2338,13 @@ export default function Editor({
     const previousUrl = editor.getAttributes("link").href || "";
     const { from, to } = editor.state.selection;
     const selectedText =
-      from !== to ? editor.state.doc.textBetween(from, to) : "";
-    setLinkDialogState({
-      isOpen: true,
-      initialUrl: previousUrl,
-      selectedText,
-      pos: undefined,
+      from !== to ? editor.state.doc.textBetween(from, to, " ") : "";
+    setLinkDialog({
+      inline: { initialUrl: previousUrl, selectedText },
+      mapping:
+        !previousUrl && !isLinking
+          ? { phrase: selectedText.trim(), adding: true }
+          : undefined,
     });
   };
 
@@ -2433,46 +2432,57 @@ export default function Editor({
   };
 
   const handleEditLinkFromHover = (href: string, pos: number) => {
-    setLinkDialogState({
-      isOpen: true,
-      initialUrl: href,
-      pos,
-    });
+    setLinkDialog({ inline: { initialUrl: href, pos } });
   };
 
-  const handleSaveLink = (newUrl: string) => {
-    if (linkDialogState?.pos !== undefined) {
-      editor
-        .chain()
-        .setTextSelection(linkDialogState.pos)
-        .extendMarkRange("link")
-        .setLink({ href: newUrl })
-        .focus()
-        .run();
-    } else {
-      editor
-        .chain()
-        .focus()
-        .extendMarkRange("link")
-        .setLink({ href: newUrl })
-        .run();
-    }
-    setLinkDialogState(null);
+  const handleSaveLink = (href: string) => {
+    if (!canEditBody || !editor.can().setLink({ href })) return false;
+    const chain = editor.chain();
+    const pos = linkDialog?.inline?.pos;
+    if (pos !== undefined) chain.setTextSelection(pos);
+    const applied = chain.extendMarkRange("link").setLink({ href }).focus().run();
+    if (applied) setLinkDialog(null);
+    return applied;
   };
 
   const handleRemoveLinkFromDialog = () => {
-    if (linkDialogState?.pos !== undefined) {
-      editor
-        .chain()
-        .setTextSelection(linkDialogState.pos)
-        .extendMarkRange("link")
-        .unsetLink()
-        .focus()
-        .run();
-    } else {
-      editor.chain().focus().extendMarkRange("link").unsetLink().run();
+    if (!canEditBody) return;
+    const chain = editor.chain();
+    const pos = linkDialog?.inline?.pos;
+    if (pos !== undefined) chain.setTextSelection(pos);
+    chain.extendMarkRange("link").unsetLink().focus().run();
+    setLinkDialog(null);
+  };
+
+  const handleInsertConceptLink = (id: string, term: string) => {
+    if (!canEditBody) return;
+    const href = `snomed:${id}`;
+    if (linkDialog?.inline?.initialUrl || !editor.state.selection.empty) {
+      handleSaveLink(href);
+      return;
     }
-    setLinkDialogState(null);
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: "text",
+        text: term,
+        marks: [{ type: "link", attrs: { href } }],
+      })
+      .run();
+    setLinkDialog(null);
+  };
+
+  const handleSaveMapping = (id: string, term: string) => {
+    if (!canEditBody || isLinking || !mappingPhrase || mappingExists) return;
+    setFrontmatter((previous) => ({
+      ...previous,
+      snomed_links: {
+        ...terminologyLinks(previous.snomed_links),
+        [mappingPhrase]: mappingTarget(term ? `${id} | ${term}` : id, matchCase),
+      },
+    }));
+    setLinkDialog(null);
   };
 
   // Word count & character count calculations
@@ -2517,9 +2527,8 @@ export default function Editor({
                   isSuggesting ||
                   hasMetadataDraft ||
                   !!pendingComment ||
-                  !!linkDialogState?.isOpen ||
-                  termSearchOpen ||
-                  mappingDialog !== null
+                  !!linkDialog ||
+                  termSearchOpen
                 }
                 className="mt-2 rounded-md border border-border bg-surface px-3 py-1.5 font-medium text-foreground disabled:opacity-50"
               >
@@ -2631,9 +2640,8 @@ export default function Editor({
                         hasMetadataDraft ||
                         frontmatter.review_status === "pitch" ||
                         !!pendingComment ||
-                        !!linkDialogState?.isOpen ||
-                        termSearchOpen ||
-                        mappingDialog !== null)
+                        !!linkDialog ||
+                        termSearchOpen)
                     }
                     className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-border/60 disabled:opacity-50"
                     title="Compare the article body with saved, reviewed or published versions"
@@ -2853,6 +2861,8 @@ export default function Editor({
                 <button
                   type="button"
                   onClick={handleAddLink}
+                  aria-label="Insert / Edit Link"
+                  aria-haspopup="dialog"
                   className={`p-1.5 rounded text-xs transition ${
                     editor.isActive("link")
                       ? "bg-border text-foreground-strong"
@@ -2905,9 +2915,8 @@ export default function Editor({
                   isSuggesting ||
                   hasMetadataDraft ||
                   !!pendingComment ||
-                  !!linkDialogState?.isOpen ||
-                  termSearchOpen ||
-                  mappingDialog !== null)
+                  !!linkDialog ||
+                  termSearchOpen)
               }
               className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${(diffMode ? diffMarkdown : rawMode) ? "bg-border text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
               title={
@@ -2930,7 +2939,7 @@ export default function Editor({
                 isLinking ||
                 isSuggesting ||
                 hasMetadataDraft ||
-                mappingDialog !== null
+                !!linkDialog
               }
               className={`px-2.5 py-1.5 rounded-md border border-border transition text-xs font-medium disabled:opacity-50 ${advancedMarkdown ? "bg-border text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
             >
@@ -2953,9 +2962,8 @@ export default function Editor({
                   hasMetadataDraft ||
                   frontmatter.review_status === "pitch" ||
                   !!pendingComment ||
-                  !!linkDialogState?.isOpen ||
-                  termSearchOpen ||
-                  mappingDialog !== null)
+                  !!linkDialog ||
+                  termSearchOpen)
               }
               className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${previewMode ? "bg-border text-foreground" : "text-foreground-muted hover:text-foreground hover:bg-background"}`}
               title={previewMode ? "Return to editor" : "Preview article"}
@@ -3243,6 +3251,8 @@ export default function Editor({
                 <button
                   type="button"
                   onClick={handleAddLink}
+                  aria-label="Insert / Edit Link"
+                  aria-haspopup="dialog"
                   className={`p-1.5 rounded transition ${
                     editor.isActive("link")
                       ? "bg-border text-foreground-strong"
@@ -3768,28 +3778,6 @@ export default function Editor({
             </form>
           </Modal>
         )}
-        {linkDialogState?.isOpen && (
-          <LinkDialog
-            key={`${linkDialogState.initialUrl}-${linkDialogState.pos ?? "new"}`}
-            isOpen={linkDialogState.isOpen}
-            initialUrl={linkDialogState.initialUrl}
-            selectedText={linkDialogState.selectedText}
-            onSave={handleSaveLink}
-            onRemove={handleRemoveLinkFromDialog}
-            onLinkAll={
-              canEditBody &&
-              !isLinking &&
-              !linkDialogState.initialUrl &&
-              linkDialogState.selectedText?.trim()
-                ? () => {
-                    openMappingAddition(linkDialogState.selectedText?.trim());
-                    setLinkDialogState(null);
-                  }
-                : undefined
-            }
-            onClose={() => setLinkDialogState(null)}
-          />
-        )}
         {termSearchOpen && (
           <TermSearchDialog
             onClose={() => {
@@ -4166,7 +4154,9 @@ export default function Editor({
                     <button
                       type="button"
                       disabled={isLinking}
-                      onClick={() => openMappingAddition()}
+                      onClick={() =>
+                        setLinkDialog({ mapping: { phrase: "", adding: true } })
+                      }
                       className="rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-border/60 disabled:opacity-50"
                     >
                       Add link to all occurrences
@@ -4604,21 +4594,22 @@ export default function Editor({
           }}
         />
       )}
-      {mappingDialog && (
-        <TermSearchDialog
-          mapping={{
+      {linkDialog && (
+        <LinkDialog
+          inline={linkDialog.inline && {
+            initialUrl: linkDialog.inline.initialUrl,
+            selectedText: linkDialog.inline.selectedText,
+            onSave: handleSaveLink,
+            onInsertConcept: handleInsertConceptLink,
+            onRemove: handleRemoveLinkFromDialog,
+          }}
+          mapping={mappingDialog && {
             phrase: mappingDialog.phrase,
             onChange: mappingDialog.adding
-              ? (phrase) =>
-                  setMappingDialog(
-                    (previous) => previous && { ...previous, phrase },
-                  )
+              ? (phrase) => updateLinkMapping({ phrase })
               : undefined,
             matchCase,
-            onMatchCaseChange: (matchCase) =>
-              setMappingDialog(
-                (previous) => previous && { ...previous, matchCase },
-              ),
+            onMatchCaseChange: (matchCase) => updateLinkMapping({ matchCase }),
             current: currentMapping && {
               id: currentMapping.id,
               term: currentMapping.label,
@@ -4626,23 +4617,9 @@ export default function Editor({
             error: mappingExists
               ? `A link already exists for “${mappingExists}” with overlapping capitalization. Edit that link or adjust Match case.`
               : undefined,
+            onSave: handleSaveMapping,
           }}
-          onClose={() => setMappingDialog(null)}
-          onInsert={(id, term) => {
-            const phrase = mappingPhrase!;
-            if (!canEditBody || isLinking || !phrase || mappingExists) return;
-            setFrontmatter((previous) => ({
-              ...previous,
-              snomed_links: {
-                ...terminologyLinks(previous.snomed_links),
-                [phrase]: mappingTarget(
-                  term ? `${id} | ${term}` : id,
-                  matchCase,
-                ),
-              },
-            }));
-            setMappingDialog(null);
-          }}
+          onClose={() => setLinkDialog(null)}
         />
       )}
     </div>

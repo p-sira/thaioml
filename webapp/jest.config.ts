@@ -23,8 +23,8 @@ const config: Config = {
 const resolveConfig = createJestConfig(config);
 const jestConfig = async () => {
   const resolved = await resolveConfig();
-  // The publication and preview Markdown pipeline uses ESM packages.
-  const markdownPackages = '@motolab/remark-flexi-table|@ungap/structured-clone|unified|(?:remark|mdast-util|hast-util|unist-util|micromark|character-entities|is-alphabetical|is-alphanumerical|is-decimal|is-hexadecimal)(?:-[^/]+)?|bail|ccount|character-reference-invalid|comma-separated-tokens|decode-named-character-reference|devlop|escape-string-regexp|estree-util-is-identifier-name|is-plain-obj|longest-streak|markdown-table|parse-entities|property-information|space-separated-tokens|stringify-entities|trim-lines|trough|vfile(?:-message)?|zwitch';
+  // Markdown rendering and the shared tabs use ESM packages.
+  const markdownPackages = '@motolab/remark-flexi-table|@ungap/structured-clone|unified|(?:remark|mdast-util|hast-util|unist-util|micromark|character-entities|is-alphabetical|is-alphanumerical|is-decimal|is-hexadecimal)(?:-[^/]+)?|bail|ccount|character-reference-invalid|comma-separated-tokens|decode-named-character-reference|devlop|escape-string-regexp|estree-util-is-identifier-name|is-plain-obj|longest-streak|markdown-table|parse-entities|property-information|space-separated-tokens|stringify-entities|trim-lines|trough|vfile(?:-message)?|zwitch|fumadocs-ui';
   resolved.transformIgnorePatterns = resolved.transformIgnorePatterns?.map(pattern =>
     pattern.includes('node_modules')
       ? `(?!.*node_modules/(?:${markdownPackages})/)${pattern}`

@@ -4,6 +4,8 @@ import { Editor } from '@tiptap/react';
 import LinkHoverPopup from '@/components/cms/LinkHoverPopup';
 import LinkDialog from '@/components/cms/LinkDialog';
 
+jest.mock('@/app/actions/medical', () => ({ getSnomedSuggestion: jest.fn() }));
+
 describe('Custom Link Popup and Dialog Components', () => {
   it('renders LinkDialog modal with custom theme styling and saves input URL', () => {
     const handleSave = jest.fn();
@@ -12,17 +14,20 @@ describe('Custom Link Popup and Dialog Components', () => {
 
     render(
       <LinkDialog
-        isOpen={true}
-        initialUrl="https://example.com"
-        selectedText="Example Guidelines"
-        onSave={handleSave}
-        onRemove={handleRemove}
+        inline={{
+          initialUrl: 'https://example.com',
+          selectedText: 'Example Guidelines',
+          onSave: handleSave,
+          onRemove: handleRemove,
+          onInsertConcept: jest.fn(),
+        }}
         onClose={handleClose}
       />
     );
 
     // Dialog heading and inputs
-    expect(screen.getByText('Edit Link')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit Link' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'External link', selected: true })).toBeInTheDocument();
     expect(screen.getByText(/Example Guidelines/i)).toBeInTheDocument();
     const input = screen.getByRole('textbox', { name: /destination url/i });
     expect(input).toHaveValue('https://example.com');
@@ -44,14 +49,18 @@ describe('Custom Link Popup and Dialog Components', () => {
 
     render(
       <LinkDialog
-        isOpen={true}
-        initialUrl="snomed:38341003"
-        onSave={handleSave}
-        onRemove={handleRemove}
+        inline={{
+          initialUrl: 'snomed:38341003',
+          onSave: handleSave,
+          onRemove: handleRemove,
+          onInsertConcept: jest.fn(),
+        }}
         onClose={handleClose}
       />
     );
 
+    expect(screen.getByRole('tab', { name: 'SNOMED CT', selected: true })).toBeInTheDocument();
+    expect(screen.getByText(/Current concept:.*38341003/)).toBeVisible();
     const removeBtn = screen.getByRole('button', { name: /remove link/i });
     fireEvent.click(removeBtn);
 

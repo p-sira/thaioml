@@ -2,26 +2,49 @@
 
 import { useState } from 'react';
 import { Modal } from '@/components/ui/Modal';
+import { Button } from '@/components/ui/Button';
 import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import SnomedCandidateList from './SnomedCandidateList';
 
-export default function TermSearchDialog({ onInsert, onClose, mapping }: {
+export interface TermMappingFields {
+  phrase: string;
+  onChange?: (phrase: string) => void;
+  matchCase: boolean;
+  onMatchCaseChange: (matchCase: boolean) => void;
+  error?: string;
+}
+
+interface TermSearchProps {
   onInsert: (id: string, term: string) => void;
   onClose: () => void;
-  mapping?: {
-    phrase: string;
-    onChange?: (phrase: string) => void;
-    matchCase: boolean;
-    onMatchCaseChange: (matchCase: boolean) => void;
-    current?: { id: string; term: string };
-    error?: string;
-  };
+}
+
+export default function TermSearchDialog(props: TermSearchProps) {
+  return (
+    <Modal title="SNOMED CT search" onClose={props.onClose}>
+      <div className="p-5">
+        <TermSearchForm {...props} submitLabel="Insert term" />
+      </div>
+    </Modal>
+  );
+}
+
+export function TermSearchForm({
+  onInsert, onClose, onRemove, mapping, current, initialQuery = '', submitLabel, autoFocus = true,
+}: TermSearchProps & {
+  onRemove?: () => void;
+  mapping?: TermMappingFields;
+  current?: { id: string; term: string };
+  initialQuery?: string;
+  submitLabel: string;
+  autoFocus?: boolean;
 }) {
-  const [query, setQuery] = useState(mapping?.phrase ?? '');
+  const focusPhrase = autoFocus && Boolean(mapping?.onChange) && !initialQuery;
+  const [query, setQuery] = useState(initialQuery);
   const [candidates, setCandidates] = useState<SnomedCandidate[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [useCurrent, setUseCurrent] = useState(Boolean(mapping?.current));
-  const result = candidates.find(candidate => candidate.id === selectedId) ?? (useCurrent ? mapping?.current : undefined);
+  const [useCurrent, setUseCurrent] = useState(Boolean(current));
+  const result = candidates.find(candidate => candidate.id === selectedId) ?? (useCurrent ? current : undefined);
   const [searchMode, setSearchMode] = useState<'database' | 'translate' | null>(null);
   const busy = searchMode !== null;
   const [error, setError] = useState('');
@@ -59,47 +82,49 @@ export default function TermSearchDialog({ onInsert, onClose, mapping }: {
   }
 
   return (
-    <Modal title={mapping ? 'Link all occurrences' : 'SNOMED CT search'} onClose={onClose}>
-      <div className="space-y-4 p-5">
-        {mapping && <div className="space-y-2">
-          <label htmlFor="term-mapping-phrase" className="block text-xs font-medium">Text to link</label>
-          <input id="term-mapping-phrase" data-dialog-focus={mapping.onChange ? true : undefined} value={mapping.phrase}
-            readOnly={!mapping.onChange} disabled={busy} onChange={event => {
-              const value = event.target.value;
-              if (!query.trim() || query === mapping.phrase) changeQuery(value);
-              mapping.onChange?.(value);
-            }} className="w-full rounded border border-border bg-background p-2" />
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={mapping.matchCase} onChange={event => mapping.onMatchCaseChange(event.target.checked)} />
-            Match case
-          </label>
-          <p className="text-xs text-foreground-muted">{mapping.matchCase ? 'Matches only the specified capitalization.' : 'Matches the phrase regardless of capitalization.'} Existing links are preserved.</p>
-          {mapping.error && <p role="alert" className="text-red-600 dark:text-red-400">{mapping.error}</p>}
-        </div>}
-        <form onSubmit={event => {
-          event.preventDefault();
-          void search('database');
-        }} className="space-y-2">
-          <label htmlFor="term-search-input" className="block text-xs font-medium">Medical term</label>
-          <div className="flex gap-2">
-            <input id="term-search-input" data-dialog-focus={!mapping?.onChange ? true : undefined} value={query} disabled={busy}
-              onChange={event => changeQuery(event.target.value)}
-              className="min-w-0 flex-1 rounded border border-border bg-background p-2" />
-            <button type="submit" disabled={busy || !query.trim()} className="rounded bg-foreground text-background px-3 disabled:opacity-50">{searchMode === 'database' ? 'Searching…' : 'Search'}</button>
-          </div>
-          <button type="button" disabled={busy || !query.trim()} onClick={() => void search('translate')}
-            className="text-sm underline disabled:opacity-50">{searchMode === 'translate' ? 'Translating and searching…' : 'Translate and search'}</button>
-        </form>
-        {useCurrent && mapping?.current && <p className="text-xs text-foreground-muted">Current concept: {mapping.current.term || 'SNOMED CT'} ({mapping.current.id})</p>}
-        {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
-        {candidates.length > 1 && <p>Select the intended SNOMED CT concept.</p>}
-        {candidates.length > 0 && <SnomedCandidateList candidates={candidates}
-          selectedId={selectedId} onSelect={candidate => setSelectedId(candidate.id)} />}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded px-3 py-2 hover:bg-border/60">Cancel</button>
-          <button type="button" disabled={!result || busy || Boolean(mapping && (!mapping.phrase.trim() || mapping.error))} onClick={() => { if (result) onInsert(result.id, result.term); }} className="rounded bg-foreground text-background px-3 py-2 disabled:opacity-50">{mapping ? 'Save link' : 'Insert term'}</button>
+    <div className="space-y-4">
+      {mapping && <div className="space-y-2">
+        <label htmlFor="term-mapping-phrase" className="block text-xs font-medium">Text to link</label>
+        <input id="term-mapping-phrase" data-dialog-focus={focusPhrase ? true : undefined} value={mapping.phrase}
+          readOnly={!mapping.onChange} disabled={busy} onChange={event => {
+            const value = event.target.value;
+            if (!query.trim() || query === mapping.phrase) changeQuery(value);
+            mapping.onChange?.(value);
+          }} className="w-full rounded border border-border bg-background p-2" />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={mapping.matchCase} onChange={event => mapping.onMatchCaseChange(event.target.checked)} />
+          Match case
+        </label>
+        <p className="text-xs text-foreground-muted">Applies to matching text throughout the article. Existing links are preserved.</p>
+        {mapping.error && <p role="alert" className="text-red-600 dark:text-red-400">{mapping.error}</p>}
+      </div>}
+      <form onSubmit={event => {
+        event.preventDefault();
+        void search('database');
+      }} className="space-y-2">
+        <label htmlFor="term-search-input" className="block text-xs font-medium">Medical term</label>
+        <div className="flex gap-2">
+          <input id="term-search-input" data-dialog-focus={autoFocus && !focusPhrase ? true : undefined} value={query} disabled={busy}
+            onChange={event => changeQuery(event.target.value)}
+            className="min-w-0 flex-1 rounded border border-border bg-background p-2" />
+          <button type="submit" disabled={busy || !query.trim()} className="rounded bg-foreground text-background px-3 disabled:opacity-50">{searchMode === 'database' ? 'Searching…' : 'Search'}</button>
         </div>
+        <button type="button" disabled={busy || !query.trim()} onClick={() => void search('translate')}
+          className="text-sm underline disabled:opacity-50">{searchMode === 'translate' ? 'Translating and searching…' : 'Translate and search'}</button>
+      </form>
+      {useCurrent && current && <p className="text-xs text-foreground-muted">Current concept: {current.term || 'SNOMED CT'} ({current.id})</p>}
+      {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
+      {candidates.length > 1 && <p>Select the intended SNOMED CT concept.</p>}
+      {candidates.length > 0 && <SnomedCandidateList candidates={candidates}
+        selectedId={selectedId} onSelect={candidate => setSelectedId(candidate.id)} />}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {onRemove && <Button variant="ghost" onClick={onRemove} className="mr-auto text-red-600 hover:bg-red-500/10 dark:text-red-400">Remove link</Button>}
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button disabled={!result || busy || Boolean(mapping && (!mapping.phrase.trim() || mapping.error))}
+          onClick={() => { if (result) onInsert(result.id, result.term); }}>
+          {submitLabel}
+        </Button>
       </div>
-    </Modal>
+    </div>
   );
 }

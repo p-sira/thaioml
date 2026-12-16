@@ -1,178 +1,126 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, type FormEvent } from 'react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from 'fumadocs-ui/components/tabs.unstyled';
 import { Modal } from '@/components/ui/Modal';
-import { Link as LinkIcon, Unlink, Sparkles, Globe } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { snomedLinkId } from '@/lib/terminology';
+import { TermSearchForm, type TermMappingFields } from './TermSearchDialog';
 
 interface LinkDialogProps {
-  isOpen: boolean;
-  initialUrl?: string;
-  selectedText?: string;
-  onSave: (url: string) => void;
-  onRemove?: () => void;
-  onLinkAll?: () => void;
+  inline?: {
+    initialUrl: string;
+    selectedText?: string;
+    onSave: (url: string) => boolean | void;
+    onInsertConcept: (id: string, term: string) => void;
+    onRemove?: () => void;
+  };
+  mapping?: TermMappingFields & {
+    current?: { id: string; term: string };
+    onSave: (id: string, term: string) => void;
+  };
   onClose: () => void;
 }
 
-export default function LinkDialog({
-  isOpen,
-  initialUrl = '',
-  selectedText = '',
-  onSave,
-  onRemove,
-  onLinkAll,
-  onClose,
-}: LinkDialogProps) {
-  const [url, setUrl] = useState(initialUrl);
-  const inputRef = useRef<HTMLInputElement>(null);
+const tabClass = 'rounded-md px-3 py-1.5 text-sm font-medium text-foreground-muted hover:text-foreground data-[state=active]:bg-surface data-[state=active]:text-foreground';
 
-  if (!isOpen) return null;
+export default function LinkDialog({ inline, mapping, onClose }: LinkDialogProps) {
+  const initialUrl = inline?.initialUrl ?? '';
+  const isSnomedLink = /^snomed:/i.test(initialUrl);
+  const currentId = snomedLinkId(initialUrl);
+  const [tab, setTab] = useState(initialUrl && !isSnomedLink ? 'external' : 'snomed');
+  const [url, setUrl] = useState(isSnomedLink ? '' : initialUrl);
+  const [urlError, setUrlError] = useState('');
+  const [allOccurrences, setAllOccurrences] = useState(Boolean(mapping));
+  const activeMapping = allOccurrences ? mapping : undefined;
+  const current = mapping?.current ?? (currentId ? { id: currentId, term: '' } : undefined);
+  const isEditing = Boolean(initialUrl || mapping?.current);
+  const onRemove = initialUrl ? inline?.onRemove : undefined;
+  const title = isEditing ? 'Edit Link' : 'Insert Link';
 
-  const handleSubmit = (e?: React.FormEvent) => {
-    e?.preventDefault();
+  function saveExternalLink(event: FormEvent) {
+    event.preventDefault();
     const trimmed = url.trim();
-    if (!trimmed) {
-      if (onRemove) {
-        onRemove();
-      } else {
-        onClose();
-      }
-      return;
+    if (!inline || !trimmed) return;
+
+    const destination = /^[a-z][a-z\d+.-]*:/i.test(trimmed) || /^[/#]/.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+    if (/^snomed:/i.test(destination)) {
+      setUrlError('Use the SNOMED CT tab to find a concept.');
+    } else if (inline.onSave(destination) === false) {
+      setUrlError('Enter a valid link destination.');
     }
+  }
 
-    let finalUrl = trimmed;
-    // Prepend https:// if missing scheme and not relative or anchor
-    if (
-      !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(finalUrl) &&
-      !finalUrl.startsWith('/') &&
-      !finalUrl.startsWith('#')
-    ) {
-      finalUrl = `https://${finalUrl}`;
-    }
-
-    onSave(finalUrl);
-  };
-
-  const isSnomed = url.trim().toLowerCase().startsWith('snomed:');
-  const isEditing = Boolean(initialUrl);
+  const search = (
+    <div className="space-y-4">
+      {inline && mapping && (
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={allOccurrences} onChange={event => setAllOccurrences(event.target.checked)} />
+          Link all occurrences
+        </label>
+      )}
+      <TermSearchForm
+        initialQuery={mapping?.phrase ?? inline?.selectedText?.trim() ?? ''}
+        current={current}
+        mapping={activeMapping}
+        autoFocus={tab === 'snomed'}
+        onInsert={(id, term) => {
+          if (activeMapping) activeMapping.onSave(id, term);
+          else inline?.onInsertConcept(id, term);
+        }}
+        onClose={onClose}
+        onRemove={onRemove}
+        submitLabel={isEditing || activeMapping ? 'Save link' : 'Insert link'}
+      />
+    </div>
+  );
 
   return (
-    <Modal onClose={onClose} title={<>
-      <span className="rounded-lg bg-accent/15 p-1.5 text-accent"><LinkIcon className="w-4 h-4" /></span>
-      {isEditing ? 'Edit Link' : 'Insert Link'}
-    </>}>
-
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {selectedText && (
-            <div className="text-xs text-foreground-muted flex items-center gap-1.5 truncate">
-              <span className="font-medium text-foreground shrink-0">Selected text:</span>
-              <span className="italic truncate font-sans text-foreground">
-                &ldquo;{selectedText}&rdquo;
-              </span>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="link-url-input"
-                className="text-xs font-medium text-foreground"
-              >
-                Destination URL
-              </label>
-              {isSnomed ? (
-                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-accent/15 text-accent border border-accent/20">
-                  <Sparkles className="w-2.5 h-2.5" />
-                  SNOMED CT Concept
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-[10px] text-foreground-muted">
-                  <Globe className="w-2.5 h-2.5" />
-                  Web URL
-                </span>
-              )}
-            </div>
-
-            <div className="relative">
-              <input
-                ref={inputRef}
-                data-dialog-focus
-                onFocus={event => event.target.select()}
-                id="link-url-input"
-                type="text"
-                value={url}
-                onChange={e => setUrl(e.target.value)}
-                placeholder="https://example.com or snomed:38341003"
-                className="w-full text-xs py-2 px-3 bg-background border border-border rounded-lg text-foreground placeholder:text-foreground-muted focus:outline-none focus:ring-1 focus:ring-accent focus:border-accent transition font-mono"
-              />
-            </div>
-            <p className="text-[11px] text-foreground-muted leading-relaxed">
-              Accepts standard web URLs (<span className="font-mono">https://</span>) or medical entities (<span className="font-mono">snomed:ID</span>).
-            </p>
-          </div>
-
-          {/* Quick preset chips */}
-          <div className="flex items-center gap-1.5 pt-0.5">
-            <span className="text-[10px] text-foreground-muted">Quick prefix:</span>
-            <button
-              type="button"
-              onClick={() => {
-                const cleaned = url.replace(/^(https?:\/\/|snomed:)/i, '');
-                setUrl('https://' + cleaned);
-                inputRef.current?.focus();
-              }}
-              className="text-[10px] px-2 py-0.5 rounded-md bg-border/40 hover:bg-border text-foreground-muted hover:text-foreground transition font-mono"
-            >
-              https://
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const cleaned = url.replace(/^(https?:\/\/|snomed:)/i, '');
-                setUrl('snomed:' + cleaned);
-                inputRef.current?.focus();
-              }}
-              className="text-[10px] px-2 py-0.5 rounded-md bg-border/40 hover:bg-border text-foreground-muted hover:text-foreground transition font-mono"
-            >
-              snomed:
-            </button>
-          </div>
-
-          {onLinkAll && <button type="button" onClick={onLinkAll} className="text-xs text-accent hover:underline">Link all occurrences to a medical concept</button>}
-
-          {/* Dialog Actions */}
-          <div className="flex items-center justify-between pt-3 border-t border-border">
-            {isEditing && onRemove ? (
-              <button
-                type="button"
-                onClick={onRemove}
-                className="px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 rounded-md transition flex items-center gap-1.5"
-              >
-                <Unlink className="w-3.5 h-3.5" />
-                <span>Remove Link</span>
-              </button>
-            ) : (
-              <div />
-            )}
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3 py-1.5 text-xs font-medium text-foreground-muted hover:text-foreground hover:bg-border/60 rounded-md transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 text-xs font-medium bg-foreground text-background hover:opacity-90 rounded-md shadow-xs transition"
-              >
-                {isEditing ? 'Save Changes' : 'Insert Link'}
-              </button>
-            </div>
-          </div>
-        </form>
+    <Modal title={title} onClose={onClose}>
+      {inline ? (
+        <Tabs value={tab} onValueChange={setTab} className="space-y-4 p-5">
+          <TabsList aria-label="Link type" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-background p-1">
+            <TabsTrigger value="snomed" className={tabClass}>SNOMED CT</TabsTrigger>
+            <TabsTrigger value="external" className={tabClass}>External link</TabsTrigger>
+          </TabsList>
+          <TabsContent value="snomed" forceMount hidden={tab !== 'snomed'}>
+            {search}
+          </TabsContent>
+          <TabsContent value="external" forceMount hidden={tab !== 'external'}>
+            <form onSubmit={saveExternalLink} className="space-y-4">
+              {inline.selectedText && <p className="break-words text-xs text-foreground-muted">Selected text: {inline.selectedText}</p>}
+              <div className="space-y-2">
+                <label htmlFor="link-url-input" className="block text-xs font-medium">Destination URL</label>
+                <input
+                  id="link-url-input"
+                  data-dialog-focus={tab === 'external' ? true : undefined}
+                  onFocus={event => event.target.select()}
+                  value={url}
+                  onChange={event => {
+                    setUrl(event.target.value);
+                    setUrlError('');
+                  }}
+                  placeholder="https://example.com"
+                  className="w-full rounded border border-border bg-background p-2 font-mono"
+                  required
+                />
+                {urlError && <p role="alert" className="text-red-600 dark:text-red-400">{urlError}</p>}
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {onRemove && <Button variant="ghost" onClick={onRemove} className="mr-auto text-red-600 hover:bg-red-500/10 dark:text-red-400">Remove link</Button>}
+                <Button variant="ghost" onClick={onClose}>Cancel</Button>
+                <Button type="submit" disabled={!url.trim()}>
+                  {isEditing ? 'Save changes' : 'Insert link'}
+                </Button>
+              </div>
+            </form>
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <div className="p-5">{search}</div>
+      )}
     </Modal>
   );
 }
