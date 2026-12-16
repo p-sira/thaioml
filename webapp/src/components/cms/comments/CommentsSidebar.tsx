@@ -21,6 +21,8 @@ interface CommentsSidebarProps {
   threads: CommentThread[];
   currentUser: CurrentUserInfo;
   isEditor: boolean;
+  canAnnotate?: boolean;
+  canReply?: boolean;
   activeCommentId: string | null;
   pendingComment: { highlightedText: string } | null;
   onSelectComment: (id: string) => void;
@@ -41,6 +43,8 @@ export default function CommentsSidebar({
   threads,
   currentUser,
   isEditor,
+  canAnnotate = true,
+  canReply = true,
   activeCommentId,
   pendingComment,
   onSelectComment,
@@ -254,6 +258,8 @@ export default function CommentsSidebar({
               currentUser={currentUser}
               isActive={activeCommentId === thread.id}
               isEditor={isEditor}
+              canAnnotate={canAnnotate}
+              canReply={canReply}
               onSelect={() => onSelectComment(thread.id)}
               onResolve={onResolve}
               onReopen={onReopen}

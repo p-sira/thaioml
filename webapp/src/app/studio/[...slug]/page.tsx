@@ -33,8 +33,7 @@ async function activeAuthorCanEdit(content: string, currentUserId: string) {
   try {
     const client = await clerkClient();
     const user = await client.users.getUser(activeAuthor);
-    const actor = editorialActor(activeAuthor, user.publicMetadata);
-    return actor.roles.includes('author') || canEditEditorialMetadata(data, actor);
+    return editorialActor(activeAuthor, user.publicMetadata).roles.includes('author');
   } catch (error) {
     console.error('Unable to verify active author permissions:', error);
     return false;
@@ -126,10 +125,8 @@ export default async function EditorRoute({
     avatar: user.imageUrl || '',
     role: isEditor ? 'editor' : isAuthor ? 'author' : isReviewer ? 'reviewer' : 'student_reviewer',
   };
-  const showActiveAuthorWarning = await activeAuthorCanEdit(
-    content,
-    currentAuthor.id,
-  );
+  const showActiveAuthorWarning = isStaged && data.review_status === 'drafting'
+    && await activeAuthorCanEdit(content, currentAuthor.id);
 
   return (
     <div className="flex flex-col min-w-0 bg-background">
@@ -157,6 +154,7 @@ export default async function EditorRoute({
           publication={(publications as Record<string, ArticlePublication>)[filePath.replace(/^editorial\//, '')]}
           filePath={filePath}
           isEditor={isEditor}
+          actor={actor}
           canOverrideStage={canOverrideEditorialStage(actor.roles)}
           isAuthor={isAuthor}
           isReviewer={isReviewer}

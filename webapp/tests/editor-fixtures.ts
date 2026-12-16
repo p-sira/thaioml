@@ -53,12 +53,14 @@ For stage 1 hypertension, <mark data-comment-id="comment_test_1">ACE inhibitors 
 `;
 
 export const mockCurrentUser = {
-  id: 'user_editor_sira',
+  id: 'user_editorSira',
   name: 'Sira Editor',
   username: 'p-sira',
   avatar: 'https://example.com/avatar.jpg',
   role: 'editor',
 };
+
+export const authorMarkdown = sampleMarkdown.replace('active_author: "user_authorSomchai"', `active_author: "${mockCurrentUser.id}"`);
 
 beforeEach(() => {
   jest.clearAllMocks();

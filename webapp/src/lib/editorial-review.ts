@@ -4,13 +4,15 @@ import { type ArticleDocument, parseArticleDocument, stringifyArticleDocument } 
 import { validateArticleSynonyms } from './article-synonyms';
 import { normalizeArticleSnomedId, terminologyLinks } from './terminology';
 import MarkdownIt from 'markdown-it';
+import { z } from 'zod';
 import { stripArticleTitle } from './article-title';
 import { editorialFolderValues } from './editorial-folders';
 import { editorialDivisions, editorialSectionDivisions } from './editorial-taxonomy';
-import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, isEditorialRole, isUnrestrictedEditor, editorialAssignmentFields, editorialCreditFields, editorialUserId, name, names, type EditorialActor } from './editorial-access';
-import { articleReviewHistory, type ReviewRecord } from './editorial';
+import { canAccessEditorialMetadata, canEditEditorialMetadata, isEditorialRole, isUnrestrictedEditor, editorialAssignmentFields, editorialCreditFields, editorialUserId, name, names, type EditorialActor } from './editorial-access';
+import { ARTICLE_STATUSES, articleReviewHistory, type ReviewRecord } from './editorial';
+import { editorialWorkflow, transitionTargets, type EditorialTransition } from './editorial-workflow';
 import { aiAssistanceDeclaration, isAiAssistance, normalizeAiAssistance } from './ai-assistance';
-import { stripArticleCommentMarks } from './article-comment-markdown';
+import { articleCommentMark, stripArticleCommentMarks } from './article-comment-markdown';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
@@ -19,7 +21,10 @@ export interface ReviewRequest {
   confirmed: true;
 }
 
-const statuses = ['pitch', 'accepted', 'drafting', 'in_review', 'approved', 'published'];
+export type EditorialSaveRequest = ReviewRequest | EditorialTransition;
+
+const statuses = new Set<unknown>(ARTICLE_STATUSES.map(([status]) => status));
+const pitchFields = ['title', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance'] as const;
 const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review'];
 const folderKeys = ['editorial_division', 'editorial_section'];
 const nonContentKeys = new Set([...editorialAssignmentFields, ...editorialCreditFields, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory', 'contributor_names']);
@@ -36,12 +41,13 @@ function canonical(value: unknown): unknown {
 }
 
 const markdown = new MarkdownIt({ html: true });
+const reviewSource = (body: string) => body.replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '');
 
 // Require both the raw teaching source and rendered text to remain unchanged
 // apart from simple annotations. Literal tags in code or escaped markup are
 // still visible in the rendered HTML and therefore cannot evade review.
 function reviewBody(body: string) {
-  const raw = body.replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, '');
+  const raw = reviewSource(body);
   return {
     source: stripArticleCommentMarks(raw),
     rendered: stripArticleCommentMarks(markdown.render(raw)),
@@ -98,6 +104,61 @@ function same(a: unknown, b: unknown) {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 }
 
+const commentAuthor = z.looseObject({ id: z.string(), name: z.string(), username: z.string() });
+const commentEntry = z.looseObject({
+  id: z.string(),
+  author: commentAuthor,
+  content: z.string().trim().min(1),
+  createdAt: z.string(),
+  updatedAt: z.string().optional(),
+});
+const commentThreads = z.array(commentEntry.extend({
+  highlightedText: z.string().optional(),
+  status: z.enum(['open', 'resolved']),
+  resolvedBy: commentAuthor.nullish(),
+  resolvedAt: z.string().nullish(),
+  replies: z.array(commentEntry).default([]),
+}));
+
+function validateReviewComments(previous: unknown, proposed: unknown, userId: string, editor: boolean, canAnnotate: boolean) {
+  const saved = commentThreads.safeParse(previous ?? []);
+  const next = commentThreads.safeParse(proposed ?? []);
+  if (!saved.success || !next.success) throw new ArticleInputError('Invalid review comments.');
+  const oldThreads = new Map(saved.data.map(thread => [thread.id, thread]));
+  const nextThreads = new Map(next.data.map(thread => [thread.id, thread]));
+  const invalid = () => new ArticleInputError('You cannot change this review comment.', 403);
+  if (nextThreads.size !== next.data.length) throw new ArticleInputError('Duplicate review comment.');
+  for (const [id, old] of oldThreads) {
+    if (!nextThreads.has(id) && !(canAnnotate && (editor || old.author.id === userId))) throw invalid();
+  }
+  for (const [id, thread] of nextThreads) {
+    const old = oldThreads.get(id);
+    if (!old) {
+      if (!canAnnotate || thread.author.id !== userId) throw invalid();
+    } else {
+      const contentChanged = old.content !== thread.content || old.updatedAt !== thread.updatedAt;
+      if (!same(old.author, thread.author) || old.createdAt !== thread.createdAt || old.highlightedText !== thread.highlightedText ||
+        (contentChanged && !(canAnnotate && (editor || old.author.id === userId)))) throw invalid();
+    }
+    const resolutionChanged = thread.status !== (old?.status ?? 'open') ||
+      !same(thread.resolvedBy ?? null, old?.resolvedBy ?? null) ||
+      !same(thread.resolvedAt ?? null, old?.resolvedAt ?? null);
+    if (resolutionChanged && (!canAnnotate || (thread.status === 'resolved' && thread.resolvedBy?.id !== userId))) throw invalid();
+
+    const oldReplies = new Map(old?.replies.map(reply => [reply.id, reply]));
+    const nextReplies = new Map(thread.replies.map(reply => [reply.id, reply]));
+    if (nextReplies.size !== thread.replies.length) throw new ArticleInputError('Duplicate review reply.');
+    for (const [replyId, prior] of oldReplies) {
+      if (!nextReplies.has(replyId) && !(editor || prior.author.id === userId)) throw invalid();
+    }
+    for (const [replyId, reply] of nextReplies) {
+      const prior = oldReplies.get(replyId);
+      if (prior ? !same(prior.author, reply.author) || (!same(prior, reply) && !editor && prior.author.id !== userId)
+        : reply.author.id !== userId) throw invalid();
+    }
+  }
+}
+
 export function assertArticlePath(path: string, folder: 'editorial' | 'articles' = 'editorial') {
   if (typeof path !== 'string' || !path.endsWith('.md') || !new RegExp('^' + folder + '/[A-Za-z0-9][A-Za-z0-9_-]*\\.md$').test(path)) {
     throw new ArticleInputError('Invalid article path.');
@@ -123,14 +184,16 @@ export function canAccessEditorialDocument(content: string, actor: EditorialActo
  * The caller supplies a role lookup for the selected reviewer (including proxies).
  */
 export async function prepareEditorialDocument({
-  previous: old, proposed, actor, request, publishing = false, reviewerRoles,
+  previous: old, proposed, actor, request, publishing = false, overridePublication = false, fromPublished = false, reviewerRoles,
   now = new Date(), reviewSourceCommit,
 }: {
   previous: ArticleDocument | null;
   proposed: ArticleDocument;
   actor: EditorialActor;
-  request?: ReviewRequest;
+  request?: EditorialSaveRequest;
   publishing?: boolean;
+  overridePublication?: boolean;
+  fromPublished?: boolean;
   reviewerRoles: (userId: string) => Promise<string[]>;
   now?: Date;
   reviewSourceCommit?: string;
@@ -154,9 +217,26 @@ export async function prepareEditorialDocument({
   }
   const author = actor.roles.includes('author');
   const oldStatus = before.review_status || 'pitch';
-  let status = data.review_status || 'pitch';
-  if (!statuses.includes(status)) throw new ArticleInputError('Invalid review status.');
-  if (!old && !editor && (!author || status !== 'pitch')) throw new ArticleInputError('Only authors may create a pitch.');
+  if (request !== undefined && (!request || typeof request !== 'object')) throw new ArticleInputError('Invalid workflow action.');
+  const transition = request && 'action' in request ? request : undefined;
+  const review = request && 'kind' in request ? request : undefined;
+  const workflow = editorialWorkflow(old ? before : data, actor, { editor, saved: Boolean(old), fromPublished });
+  if (old && !canAccessEditorialMetadata(before, actor)) throw new ArticleInputError('You are not assigned to this article.', 403);
+  if (request && !transition && !review) throw new ArticleInputError('Invalid workflow action.');
+  if (!old && (!editor && !author || publishing || request)) throw new ArticleInputError('Save a pitch before changing its stage.');
+  const overrideStage = transition?.action === 'override' || overridePublication === true;
+  if (overrideStage && !workflow.override) throw new ArticleInputError('Only an administrator or editor-in-chief may override the stage of an assigned article.', 403);
+  if (fromPublished && transition?.action !== 'start_revision') throw new ArticleInputError('Start a private revision before updating a published article.');
+  if (publishing && (request || !overrideStage && !workflow.publish)) throw new ArticleInputError('Publish only a saved approved revision.');
+  if (!publishing && (data.review_status || 'pitch') !== oldStatus) throw new ArticleInputError('Use a workflow action to change the article stage.');
+  if (transition && transition.action !== 'override' &&
+    (!Object.hasOwn(transitionTargets, transition.action) || !workflow.transitions[transition.action])) {
+    throw new ArticleInputError('This workflow action is unavailable for your assignment or the saved stage.', 403);
+  }
+  let status = publishing ? 'published' : transition?.action === 'override' ? transition.status
+    : transition ? transitionTargets[transition.action] : oldStatus;
+  if ((publishing || transition) && !statuses.has(status)) throw new ArticleInputError('Invalid review status.');
+  if (!publishing && status === 'published' && status !== oldStatus) throw new ArticleInputError('Use the publication workflow to publish.');
 
   for (const key of editorialAssignmentFields) {
     const normalize = key === 'active_author' || key === 'assigned_editor' ? name : names;
@@ -167,13 +247,17 @@ export async function prepareEditorialDocument({
     }
     data[key] = next;
   }
-  const overrideStage = canOverrideEditorialStage(actor.roles) && Boolean(data.active_author);
-  if (!old && !overrideStage && !['pitch', 'drafting'].includes(status)) throw new ArticleInputError('Start with a pitch or draft.');
+  if (!old && data.active_author !== actor.userId) throw new ArticleInputError('Start a pitch as its proposer.');
+  if (transition?.action === 'start_revision' || transition?.action === 'accept') {
+    const activeAuthor = String(data.active_author);
+    const roles = activeAuthor === actor.userId ? actor.roles : activeAuthor ? await reviewerRoles(activeAuthor) : [];
+    if (!roles.includes('author')) throw new ArticleInputError('Assign an account with the author role first.');
+  }
   // Folder placement is editorial organization, not a medical review of the
   // article. Only responsible authors and editors can change it.
   for (const key of folderKeys) {
     if (same(data[key], before[key])) continue;
-    if (!editor && !(author && data.active_author === actor.userId)) {
+    if (!editor && !(workflow.editDraft || workflow.editPitch)) {
       throw new ArticleInputError('Only the active author or an editor may change virtual folders.');
     }
     const value = data[key];
@@ -204,6 +288,9 @@ export async function prepareEditorialDocument({
     const prior = names(before[key]);
     const next = names(data[key]);
     if (!editor && !same(prior, next)) throw new ArticleInputError('Only editors may change contribution credits.');
+    if (key === 'authors' && !workflow.creditAuthors && next.some(id => !prior.includes(id))) {
+      throw new ArticleInputError('Return the article to Drafting before adding author credit.');
+    }
     // Contributions survive changes of assignment; review credits are separate.
     data[key] = [...new Set([...prior, ...next])];
   }
@@ -232,22 +319,65 @@ export async function prepareEditorialDocument({
   let changed: boolean | undefined;
   const currentRevision = () => revision ??= articleRevisionFingerprint(body, data, authors);
   const revisionChanged = () => changed ??= !old || articleRevisionFingerprint(old.content, before) !== currentRevision();
-  const active = author && data.active_author === actor.userId;
-  const assignedReviewer = (actor.roles.includes('reviewer') && professionalAssignments.includes(actor.userId))
-    || (actor.roles.includes('student_reviewer') && studentAssignments.includes(actor.userId));
-  if (!editor && !active && !assignedReviewer) throw new ArticleInputError('You are not assigned to this article.');
-  if (!editor && !active && aiAssistanceDeclaration(data) !== aiAssistanceDeclaration(before)) {
-    throw new ArticleInputError('Only the active author or an editor may change the AI declaration.');
+  if (!old) {
+    const hasBody = !['', 'Begin writing your article here...'].includes(reviewSource(body));
+    const hasContentMetadata = Object.keys(data).some(key => !nonContentKeys.has(key)
+      && !aiDeclarationKeys.has(key) && !pitchFields.some(field => field === key)
+      && !(key === 'references' && same(data[key], []))
+      && !(key === 'snomed_links' && same(data[key], {})));
+    if (hasBody || hasContentMetadata) throw new ArticleInputError('Create the pitch before adding article content.');
   }
+  const declarationChanged = aiAssistanceDeclaration(data) !== aiAssistanceDeclaration(before);
   const normalizedDeclaration = normalizeAiAssistance(data);
   delete data.ai_assisted;
   Object.assign(data, normalizedDeclaration);
-  if (!editor && !active && revisionChanged()) throw new ArticleInputError('Reviewers may annotate an article but may not edit its content.');
-  if (!editor && status !== oldStatus && !(active && (
-    (oldStatus === 'accepted' && status === 'drafting')
-    || (oldStatus === 'drafting' && status === 'in_review')
-    || (oldStatus === 'in_review' && status === 'drafting')
-  ))) throw new ArticleInputError('This workflow transition requires an editor.');
+  const metadataChanged = (keys: readonly string[]) => keys.some(key => !same(before[key], data[key]));
+  const bodyLocked = !workflow.editDraft || overrideStage || publishing;
+  const savedBody = old && bodyLocked ? stripArticleTitle(old.content, before.title) : null;
+  const proposedBody = savedBody === null ? body : stripArticleTitle(body, data.title);
+  const bodyChanged = savedBody !== null && reviewSource(savedBody) !== reviewSource(proposedBody);
+  const commentChanged = !same(before.comments ?? [], data.comments ?? []);
+  if (!workflow.canReply && commentChanged) throw new ArticleInputError('Comments are read-only at this stage.', 403);
+  const annotationLocked = !workflow.canAnnotate || overrideStage || publishing || Boolean(review);
+  if (bodyChanged && annotationLocked &&
+    !same([...(savedBody ?? '').matchAll(articleCommentMark)].map(match => match[0]),
+      [...body.matchAll(articleCommentMark)].map(match => match[0]))) {
+    throw new ArticleInputError('Comment anchors are read-only at this stage.', 403);
+  }
+  if (workflow.status === 'in_review' && commentChanged) {
+    validateReviewComments(before.comments, data.comments, actor.userId, editor, workflow.canAnnotate);
+  }
+  if (old && bodyLocked) {
+    const comparison = { ...data };
+    if (workflow.editPitch && !overrideStage) {
+      for (const key of pitchFields) {
+        if (Object.hasOwn(before, key)) comparison[key] = before[key];
+        else delete comparison[key];
+      }
+    }
+    // Pitch details and safe comment marks are independent of the teaching text.
+    const comparableKeys = [...new Set([...Object.keys(before), ...Object.keys(comparison)])]
+      .filter(key => !nonContentKeys.has(key) && !aiDeclarationKeys.has(key));
+    const contentMetadataChanged = comparableKeys.some(key => key !== 'snomed_id' && !same(before[key], comparison[key]))
+      || String(before.snomed_id ?? '') !== String(comparison.snomed_id ?? '');
+    if ((declarationChanged && (!workflow.editPitch || overrideStage)) || contentMetadataChanged ||
+      (savedBody !== null && bodyChanged && !same(reviewBody(savedBody), reviewBody(proposedBody)))) {
+      throw new ArticleInputError('Article content is read-only at this stage. Only the active author may edit in Drafting.', 403);
+    }
+  }
+  if (review && (authors.includes(review.reviewer) || data.active_author === review.reviewer)) {
+    throw new ArticleInputError('Authors cannot review their own article.');
+  }
+  if (overrideStage || publishing || review || transition?.action === 'approve' || transition?.action === 'request_changes') {
+    const assignmentChanged = editorialAssignmentFields.some(key => {
+      const normalize = key === 'active_author' || key === 'assigned_editor' ? name : names;
+      return !same(normalize(before[key]), normalize(data[key]));
+    });
+    if (assignmentChanged || metadataChanged(folderKeys) || (commentChanged && transition?.action !== 'request_changes') ||
+      editorialCreditFields.some(key => !same(names(before[key]), names(data[key])))) {
+      throw new ArticleInputError('Save changes before applying this workflow action.');
+    }
+  }
 
   // Never trust client-supplied review history, dates or reviewer credits.
   const records = articleReviewHistory(before.review_history);
@@ -257,55 +387,43 @@ export async function prepareEditorialDocument({
     legacyRevisions ??= [legacyArticleRevisionFingerprint(body, data, authors), ...legacySnomedRevisionFingerprints(body, data, authors)];
     return legacyRevisions.includes(record.revision);
   };
-  if (request) {
-    if (!old || revisionChanged() || !['in_review', 'approved'].includes(oldStatus) || status !== oldStatus || publishing) {
+  if (review) {
+    if (!old || revisionChanged() || !workflow.recordReview || status !== oldStatus || publishing) {
       throw new ArticleInputError('Save the article in review before recording a review of that revision.');
     }
-    if (request.confirmed !== true || !['student', 'professional'].includes(request.kind)
-      || typeof request.reviewer !== 'string' || !editorialUserId.test(request.reviewer)) {
+    if (review.confirmed !== true || !['student', 'professional'].includes(review.kind)
+      || typeof review.reviewer !== 'string' || !editorialUserId.test(review.reviewer)) {
       throw new ArticleInputError('An explicit review confirmation is required.');
     }
-    const reviewer = request.reviewer;
+    const reviewer = review.reviewer;
     if (!editor && reviewer !== actor.userId) throw new ArticleInputError('Only an editor may record a proxy review.');
-    const assigned = request.kind === 'student' ? studentAssignments : professionalAssignments;
-    const priorAssigned = names(before[request.kind === 'student' ? 'assigned_student_reviewers' : 'assigned_reviewers']);
-    if (authors.includes(reviewer) || data.active_author === reviewer) throw new ArticleInputError('Authors cannot review their own article.');
+    const assigned = review.kind === 'student' ? studentAssignments : professionalAssignments;
+    const priorAssigned = names(before[review.kind === 'student' ? 'assigned_student_reviewers' : 'assigned_reviewers']);
     if (!assigned.includes(reviewer) || !priorAssigned.includes(reviewer)) throw new ArticleInputError('The reviewer must be assigned before recording review.');
-    const role = request.kind === 'student' ? 'student_reviewer' : 'reviewer';
+    const role = review.kind === 'student' ? 'student_reviewer' : 'reviewer';
     const roles = reviewer === actor.userId ? actor.roles : await reviewerRoles(reviewer);
     if (!roles.includes(role)) throw new ArticleInputError('The reviewer does not have the required review role.');
     const current = currentRevision();
-    if (!records.some(record => record.kind === request.kind && record.reviewer === reviewer && matchesCurrentReview(record))) {
-      const record: ReviewRecord = { reviewer, kind: request.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.userId };
+    if (!records.some(record => record.kind === review.kind && record.reviewer === reviewer && matchesCurrentReview(record))) {
+      const record: ReviewRecord = { reviewer, kind: review.kind, revision: current, reviewed_at: now.toISOString(), recorded_by: actor.userId };
       if (reviewSourceCommit && /^[a-f0-9]{40}$/.test(reviewSourceCommit)) record.source_commit = reviewSourceCommit;
       records.push(record);
     }
     status = 'approved';
   }
 
-  // A changed approved article returns to drafting; an old approval is never
-  // silently transferred to a modified revision.
   const currentReviews = records.filter(record => matchesCurrentReview(record)
     && !authors.includes(record.reviewer) && data.active_author !== record.reviewer);
   const formal = currentReviews.filter(record => record.kind === 'professional');
-  if (publishing) {
-    if (!editor || status !== 'published' || (!overrideStage && (oldStatus !== 'approved' || revisionChanged()))) {
-      throw new ArticleInputError('Publish only a saved approved revision.');
+  if (review || publishing || transition && ['in_review', 'approved'].includes(String(status))) {
+    if ((!overrideStage || review) && !authors.includes(String(data.active_author))) {
+      throw new ArticleInputError('Credit the responsible active author before submitting for review.');
     }
-  } else {
-    if (status === 'published') throw new ArticleInputError('Use the publication workflow to publish.');
-    if (status === 'approved' && oldStatus !== 'approved' && !request) {
-      if (!editor || (!overrideStage && (!old || oldStatus !== 'in_review' || revisionChanged()))) {
-        throw new ArticleInputError('An editor must approve the saved revision in review.');
-      }
+    if ((publishing || status !== oldStatus) && aiAssistanceDeclaration(data) === 'unknown') {
+      throw new ArticleInputError('Complete the AI declaration before submitting for review or publication.');
     }
-    if (oldStatus === 'approved' && !request && (!overrideStage || status === oldStatus) && revisionChanged()) status = 'drafting';
   }
-  if ((!overrideStage || request) && ['in_review', 'approved', 'published'].includes(status) && (!authors.length || !authors.includes(String(data.active_author)))) {
-    throw new ArticleInputError('Credit the responsible active author before submitting for review.');
-  }
-  if ((publishing || (status !== oldStatus && ['in_review', 'approved', 'published'].includes(status)))
-    && aiAssistanceDeclaration(data) === 'unknown') throw new ArticleInputError('Complete the AI declaration before submitting for review or publication.');
+
   data.review_status = status;
   data.review_history = records;
   data.student_reviewers = [...new Set(currentReviews.filter(record => record.kind === 'student').map(record => record.reviewer))];

@@ -11,7 +11,7 @@ jest.mock('@floating-ui/dom', () => ({
 }));
 
 export const source = stringifyArticleDocument('- Claim [@b; @a]. Repeat [@b].', {
-  title: 'Test', review_status: 'drafting', references: [{ id: 'a', text: 'First source' }, { id: 'b', text: 'Second source' }], comments: [],
+  title: 'Test', review_status: 'drafting', active_author: 'user_writer', references: [{ id: 'a', text: 'First source' }, { id: 'b', text: 'Second source' }], comments: [],
 });
 
 // jsdom has no layout engine; ProseMirror uses Range geometry when focusing.
@@ -27,4 +27,7 @@ afterAll(() => {
   if (rangeBounds) Object.defineProperty(Range.prototype, 'getBoundingClientRect', rangeBounds);
   else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  localStorage.clear();
+});

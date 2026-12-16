@@ -6,7 +6,7 @@ import { contributorIds } from '@/lib/editorial';
 import { editorialAssignmentFields, editorialCreditFields, editorialUserId } from '@/lib/editorial-access';
 import { conceptId } from '@/lib/terminology';
 
-const contentFields = ['title', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance', 'editorial_division', 'editorial_section', 'review_status'] as const;
+const contentFields = ['title', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance', 'editorial_division', 'editorial_section'] as const;
 type Metadata = Record<string, unknown>;
 
 // gray-matter exposes its safe YAML engine at runtime.
@@ -28,7 +28,6 @@ const schemas = {
   ai_assistance: z.enum(aiAssistanceValues).optional(),
   editorial_division: labels.optional(),
   editorial_section: labels.optional(),
-  review_status: z.string(),
   active_author: userId.or(z.literal('')).nullish(),
   assigned_editor: userId.or(z.literal('')).nullish(),
   assigned_student_reviewers: z.array(userId).optional(),

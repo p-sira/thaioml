@@ -5,7 +5,7 @@ import MarkdownIt from 'markdown-it';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import {
   assertArticlePath, assertExpectedRevision, draftFromPublished, prepareEditorialDocument, legacyArticleRevisionFingerprint,
-  type ReviewRequest,
+  type EditorialSaveRequest, type ReviewRequest,
 } from '@/lib/editorial-review';
 
 const editor: EditorialActor = { userId: 'user_sira', roles: ['author', 'editor', 'student_reviewer'] };
@@ -24,10 +24,10 @@ function edit(content: string, fields: Record<string, unknown>, body?: string) {
   const parsed = parseArticleDocument(content);
   return stringifyArticleDocument(body ?? parsed.content, { ...parsed.data, ...fields });
 }
-async function save(previous: string | null, proposed: string, actor = editor, request?: ReviewRequest, publishing = false) {
+async function save(previous: string | null, proposed: string, actor = editor, request?: EditorialSaveRequest, publishing = false, overridePublication = false) {
   const document = await prepareEditorialDocument({
     previous: previous ? parseArticleDocument(previous) : null,
-    proposed: parseArticleDocument(proposed), actor, request, publishing, reviewerRoles: roles, now,
+    proposed: parseArticleDocument(proposed), actor, request, publishing, overridePublication, reviewerRoles: roles, now,
   });
   return stringifyArticleDocument(document.content, document.data);
 }
@@ -46,20 +46,23 @@ describe('Editorial credits and review custody', () => {
     await expect(save(draft, edit(draft, { snomed_id: Number.MAX_SAFE_INTEGER + 1 }))).rejects.toThrow('quoted string');
   });
 
-  it('requires an explicit AI declaration for submission and preserves review credit when it is corrected', async () => {
+  it('requires author credit and an explicit AI declaration for submission', async () => {
     const draft = edit(initial, { review_status: 'drafting', ai_assistance: 'unknown' });
-    await expect(save(draft, edit(draft, { review_status: 'in_review' }))).rejects.toThrow('AI declaration');
-    await expect(save(draft, edit(draft, { ai_assistance: 'invented' }))).rejects.toThrow('valid AI declaration');
-    const submitted = await save(draft, edit(draft, { review_status: 'in_review', ai_assistance: 'ai_drafted' }));
-    const approved = await save(submitted, submitted, professor, professorRequest);
-    await expect(save(approved, edit(approved, { ai_assistance: 'assisted' }), professor)).rejects.toThrow('may change the AI declaration');
-    const corrected = parseArticleDocument(await save(approved, edit(approved, { ai_assistance: 'assisted' })));
-    expect(corrected.data).toMatchObject({ ai_assistance: 'assisted', review_status: 'approved', reviewers: ['user_prof'] });
+    const submit = { action: 'submit' } as const;
+    await expect(save(draft, draft, editor, submit)).rejects.toThrow('AI declaration');
+    await expect(save(draft, edit(draft, { ai_assistance: 'invented' }), editor, submit)).rejects.toThrow('valid AI declaration');
+    const submitted = await save(draft, edit(draft, { ai_assistance: 'ai_drafted' }, 'Teaching text.'), editor, submit);
+    expect(matter(submitted).data).toMatchObject({ review_status: 'in_review', ai_assistance: 'ai_drafted' });
+    await expect(save(submitted, edit(submitted, { ai_assistance: 'assisted' }), editor)).rejects.toThrow('read-only');
+    const uncredited = edit(draft, { authors: [], ai_assistance: 'none' });
+    await expect(save(uncredited, uncredited, editor, submit)).rejects.toThrow('Credit the responsible active author');
   });
+
   it('renders revisions only when a review or permission check needs them', async () => {
     const render = jest.spyOn(MarkdownIt.prototype, 'render');
     try {
-      const updated = await save(initial, edit(initial, {}, 'Updated teaching text.'));
+      const draft = edit(initial, { review_status: 'drafting' });
+      const updated = await save(draft, edit(draft, {}, 'Updated teaching text.'), editor, { action: 'submit' });
       expect(render).not.toHaveBeenCalled();
       await save(updated, updated, kk, studentRequest);
       expect(render).toHaveBeenCalledTimes(2);
@@ -76,7 +79,9 @@ describe('Editorial credits and review custody', () => {
     const migrated = edit(stored, {}, 'Original text.\n');
     const saved = parseArticleDocument(await save(stored, migrated));
     expect(saved.data).toMatchObject({ review_status: 'approved', student_reviewers: ['user_kk'], review_history: [{ revision: legacy }] });
-    const changed = parseArticleDocument(await save(migrated, edit(migrated, { title: 'Another title' })));
+    await expect(save(migrated, edit(migrated, { title: 'Another title' }))).rejects.toThrow('read-only');
+    const returned = await save(migrated, migrated, editor, { action: 'request_changes' });
+    const changed = parseArticleDocument(await save(returned, edit(returned, { title: 'Another title' })));
     expect(changed.data).toMatchObject({ review_status: 'drafting', student_reviewers: [] });
   });
 
@@ -84,7 +89,8 @@ describe('Editorial credits and review custody', () => {
     const approved = await save(initial, initial, kk, studentRequest);
     await expect(save(approved, edit(approved, { synonyms: ['Valid', 123] }))).rejects.toThrow('Synonyms');
     await expect(save(approved, edit(approved, { snomed_links: { Invalid: 'bad' } }))).rejects.toThrow('Invalid terminology mapping');
-    const changed = await save(approved, edit(approved, { synonyms: ['ABC'], snomed_links: { ABC: '123 | A concept' } }));
+    const returned = await save(approved, approved, editor, { action: 'request_changes' });
+    const changed = await save(returned, edit(returned, { synonyms: ['ABC'], snomed_links: { ABC: '123 | A concept' } }));
     expect(matter(changed).data).toMatchObject({ review_status: 'drafting', student_reviewers: [], review_history: [{ reviewer: 'user_kk' }] });
   });
   it('uses saved section labels to authorize editorial decisions on an existing draft', async () => {
@@ -93,12 +99,11 @@ describe('Editorial credits and review custody', () => {
       scope: { divisions: [], sections: ['Medicine / Cardiology'] },
     };
     const labeled = edit(initial, { editorial_division: ['Medicine'], editorial_section: ['Medicine / Cardiology'] });
-    const approval = edit(labeled, { review_status: 'approved' });
     await expect(save(initial, labeled, actor)).rejects.toThrow('gain editorial access');
-    await expect(save(labeled, approval, actor)).resolves.toContain('review_status: approved');
+    await expect(save(labeled, labeled, actor, { action: 'approve' })).resolves.toContain('review_status: approved');
 
     const pediatric = edit(initial, { editorial_division: ['Pediatrics'], editorial_section: ['Pediatrics / Cardiology'] });
-    await expect(save(pediatric, edit(pediatric, { review_status: 'approved' }), actor)).rejects.toThrow('requires an editor');
+    await expect(save(pediatric, pediatric, actor, { action: 'approve' })).rejects.toThrow('workflow action');
   });
 
   it('approves and permits publication after student review, preserving the review in history when the student becomes a co-author', async () => {
@@ -108,10 +113,11 @@ describe('Editorial credits and review custody', () => {
     const studentPublished = await save(student, edit(student, { review_status: 'published' }), editor, undefined, true);
     expect(matter(studentPublished).data).toMatchObject({ review_status: 'published', student_reviewers: ['user_kk'], reviewers: [] });
     expect(matter(studentPublished).data.last_medical_review).toBeUndefined();
-    const expanded = await save(student, edit(student, { authors: ['user_kk'], active_author: 'user_kk', review_status: 'drafting' },
-      '# Bacteria\n\nExpanded teaching text.\n'));
+    const returned = await save(student, student, editor, { action: 'request_changes' });
+    const reassigned = await save(returned, edit(returned, { authors: ['user_kk'], active_author: 'user_kk' }));
+    const expanded = await save(reassigned, edit(reassigned, {}, '# Bacteria\n\nExpanded teaching text.\n'), kk);
     expect(matter(expanded).data).toMatchObject({ authors: ['user_sira', 'user_kk'], editors: ['user_kk'], assigned_student_reviewers: [], student_reviewers: [], reviewers: [], review_history: [{ reviewer: 'user_kk' }] });
-    const submitted = await save(expanded, edit(expanded, { review_status: 'in_review' }), kk);
+    const submitted = await save(expanded, expanded, kk, { action: 'submit' });
     const reviewed = await save(submitted, submitted, professor, professorRequest);
     expect(matter(reviewed).data).toMatchObject({
       authors: ['user_sira', 'user_kk'], editors: ['user_kk'], student_reviewers: [], reviewers: ['user_prof'],
@@ -122,16 +128,27 @@ describe('Editorial credits and review custody', () => {
     expect(matter(draftFromPublished(published)).data.review_status).toBe('drafting');
   });
 
+  it('adds a qualified confirmation to an editorially ready revision after student review', async () => {
+    const student = await save(initial, initial, kk, studentRequest);
+    const ready = await save(student, student, professor, professorRequest);
+    expect(matter(ready).data).toMatchObject({
+      review_status: 'approved', student_reviewers: [kk.userId], reviewers: [professor.userId],
+      last_medical_review: '2026-12-12',
+    });
+  });
+
   it('records a qualified proxy, invalidates review on content or author changes, and ignores forged credits and dates', async () => {
     const reviewed = await save(initial, initial, editor, professorRequest);
     expect(matter(reviewed).data.review_history[0]).toMatchObject({ reviewer: 'user_prof', recorded_by: 'user_sira' });
     const forged = edit(reviewed, { reviewers: ['fake'], last_medical_review: '2099-01-01', review_history: [] });
     expect(matter(await save(reviewed, forged)).data).toMatchObject({ reviewers: ['user_prof'], last_medical_review: '2026-12-12' });
-    const changed = await save(reviewed, edit(reviewed, { references: [{ id: 'new', text: 'new source' }] }));
+    const returned = await save(reviewed, reviewed, editor, { action: 'request_changes' });
+    const changed = await save(returned, edit(returned, { references: [{ id: 'new', text: 'new source' }] }));
     expect(matter(changed).data).toMatchObject({ review_status: 'drafting', reviewers: [], review_history: [{ reviewer: 'user_prof' }] });
     expect(matter(changed).data.last_medical_review).toBeUndefined();
-    await expect(save(reviewed, edit(reviewed, { review_status: 'published', title: 'Different title' }), editor, undefined, true)).rejects.toThrow('approved revision');
-    const credited = await save(reviewed, edit(reviewed, { authors: ['user_sira', 'user_kk'] }));
+    await expect(save(reviewed, edit(reviewed, { review_status: 'published', title: 'Different title' }), editor, undefined, true)).rejects.toThrow('read-only');
+    await expect(save(reviewed, edit(reviewed, { authors: ['user_sira', 'user_kk'] }))).rejects.toThrow('Return the article to Drafting');
+    const credited = await save(returned, edit(returned, { authors: ['user_sira', 'user_kk'] }));
     expect(matter(credited).data).toMatchObject({ review_status: 'drafting', reviewers: [] });
   });
 
@@ -150,9 +167,10 @@ describe('Editorial credits and review custody', () => {
     expect(revisedBody).not.toEqual(previous.content);
     expect(revisedBody).toContain('>**Drug**</span>');
     const revised = edit(reviewed, {}, revisedBody);
-    await expect(save(reviewed, revised, professor)).rejects.toThrow('may not edit');
-    await expect(save(reviewed, edit(revised, { review_status: 'published' }), editor, undefined, true)).rejects.toThrow('approved revision');
-    const saved = parseArticleDocument(await save(reviewed, revised));
+    await expect(save(reviewed, revised, professor)).rejects.toThrow('read-only');
+    await expect(save(reviewed, edit(revised, { review_status: 'published' }), editor, undefined, true)).rejects.toThrow('read-only');
+    const returned = await save(reviewed, reviewed, editor, { action: 'request_changes' });
+    const saved = parseArticleDocument(await save(returned, edit(returned, {}, revisedBody)));
     expect(saved.data).toMatchObject({ review_status: 'drafting', reviewers: [], student_reviewers: [] });
     expect(saved.data.last_medical_review).toBeUndefined();
     expect(saved.data.review_history).toEqual(previous.data.review_history);
@@ -167,51 +185,80 @@ describe('Editorial credits and review custody', () => {
     await expect(save(wrong, wrong, editor, { kind: 'professional', reviewer: 'user_kk', confirmed: true })).rejects.toThrow('required review role');
     const self = edit(initial, { authors: ['user_sira', 'user_kk'] });
     await expect(save(self, self, editor, studentRequest)).rejects.toThrow('Authors cannot review');
-    await expect(save(initial, edit(initial, { review_status: 'approved' }), kk)).rejects.toThrow('requires an editor');
+    await expect(save(initial, edit(initial, { review_status: 'approved' }), kk)).rejects.toThrow('workflow action');
     await expect(save(initial, edit(initial, { authors: ['user_sira', 'user_kk'] }), kk)).rejects.toThrow('contribution credits');
-    await expect(save(initial, edit(initial, {}, 'New clinical text'), professor)).rejects.toThrow('may not edit');
-    await expect(save(initial, edit(initial, {}, 'New clinical text'), editor, professorRequest)).rejects.toThrow('Save the article');
+    await expect(save(initial, edit(initial, {}, 'New clinical text'), professor)).rejects.toThrow('read-only');
+    await expect(save(initial, edit(initial, {}, 'New clinical text'), editor, professorRequest)).rejects.toThrow('read-only');
   });
 
   it('allows an editor to approve and publish without review credit', async () => {
     const actor = editor;
     const unreviewed = edit(initial, { assigned_reviewers: [], assigned_student_reviewers: [] });
-    const approved = await save(unreviewed, edit(unreviewed, { review_status: 'approved' }), actor);
+    const approved = await save(unreviewed, unreviewed, actor, { action: 'approve' });
     expect(matter(approved).data).toMatchObject({ review_status: 'approved', review_history: [], student_reviewers: [], reviewers: [] });
     expect(matter(approved).data.last_medical_review).toBeUndefined();
     const published = await save(approved, edit(approved, { review_status: 'published' }), actor, undefined, true);
     expect(matter(published).data).toMatchObject({ review_status: 'published', review_history: [], student_reviewers: [], reviewers: [] });
     expect(matter(published).data.last_medical_review).toBeUndefined();
-    await expect(save(unreviewed, edit(unreviewed, { review_status: 'approved' }, 'Changed content'), actor)).rejects.toThrow('saved revision');
+    await expect(save(unreviewed, edit(unreviewed, {}, 'Changed content'), actor, { action: 'approve' })).rejects.toThrow('read-only');
     await expect(save(unreviewed, edit(unreviewed, { review_status: 'published' }), actor, undefined, true)).rejects.toThrow('approved revision');
-    await expect(save(approved, edit(approved, { review_status: 'published' }), { userId: 'user_sira', roles: ['author'] }, undefined, true)).rejects.toThrow('requires an editor');
-    const changed = await save(approved, edit(approved, {}, 'Changed content'), actor);
-    expect(matter(changed).data.review_status).toBe('drafting');
+    await expect(save(approved, edit(approved, { review_status: 'published' }), { userId: 'user_sira', roles: ['author'] }, undefined, true)).rejects.toThrow('approved revision');
+    await expect(save(approved, edit(approved, {}, 'Changed content'), actor)).rejects.toThrow('read-only');
   });
 
   it.each(['admin', 'editor_in_chief'])('allows %s to move an assigned article between any stages without creating credits', async (role) => {
     const actor = { userId: 'user_admin', roles: [role] };
-    const stages = ['pitch', 'accepted', 'drafting', 'in_review', 'approved'];
+    const stages = ['pitch', 'accepted', 'drafting', 'in_review', 'approved'] as const;
     const assigned = edit(initial, { authors: [], assigned_reviewers: [], assigned_student_reviewers: [] });
     for (const from of stages) {
       const previous = edit(assigned, { review_status: from });
-      for (const to of [...stages, 'published']) {
-        const result = await save(previous, edit(previous, { review_status: to }), actor, undefined, to === 'published');
-        expect(matter(result).data).toMatchObject({ review_status: to, authors: [], reviewers: [], student_reviewers: [], review_history: [] });
+      for (const status of stages) {
+        const result = await save(previous, previous, actor, { action: 'override', status });
+        expect(matter(result).data).toMatchObject({ review_status: status, authors: [], reviewers: [], student_reviewers: [], review_history: [] });
       }
+      const published = await save(previous, previous, actor, undefined, true, true);
+      expect(matter(published).data).toMatchObject({ review_status: 'published', authors: [], reviewers: [] });
     }
     const pitch = edit(assigned, { review_status: 'pitch' });
-    const approved = await save(pitch, edit(pitch, { review_status: 'approved' }, 'New content'), actor);
-    expect(matter(approved).data.review_status).toBe('approved');
-    expect(matter(await save(approved, edit(approved, { review_status: 'accepted' }, 'Changed content'), actor)).data.review_status).toBe('accepted');
-    expect(matter(await save(null, edit(pitch, { review_status: 'published' }), actor, undefined, true)).data.review_status).toBe('published');
+    await expect(save(pitch, edit(pitch, {}, 'New content'), actor, { action: 'override', status: 'approved' })).rejects.toThrow('read-only');
+    await expect(save(null, pitch, actor, undefined, true, true)).rejects.toThrow('Save a pitch');
     const unassigned = edit(pitch, { active_author: '' });
-    await expect(save(unassigned, edit(unassigned, { review_status: 'approved' }), actor)).rejects.toThrow();
-    await expect(save(unassigned, edit(unassigned, { review_status: 'published' }), actor, undefined, true)).rejects.toThrow();
+    await expect(save(unassigned, unassigned, actor, { action: 'override', status: 'approved' })).rejects.toThrow('assigned article');
+    await expect(save(unassigned, unassigned, actor, undefined, true, true)).rejects.toThrow('assigned article');
+  });
+
+  it('hands a saved pitch to its assigned author and locks the content on submission', async () => {
+    const pitch = stringifyArticleDocument('', { title: 'New article', active_author: kk.userId, review_status: 'pitch' });
+    const saved = await save(null, pitch, kk);
+    const accepted = await save(saved, saved, editor, { action: 'accept' });
+    await expect(save(accepted, accepted, editor, { action: 'start_drafting' })).rejects.toThrow('workflow action');
+    const drafting = await save(accepted, accepted, kk, { action: 'start_drafting' });
+    const content = edit(drafting, { ai_assistance: 'none' }, 'Author content.');
+    await expect(save(drafting, content, editor)).rejects.toThrow('read-only');
+    const credited = await save(drafting, edit(drafting, { authors: [kk.userId], assigned_reviewers: [professor.userId] }));
+    const submitted = await save(credited, edit(credited, { ai_assistance: 'none' }, 'Author content.'), kk, { action: 'submit' });
+    await expect(save(submitted, edit(submitted, {}, 'Changed content.'), kk)).rejects.toThrow('read-only');
+    await expect(save(submitted, edit(submitted, {}, '    Author content.'), professor)).rejects.toThrow('read-only');
+    await expect(save(submitted, submitted, kk, { action: 'request_changes' })).rejects.toThrow('workflow action');
+    const annotated = edit(submitted, { comments: [{
+      id: 'comment_feedback', author: { id: professor.userId, name: 'Reviewer', username: 'reviewer' },
+      createdAt: now.toISOString(), content: 'Clarify this wording.', status: 'open', replies: [],
+    }] }, '<mark data-comment-id="comment_feedback">Author content.</mark>');
+    await expect(save(submitted, annotated, kk)).rejects.toThrow('Comment anchors are read-only');
+    const returned = await save(submitted, annotated, professor, { action: 'request_changes' });
+    expect(parseArticleDocument(returned).data).toMatchObject({
+      review_status: 'drafting', comments: [{ content: 'Clarify this wording.' }], review_history: [],
+    });
+    const resubmitted = await save(returned, returned, kk, { action: 'submit' });
+    const reviewed = await save(resubmitted, resubmitted, professor, professorRequest);
+    await expect(save(reviewed, reviewed, editor, undefined, true)).resolves.toContain('review_status: published');
   });
 
   it('allows editorial annotation and reassignment without attributing review to assignees', async () => {
-    const annotated = edit(initial, { comments: [{ id: 'comment_123' }] },
+    const annotated = edit(initial, { comments: [{
+      id: 'comment_123', author: { id: professor.userId, name: 'Reviewer', username: 'reviewer' },
+      createdAt: now.toISOString(), content: 'Reviewer comment.', status: 'open', replies: [],
+    }] },
       '# Bacteria\n\n<mark data-comment-id="comment_123">Original text.</mark>\n');
     const saved = await save(initial, annotated, professor);
     expect(matter(saved).data).toMatchObject({ student_reviewers: [], reviewers: [], review_history: [] });

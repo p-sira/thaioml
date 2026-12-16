@@ -1,4 +1,4 @@
-import { sampleMarkdown, mockCurrentUser } from './editor-fixtures';
+import { authorMarkdown, mockCurrentUser } from './editor-fixtures';
 import '@testing-library/jest-dom';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Editor from '@/components/cms/Editor';
@@ -11,8 +11,8 @@ import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-do
 describe('Editor content and interface', () => {
   it('transfers the visible article section between rich text and Markdown', () => {
     const body = 'Introduction.\n\n<!-- A source-only comment. -->\n\n## Evaluation\n\nEvaluation text.\n\n## Treatment\n\nTreatment text.\n';
-    const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting' });
-    const { container } = render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id });
+    const { container } = render(<Editor initialContent={source} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const rich = container.querySelector('.ProseMirror')!;
     const scroller = rich.closest<HTMLElement>('.overflow-y-auto')!;
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
@@ -45,7 +45,7 @@ describe('Editor content and interface', () => {
   });
 
   it('edits the shared title from either location and saves it only in frontmatter', async () => {
-    const { container } = render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const { container } = render(<Editor initialContent={authorMarkdown} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const heading = screen.getByLabelText('Article heading');
     const metadata = screen.getByLabelText('Title');
     expect(container.querySelector('.ProseMirror h1')).toBeNull();
@@ -61,16 +61,16 @@ describe('Editor content and interface', () => {
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1));
     const saved = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
     expect(saved.data.title).toBe('Essential hypertension');
-    expect(saved.content).toBe(parseArticleDocument(sampleMarkdown).content.replace('# Management of Essential Hypertension\n\n', ''));
+    expect(saved.content).toBe(parseArticleDocument(authorMarkdown).content.replace('# Management of Essential Hypertension\n\n', ''));
   });
 
   it('renders automatic mappings without rewriting Markdown and removes all occurrences together', async () => {
     const body = '# MS\n\nMS, **MS**, MS disease, MSs, ms, Self, `MS`, [MS](/existing).\n';
     const source = stringifyArticleDocument(body, {
-      title: 'Draft', review_status: 'drafting', snomed_id: '789',
+      title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id, snomed_id: '789',
       snomed_links: { MS: '123 | Multiple sclerosis', 'MS disease': '456 | Other concept', Self: '789 | Self' },
     });
-    const { container } = render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const { container } = render(<Editor initialContent={source} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const occurrences = () => container.querySelectorAll('.ProseMirror [data-snomed-mapping="MS"]');
     await waitFor(() => expect(occurrences()).toHaveLength(2));
     expect(occurrences()[0]).toHaveAttribute('title', 'Multiple sclerosis (SNOMED CT 123)');
@@ -94,7 +94,7 @@ describe('Editor content and interface', () => {
         { id: '456', term: 'Second', fsn: 'Second (procedure)' },
       ],
     });
-    render(<Editor initialContent={sampleMarkdown} filePath="editorial/hypertension.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} filePath="editorial/hypertension.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Metadata' }));
     const input = screen.getByLabelText('SNOMED Concept ID');
     fireEvent.click(screen.getByTitle('Auto-suggest SNOMED ID based on Title'));
@@ -108,9 +108,9 @@ describe('Editor content and interface', () => {
   it.each(['', '\n'])('edits and saves the exact Markdown body with separator %j', async separator => {
     const body = '# Heading\n\nA **bold** claim [@ref-2026].\n\n<!-- Keep this comment. -->\n';
     const source = stringifyArticleDocument(separator + body, {
-      title: 'Draft', review_status: 'drafting', references: [{ id: 'ref-2026', text: 'Reference text' }], snomed_links: { hypertension: '38341003' },
+      title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id, references: [{ id: 'ref-2026', text: 'Reference text' }], snomed_links: { hypertension: '38341003' },
     });
-    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const toggle = screen.getByRole('button', { name: 'Markdown' });
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -144,7 +144,7 @@ describe('Editor content and interface', () => {
   });
 
   it('validates citations in the raw source and respects read-only roles', async () => {
-    const { unmount } = render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const { unmount } = render(<Editor initialContent={authorMarkdown} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nMissing [@unknown].\n' } }));
@@ -153,22 +153,22 @@ describe('Editor content and interface', () => {
     expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
     unmount();
 
-    render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isStudentReviewer currentUser="user_student" />);
+    render(<Editor initialContent={authorMarkdown} filePath="editorial/test.md" isStudentReviewer currentUser="user_student" />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const raw = screen.getByLabelText('Article Markdown');
     expect(raw).toHaveAttribute('contenteditable', 'false');
     expect(EditorView.findFromDOM(raw)!.state.facet(EditorState.readOnly)).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Advanced Markdown' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Advanced Markdown' })).toBeDisabled();
   });
 
   it('applies editor YAML to the working article and restores the sidebar and body editor', async () => {
     const metadata = {
-      title: 'Draft', review_status: 'drafting', active_author: 'user_author', snomed_id: '123',
+      title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id, snomed_id: '123',
       authors: ['user_author'], review_history: [], custom: 'preserved',
       references: [{ id: 'ref-2026', text: 'Reference text' }],
     };
     const body = 'Body text. [@ref-2026]\n';
-    render(<Editor initialContent={stringifyArticleDocument(body, metadata)} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={stringifyArticleDocument(body, metadata)} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     expect(screen.queryByRole('button', { name: 'Advanced Markdown' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const advanced = screen.getByRole('button', { name: 'Advanced Markdown' });
@@ -178,7 +178,7 @@ describe('Editor content and interface', () => {
     expect(screen.queryByRole('button', { name: /article details/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: 'Article details' })).not.toBeInTheDocument();
     const yaml = screen.getByLabelText('Editable frontmatter (YAML)') as HTMLTextAreaElement;
-    expect(yaml.value).toContain('active_author: user_author');
+    expect(yaml.value).toContain(`active_author: ${mockCurrentUser.id}`);
     expect(yaml.value).toContain("snomed_id: '123'");
     expect(yaml.value).not.toMatch(/review_history|custom|references/);
     const original = yaml.value;
@@ -216,18 +216,18 @@ describe('Editor content and interface', () => {
     fireEvent.change(yaml, { target: { value: original + '\nactive_author: user_other' } });
     fireEvent.click(apply);
     expect(screen.getByRole('alert')).toHaveTextContent('You cannot edit "active_author"');
-    fireEvent.change(yaml, { target: { value: original.replace('drafting', 'published') } });
+    fireEvent.change(yaml, { target: { value: original + '\nreview_status: published' } });
     fireEvent.click(apply);
-    expect(screen.getByRole('alert')).toHaveTextContent('This review status is unavailable');
+    expect(screen.getByRole('alert')).toHaveTextContent('You cannot edit "review_status"');
     fireEvent.click(screen.getByRole('button', { name: 'Discard YAML edits' }));
     expect(yaml).toHaveValue(original);
   });
 
   it('inserts citations from the Markdown sidebar into the live source', () => {
     const source = stringifyArticleDocument('One claim.\n', {
-      title: 'Draft', review_status: 'drafting', references: [{ id: 'ref-2026', text: 'Reference text' }],
+      title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id, references: [{ id: 'ref-2026', text: 'Reference text' }],
     });
-    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ selection: { anchor: 'One claim'.length } }));
@@ -250,7 +250,7 @@ describe('Editor content and interface', () => {
     } as unknown as MediaQueryList));
 
     try {
-      render(<Editor initialContent={sampleMarkdown} filePath="editorial/hypertension.md" isEditor currentUser={mockCurrentUser} />);
+      render(<Editor initialContent={authorMarkdown} filePath="editorial/hypertension.md" isEditor isAuthor currentUser={mockCurrentUser} />);
       const expand = await screen.findByRole('button', { name: 'Expand article details' });
       expect(expand).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByRole('complementary', { name: 'Article details' })).not.toBeInTheDocument();

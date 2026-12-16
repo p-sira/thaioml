@@ -77,7 +77,7 @@ import {
 } from "./extensions/SlashCommand";
 import { CommentMark } from "./extensions/CommentMark";
 import { preserveCommentMarkdown } from "./preserve-comment-markdown";
-import { articleCommentMark } from "@/lib/article-comment-markdown";
+import { articleCommentMark, stripArticleCommentMarks } from "@/lib/article-comment-markdown";
 import UserAutocomplete from "./UserAutocomplete";
 import CommentsSidebar from "./comments/CommentsSidebar";
 import LinkDialog from "./LinkDialog";
@@ -149,15 +149,20 @@ import {
   type ArticleReference,
 } from "@/lib/citations";
 import {
+  ARTICLE_STATUSES,
   contributorIds,
   latestArticleReview,
   type ReviewKind,
   type ReviewRecord,
 } from "@/lib/editorial";
 import {
+  canEditEditorialMetadata,
+  type EditorialActor,
   editorialAssignmentFields,
   editorialCreditFields,
 } from "@/lib/editorial-access";
+import type { EditorialSaveRequest } from "@/lib/editorial-review";
+import { editorialWorkflow, type ArticleStatus, type TransitionAction } from "@/lib/editorial-workflow";
 import type { ArticlePublication } from "@/lib/article-publication";
 import {
   HighlightPickerDropdown,
@@ -402,6 +407,10 @@ function initialTreatmentDetailsError(
   }
 }
 
+function studioSaveTime() {
+  return performance.now();
+}
+
 interface EditorProps {
   initialContent: string;
   initialSha?: string | null;
@@ -411,6 +420,7 @@ interface EditorProps {
   publication?: ArticlePublication;
   filePath: string;
   isEditor?: boolean;
+  actor?: EditorialActor;
   canOverrideStage?: boolean;
   isAuthor?: boolean;
   isReviewer?: boolean;
@@ -424,10 +434,11 @@ export default function Editor({
   initialSha = null,
   initialPublishedSha = null,
   initialMediaRevision = null,
-  initialIsStaged = false,
+  initialIsStaged = Boolean(initialSha),
   publication,
   filePath,
-  isEditor = false,
+  isEditor: initialEditor = false,
+  actor,
   canOverrideStage = false,
   isAuthor = false,
   isReviewer = false,
@@ -499,6 +510,7 @@ export default function Editor({
   const [reviewKind, setReviewKind] = useState<ReviewKind>("professional");
   const [reviewer, setReviewer] = useState("");
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const [overrideStatus, setOverrideStatus] = useState<ArticleStatus | "">("");
 
   // Normalize currentUser into CurrentUserInfo object
   const normalizedUser: CurrentUserInfo = useMemo(() => {
@@ -508,7 +520,7 @@ export default function Editor({
         name: currentUser.name || currentUser.username || "Anonymous",
         username: currentUser.username?.toLowerCase() || "anonymous",
         avatar: currentUser.avatar || "",
-        role: currentUser.role || (isEditor ? "editor" : "author"),
+        role: currentUser.role || (initialEditor ? "editor" : "author"),
       };
     }
     const username = (currentUser as string)?.toLowerCase() || "anonymous";
@@ -517,9 +529,9 @@ export default function Editor({
       name: username,
       username: username,
       avatar: "",
-      role: isEditor ? "editor" : "author",
+      role: initialEditor ? "editor" : "author",
     };
-  }, [currentUser, isEditor]);
+  }, [currentUser, initialEditor]);
 
   // Parse containers outside TipTap; malformed storage must never enter the editor.
   const [initialDocument] = useState(() =>
@@ -575,15 +587,20 @@ export default function Editor({
       setSelectedContributors((labels) => ({ ...labels, [id]: name })),
   };
 
-  const canEditContent =
-    isEditor ||
-    (isAuthor &&
-      contributorIds(frontmatter.active_author).includes(normalizedUser.id));
-  const canEditBody =
-    canEditContent &&
-    frontmatter.review_status !== "pitch" &&
-    !isSaving &&
-    !diffMode;
+  const fromPublished = Boolean(savedSha && !isStaged);
+  const isEditor = actor ? canEditEditorialMetadata(savedDocument.data, actor) : initialEditor;
+  const workflow = editorialWorkflow(savedDocument.data, actor ?? {
+    userId: normalizedUser.id,
+    roles: [
+      ...(isAuthor ? ["author"] : []),
+      ...(isReviewer ? ["reviewer"] : []),
+      ...(isStudentReviewer ? ["student_reviewer"] : []),
+      ...(canOverrideStage ? ["editor_in_chief"] : []),
+    ],
+  }, { editor: isEditor, saved: Boolean(savedSha && isStaged), fromPublished });
+  const canEditContent = workflow.editDraft || workflow.editPitch;
+  const canManageFolders = canEditContent || workflow.manageAssignments;
+  const canEditBody = workflow.editDraft && !isSaving && !diffMode;
   const editorialSections = editorialFolderValues(
     frontmatter.editorial_section,
   );
@@ -1027,7 +1044,7 @@ export default function Editor({
 
   // Trigger creating a comment from current selection
   const handleTriggerAddComment = useCallback(() => {
-    if (!editor || isSaving || !richMode) return;
+    if (!editor || isSaving || !richMode || !workflow.canAnnotate) return;
     const { from, to } = editor.state.selection;
     const selectedText = editor.state.doc.textBetween(from, to, " ");
     if (!selectedText.trim()) {
@@ -1042,7 +1059,7 @@ export default function Editor({
     setPendingComment({ highlightedText: selectedText });
     setSidebarTab("comments");
     setIsSidebarOpen(true);
-  }, [editor, isSaving, richMode, setIsSidebarOpen]);
+  }, [editor, isSaving, richMode, setIsSidebarOpen, workflow.canAnnotate]);
 
   // Keyboard shortcut Ctrl/Cmd+Alt+M to add comment on selection
   useEffect(() => {
@@ -1134,13 +1151,10 @@ export default function Editor({
       "last_medical_review",
       "contributor_names",
       "media_inventory",
+      "review_status",
+      ...editorialAssignmentFields,
+      ...editorialCreditFields,
     ];
-    if (!isEditor)
-      retainedFields.push(
-        ...editorialAssignmentFields,
-        ...editorialCreditFields,
-        "review_status",
-      );
     for (const key of retainedFields) {
       if (Object.hasOwn(savedDocument.data, key))
         data[key] = savedDocument.data[key];
@@ -1178,11 +1192,18 @@ export default function Editor({
       diffMode ||
       hasUnsavedChanges ||
       hasMetadataDraft ||
-      !editor
+      !editor ||
+      (!workflow.editDraft && !workflow.canReply && !workflow.editPitch)
     )
       return;
     try {
       const { data } = parseArticleDocument(draft.metadata);
+      if (!workflow.editDraft && (!workflow.editPitch || draft.body !== body) &&
+        (JSON.stringify({ ...data, comments: undefined }) !== JSON.stringify({ ...savedDocument.data, comments: undefined }) ||
+          (!workflow.canAnnotate && draft.body !== body) ||
+          stripArticleCommentMarks(draft.body) !== stripArticleCommentMarks(body))) {
+        throw new Error("The saved article is read-only.");
+      }
       applyWorkingDocument({ data, content: draft.body });
       browserDrafts.markRestored(draft);
     } catch {
@@ -1193,7 +1214,7 @@ export default function Editor({
   }
 
   const canImportMarkdown =
-    canEditContent &&
+    workflow.editDraft &&
     !isSaving &&
     !isLinking &&
     !isSuggesting &&
@@ -1210,7 +1231,6 @@ export default function Editor({
   function importMarkdown({ data, content }: ArticleDocument) {
     if (!canImportMarkdown)
       throw new Error("Finish or save your open edits before importing.");
-    if (data.review_status === "published") data.review_status = "drafting";
     applyWorkingDocument({ data, content });
   }
 
@@ -1306,9 +1326,9 @@ export default function Editor({
   const activeAuthorCredited = contributorIds(frontmatter.authors).includes(
     contributorIds(frontmatter.active_author)[0],
   );
+  const declarationComplete = aiAssistanceDeclaration(frontmatter) !== "unknown";
   const canRecordReview =
-    isStaged &&
-    Boolean(savedSha) &&
+    workflow.recordReview &&
     !hasUnsavedChanges &&
     !isSaving &&
     !saveConflict &&
@@ -1317,7 +1337,7 @@ export default function Editor({
     Boolean(selectedReviewer) &&
     reviewConfirmed &&
     activeAuthorCredited &&
-    ["in_review", "approved"].includes(frontmatter.review_status);
+    (workflow.status === "approved" || declarationComplete);
   const canRejectRevision =
     isEditor &&
     isStaged &&
@@ -1328,44 +1348,31 @@ export default function Editor({
     !isLinking &&
     !isSuggesting;
 
-  function reviewStageAvailability(
-    data: Record<string, unknown>,
-    dirty: boolean,
-  ) {
-    const savedStatus = savedDocument.data.review_status;
-    const author = contributorIds(data.active_author)[0];
-    const overrideStage = isEditor && canOverrideStage && Boolean(author);
-    const declared = aiAssistanceDeclaration(data) !== "unknown";
-    return {
-      pitch: isEditor,
-      accepted: isEditor,
-      drafting:
-        isEditor || ["accepted", "drafting", "in_review"].includes(savedStatus),
-      in_review:
-        declared &&
-        (overrideStage ||
-          (contributorIds(data.authors).includes(author) &&
-            (isEditor || ["drafting", "in_review"].includes(savedStatus)))),
-      approved:
-        declared &&
-        (overrideStage ||
-          savedStatus === "approved" ||
-          (isEditor &&
-            isStaged &&
-            Boolean(savedSha) &&
-            savedStatus === "in_review" &&
-            (!dirty || frontmatter.review_status === "approved"))),
-      published:
-        declared &&
-        (overrideStage ||
-          (isEditor &&
-            isStaged &&
-            savedStatus === "approved" &&
-            (!dirty || frontmatter.review_status === "published"))),
-    };
-  }
-
-  const reviewStages = reviewStageAvailability(frontmatter, hasUnsavedChanges);
+  const stageLabel = ARTICLE_STATUSES.find(([value]) => value === workflow.status)?.[1] ?? String(workflow.status);
+  const workflowBusy = isSaving || Boolean(saveConflict) || isLinking || isSuggesting ||
+    diffMode || hasMetadataDraft || Boolean(pendingComment);
+  const metadataDirty = JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data);
+  const transitions: { action: TransitionAction; label: string; available: boolean; disabled?: boolean; hint?: string }[] = [
+    {
+      action: "accept", label: "Accept pitch", available: workflow.transitions.accept,
+      disabled: !contributorIds(frontmatter.active_author).length,
+      hint: !contributorIds(frontmatter.active_author).length ? "Assign an active author in Metadata." : undefined,
+    },
+    { action: "start_drafting", label: "Start drafting", available: workflow.transitions.start_drafting, disabled: hasUnsavedChanges },
+    {
+      action: "submit", label: "Submit for review", available: workflow.transitions.submit,
+      disabled: !activeAuthorCredited || !declarationComplete,
+      hint: !activeAuthorCredited ? "An editor needs to credit the active author." : !declarationComplete ? "Complete the AI declaration." : undefined,
+    },
+    { action: "request_changes", label: "Request changes", available: workflow.transitions.request_changes, disabled: metadataDirty },
+    { action: "approve", label: "Approve as editor", available: workflow.transitions.approve, disabled: hasUnsavedChanges || !activeAuthorCredited || !declarationComplete },
+    {
+      action: "start_revision", label: "Start private revision", available: workflow.transitions.start_revision,
+      disabled: !contributorIds(frontmatter.active_author).length,
+      hint: !contributorIds(frontmatter.active_author).length ? "Assign an active author in Metadata." : undefined,
+    },
+  ];
+  const canSave = !fromPublished && (canEditContent || workflow.manageAssignments || workflow.canReply);
 
   function resetMarkdownMetadata() {
     setMetadataDraft(null);
@@ -1381,26 +1388,6 @@ export default function Editor({
         savedDocument.data,
         isEditor,
       );
-      if (next.review_status !== frontmatter.review_status) {
-        const withSavedStatus = {
-          ...next,
-          review_status: savedDocument.data.review_status,
-        };
-        const dirty =
-          hasUnsavedBodyOrComments ||
-          JSON.stringify(withSavedStatus) !==
-            JSON.stringify(savedDocument.data);
-        const available = reviewStageAvailability(next, dirty);
-        const status = String(next.review_status);
-        if (
-          !Object.hasOwn(available, status) ||
-          !available[status as keyof typeof available]
-        ) {
-          throw new Error(
-            "This review status is unavailable for your role or the current revision.",
-          );
-        }
-      }
       if (
         next.title !== frontmatter.title ||
         next.snomed_id !== frontmatter.snomed_id
@@ -1667,7 +1654,7 @@ export default function Editor({
 
   // Submit new pending comment
   const handleSubmitPendingComment = (content: string) => {
-    if (!editor || !pendingComment) return false;
+    if (!editor || !pendingComment || !workflow.canAnnotate || isSaving) return false;
 
     const range = pendingCommentRange.current;
     const { highlightedText } = pendingComment;
@@ -1912,24 +1899,13 @@ export default function Editor({
   };
 
   // Save to GitHub
-  const handleSave = async (reviewRequest?: {
-    kind: ReviewKind;
-    reviewer: string;
-    confirmed: true;
-  }) => {
-    if (
-      isSaving ||
-      saveConflict ||
-      diffMode ||
-      hasMetadataDraft ||
-      (reviewRequest && !canRecordReview)
-    )
+  async function handleSave(request?: EditorialSaveRequest, publication?: "standard" | "override") {
+    const reviewRequest = request && "kind" in request ? request : undefined;
+    const transition = request && "action" in request ? request : undefined;
+    const publishing = Boolean(publication);
+    if (!editor || workflowBusy || (reviewRequest && !canRecordReview) || (!request && !publishing && !canSave))
       return;
-    const started = performance.now();
-    const publishing =
-      !reviewRequest &&
-      frontmatter.review_status === "published" &&
-      filePath.startsWith("editorial/");
+    const started = studioSaveTime();
     let actionStarted: number | undefined;
     let actionMs: number | undefined;
     let confirmationMs: number | undefined;
@@ -1946,10 +1922,9 @@ export default function Editor({
 
       // The server records reviews against the already persisted document, not
       // a reserialization of it or a new version bundled with a review.
-      const fileContent = reviewRequest
-        ? savedContent
-        : stringifyArticleDocument(body, dataToSave);
-      if (!reviewRequest && !rawMode && richBodyChanged) {
+      const usesSavedContent = Boolean(reviewRequest || publishing || transition?.action === "override" || transition?.action === "approve" || transition?.action === "start_drafting");
+      const fileContent = usesSavedContent ? savedContent : stringifyArticleDocument(body, dataToSave);
+      if (!usesSavedContent && !rawMode && richBodyChanged) {
         const issues = citationErrors(
           dataToSave.references,
           editorEvidenceGroups(editor.state.doc),
@@ -1960,7 +1935,7 @@ export default function Editor({
         validateArticleInfoRoundTrip(editor, body);
         validateTreatmentDetailsRoundTrip(editor, body);
       }
-      if (!reviewRequest && rawMode)
+      if (!usesSavedContent && rawMode)
         validateTreatmentDetailsSource(editor, body, dataToSave.references);
       validateCitationDocument(fileContent);
       if (!validateArticleSynonyms(dataToSave.synonyms))
@@ -1974,15 +1949,18 @@ export default function Editor({
         `Publish ${filePath} to articles`,
         savedSha,
         publishedSha,
+        publication === "override",
       ] as const;
       const saveArgs = [
         filePath,
         fileContent,
         reviewRequest
           ? `Record ${reviewRequest.kind} review of ${filePath}`
-          : `Update ${filePath} via ThaiOML Studio`,
+          : transition
+            ? `${transition.action.replaceAll("_", " ")}: ${filePath}`
+            : `Update ${filePath} via ThaiOML Studio`,
         savedSha,
-        reviewRequest,
+        request,
       ] as const;
       // Next.js rejects requests over 1 MiB before the Server Action runs.
       if (
@@ -1993,14 +1971,14 @@ export default function Editor({
           "This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.",
         );
       }
-      actionStarted = performance.now();
+      actionStarted = studioSaveTime();
       outcome = "error";
       let result = await (
         publishing
           ? moveMarkdownFile(...publishArgs)
           : saveMarkdownFile(...saveArgs)
       ).catch(() => null);
-      const actionEnded = performance.now();
+      const actionEnded = studioSaveTime();
       actionMs = Math.round(actionEnded - actionStarted);
       if (
         !result ||
@@ -2010,10 +1988,10 @@ export default function Editor({
           filePath,
           fileContent,
           savedSha,
-          reviewRequest,
-          publishing ? { expectedSha: publishedSha } : undefined,
+          request,
+          publishing ? { expectedSha: publishedSha, override: publication === "override" } : undefined,
         ).catch(() => null);
-        confirmationMs = Math.round(performance.now() - actionEnded);
+        confirmationMs = Math.round(studioSaveTime() - actionEnded);
         if (confirmed) result = confirmed;
       }
       if (!result) {
@@ -2089,6 +2067,7 @@ export default function Editor({
           Array.isArray(canonical.data.comments) ? canonical.data.comments : [],
         );
         setReviewConfirmed(false);
+        setOverrideStatus("");
         setSaveSuccess(true);
       }
     } catch (error) {
@@ -2099,7 +2078,7 @@ export default function Editor({
       );
     } finally {
       setIsSaving(false);
-      const end = performance.now();
+      const end = studioSaveTime();
       performance.measure?.("studio.article.save", {
         start: started,
         end,
@@ -2112,7 +2091,7 @@ export default function Editor({
         },
       });
     }
-  };
+  }
 
   async function handleRejectRevision() {
     setRejectConfirmation(false);
@@ -2549,6 +2528,149 @@ export default function Editor({
             )}
           </div>
         )}
+        {!diffMode && (
+          <section aria-label="Article workflow" className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-sm">
+            <span className="article-status rounded-full bg-surface px-2 py-1 font-semibold" data-status={String(workflow.status)}>
+              {stageLabel}
+            </span>
+            {transitions.filter(({ available }) => available).map(({ action, label, disabled, hint }) => (
+              <div key={action} className="flex flex-wrap items-center gap-2">
+                <button type="button" className="rounded-md border border-border px-2 py-1 font-medium disabled:opacity-50"
+                  onClick={() => handleSave({ action })} disabled={workflowBusy || disabled}>
+                  {label}
+                </button>
+                {hint && <span className="text-xs text-foreground-muted">{hint}</span>}
+              </div>
+            ))}
+            {workflow.publish && (
+              <button type="button" className="rounded-md bg-foreground px-2 py-1 font-medium text-background disabled:opacity-50"
+                onClick={() => handleSave(undefined, "standard")}
+                disabled={workflowBusy || hasUnsavedChanges || !declarationComplete || !activeAuthorCredited}>
+                Publish
+              </button>
+            )}
+            {workflow.publish && (!declarationComplete || !activeAuthorCredited) && (
+              <span className="text-xs text-foreground-muted">
+                Publication requires author credit and a completed AI declaration.
+              </span>
+            )}
+            {workflow.override && (
+              <details className="text-xs">
+                <summary className="cursor-pointer px-2 py-1 font-medium">Override stage</summary>
+                <div className="flex items-center gap-2 py-1">
+                  <select aria-label="Override destination" value={overrideStatus}
+                    className="rounded border border-border bg-background p-1"
+                    onChange={(event) => setOverrideStatus(event.target.value as ArticleStatus | "")}>
+                    <option value="">Select stage</option>
+                    {ARTICLE_STATUSES.filter(([value]) => value !== workflow.status).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                  <button type="button" className="rounded border border-border px-2 py-1 disabled:opacity-50"
+                    disabled={workflowBusy || hasUnsavedChanges || !overrideStatus ||
+                      (!declarationComplete && ["in_review", "approved", "published"].includes(overrideStatus))}
+                    onClick={() => {
+                      if (overrideStatus === "published") return handleSave(undefined, "override");
+                      if (overrideStatus) return handleSave({ action: "override", status: overrideStatus });
+                    }}>
+                    Apply override
+                  </button>
+                </div>
+              </details>
+            )}
+            {workflow.recordReview && (studentCandidates.length > 0 || professionalCandidates.length > 0) && (
+              <details className="w-full space-y-2 rounded-md border border-border p-3">
+                <summary className="cursor-pointer text-sm font-semibold">
+                  Review confirmation
+                </summary>
+                <label className="block text-sm font-medium">
+                  Review type
+                  <select
+                    className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal"
+                    value={effectiveReviewKind}
+                    onChange={(event) => {
+                      setReviewKind(event.target.value as ReviewKind);
+                      setReviewer("");
+                      setReviewConfirmed(false);
+                    }}
+                  >
+                    {studentCandidates.length > 0 && (
+                      <option value="student">Student review</option>
+                    )}
+                    {professionalCandidates.length > 0 && (
+                      <option value="professional">Formal review</option>
+                    )}
+                  </select>
+                </label>
+                <label className="block text-sm font-medium">
+                  Reviewer
+                  <select
+                    className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal"
+                    value={selectedReviewer}
+                    onChange={(event) => {
+                      setReviewer(event.target.value);
+                      setReviewConfirmed(false);
+                    }}
+                  >
+                    <option value="">Select assigned reviewer</option>
+                    {reviewCandidates.map((name) => (
+                      <option key={name} value={name}>
+                        {contributorLabel(name)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={reviewConfirmed}
+                    onChange={(event) =>
+                      setReviewConfirmed(event.target.checked)
+                    }
+                    disabled={
+                      !selectedReviewer ||
+                      hasUnsavedChanges ||
+                      !savedSha ||
+                      !isStaged
+                    }
+                  />
+                  {selectedReviewer && selectedReviewer !== normalizedUser.id
+                    ? `I received verbal or written confirmation from ${contributorLabel(selectedReviewer)} that they reviewed this exact saved revision.`
+                    : "I confirm that I have reviewed this exact saved revision."}
+                </label>
+                {hasUnsavedChanges && (
+                  <p className="text-xs text-foreground-muted">
+                    Save the article before recording a review.
+                  </p>
+                )}
+                {workflow.status === "in_review" && !declarationComplete && (
+                  <p className="text-xs text-foreground-muted">
+                    The active author needs to complete the AI declaration in Drafting.
+                  </p>
+                )}
+                {!activeAuthorCredited && (
+                  <p className="text-xs text-foreground-muted">
+                    Credit the active author before recording a review.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  disabled={!canRecordReview}
+                  onClick={() =>
+                    handleSave({
+                      kind: effectiveReviewKind,
+                      reviewer: selectedReviewer,
+                      confirmed: true,
+                    })
+                  }
+                  className="w-full rounded-md bg-foreground text-background px-3 py-2 text-sm font-semibold disabled:opacity-50"
+                >
+                  Confirm review
+                </button>
+              </details>
+            )}
+          </section>
+        )}
         {browserDrafts.backupFailed && (
           <p role="status" className="px-3 py-2 text-sm text-foreground-muted">
             Browser storage is unavailable. Copy any unsaved edits before
@@ -2563,7 +2685,8 @@ export default function Editor({
             isLinking ||
             isSuggesting ||
             diffMode ||
-            hasMetadataDraft
+            hasMetadataDraft ||
+            (!workflow.editDraft && !workflow.editPitch && !workflow.canReply)
           }
           dirty={hasUnsavedChanges}
           onRestore={restoreBrowserDraft}
@@ -2613,25 +2736,25 @@ export default function Editor({
                   aria-label="Article actions"
                   className="absolute left-0 top-full z-50 mt-1 grid w-48 gap-0.5 rounded-md border border-border bg-surface p-1 text-sm text-foreground shadow-lg"
                 >
-                  {canEditContent && !previewMode && !diffMode && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeArticleActions();
-                        setImportOpen(true);
-                      }}
-                      disabled={!canImportMarkdown}
-                      className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-border/60 disabled:opacity-50"
-                      title={
-                        hasUnsavedChanges
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeArticleActions();
+                      setImportOpen(true);
+                    }}
+                    disabled={!canImportMarkdown}
+                    className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-border/60 disabled:opacity-50"
+                    title={
+                      !workflow.editDraft
+                        ? "Only the active author can import Markdown in Drafting"
+                        : hasUnsavedChanges
                           ? "Save your open edits before importing"
                           : "Import a complete article Markdown document"
-                      }
-                    >
-                      <FileInput aria-hidden="true" className="h-4 w-4" />
-                      Import Markdown
-                    </button>
-                  )}
+                    }
+                  >
+                    <FileInput aria-hidden="true" className="h-4 w-4" />
+                    Import Markdown
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -2911,7 +3034,7 @@ export default function Editor({
               <button
                 type="button"
                 onClick={handleTriggerAddComment}
-                disabled={isSaving || frontmatter.review_status === "pitch"}
+                disabled={isSaving || !workflow.canAnnotate}
                 className="px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 text-foreground-muted hover:text-foreground hover:bg-background"
                 title="Add Comment on Selection (Ctrl+Alt+M)"
               >
@@ -2951,13 +3074,13 @@ export default function Editor({
               <span className="sr-only">Markdown</span>
             </button>
           )}
-          {rawMode && canEditContent && !diffMode && !previewMode && (
+          {rawMode && !diffMode && !previewMode && (
             <button
               type="button"
               onClick={() => setAdvancedMarkdown((open) => !open)}
               aria-pressed={advancedMarkdown}
               disabled={
-                isSaving ||
+                !canEditContent || isSaving ||
                 isLinking ||
                 isSuggesting ||
                 hasMetadataDraft ||
@@ -3028,18 +3151,10 @@ export default function Editor({
             </button>
           )}
 
-          {/* Save Button */}
           <button
             type="button"
             onClick={() => handleSave()}
-            disabled={
-              isSaving ||
-              Boolean(saveConflict) ||
-              isLinking ||
-              isSuggesting ||
-              diffMode ||
-              hasMetadataDraft
-            }
+            disabled={!canSave || workflowBusy}
             title={
               isSaving ? savingLabel : showSaved ? "Saved!" : "Save to GitHub"
             }
@@ -3179,16 +3294,15 @@ export default function Editor({
             />
           )}
           {/* Warning Banner for Active Author */}
-          {showActiveAuthorWarning &&
+          {showActiveAuthorWarning && workflow.status === "drafting" &&
             frontmatter.active_author &&
             frontmatter.active_author !== normalizedUser.id && (
               <div
                 role="alert"
                 className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-center font-medium"
               >
-                ⚠️ Warning: {contributorLabel(frontmatter.active_author)} is
-                currently the active author of this draft. Edit with caution to
-                avoid concurrent merge conflicts.
+                {contributorLabel(frontmatter.active_author)} is currently the active author
+                and can edit the draft.
               </div>
             )}
 
@@ -3291,7 +3405,7 @@ export default function Editor({
               <button
                 type="button"
                 onClick={handleTriggerAddComment}
-                disabled={isSaving}
+                disabled={isSaving || !workflow.canAnnotate}
                 className="p-1.5 rounded transition hover:bg-border/60 text-foreground-muted hover:text-foreground disabled:opacity-50"
                 title="Add Comment (Ctrl+Alt+M)"
               >
@@ -3966,6 +4080,8 @@ export default function Editor({
               threads={comments}
               currentUser={normalizedUser}
               isEditor={isEditor}
+              canAnnotate={workflow.canAnnotate}
+              canReply={workflow.canReply}
               activeCommentId={activeCommentId}
               pendingComment={pendingComment}
               onSelectComment={handleSelectComment}
@@ -4253,7 +4369,7 @@ export default function Editor({
                   labels={standaloneDivisions}
                   disabled={isSaving}
                   onRemove={
-                    canEditContent
+                    canManageFolders
                       ? (division) =>
                           handleFrontmatterChange(
                             "editorial_division",
@@ -4267,10 +4383,10 @@ export default function Editor({
                 <EditorialFolderLabels
                   labels={editorialSections}
                   disabled={isSaving}
-                  onRemove={canEditContent ? removeEditorialSection : undefined}
+                  onRemove={canManageFolders ? removeEditorialSection : undefined}
                 />
               </div>
-              {canEditContent && (
+              {canManageFolders && (
                 <EditorialFolderMenu
                   disabled={isSaving}
                   onSelect={addEditorialFolder}
@@ -4284,6 +4400,7 @@ export default function Editor({
               <UserAutocomplete
                 {...contributorPicker}
                 label="Active Author"
+                requiredRole="author"
                 value={frontmatter.active_author || ""}
                 onChange={(val) =>
                   handleFrontmatterChange("active_author", val)
@@ -4338,7 +4455,7 @@ export default function Editor({
                   value={contributorIds(frontmatter[field])}
                   lockedValues={contributorIds(savedDocument.data[field])}
                   onChange={(val) => handleFrontmatterChange(field, val)}
-                  disabled={!isEditor || isSaving}
+                  disabled={!isEditor || isSaving || (field === "authors" && !workflow.creditAuthors)}
                   multiple
                   placeholder="Search ThaiOML users"
                 />
@@ -4368,39 +4485,6 @@ export default function Editor({
               <h3 className="text-sm font-semibold text-foreground">
                 Review and publication
               </h3>
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">
-                  Review Status
-                </label>
-                <select
-                  value={frontmatter.review_status || "pitch"}
-                  onChange={(e) =>
-                    handleFrontmatterChange("review_status", e.target.value)
-                  }
-                  disabled={!canEditContent}
-                  data-status={frontmatter.review_status || "pitch"}
-                  className="article-status w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground shadow-xs focus:outline-none focus:ring-1 focus:ring-accent text-sm disabled:bg-surface disabled:text-foreground-muted cursor-pointer disabled:cursor-not-allowed"
-                >
-                  <option value="pitch" disabled={!reviewStages.pitch}>
-                    Pitch
-                  </option>
-                  <option value="accepted" disabled={!reviewStages.accepted}>
-                    Accepted
-                  </option>
-                  <option value="drafting" disabled={!reviewStages.drafting}>
-                    Drafting
-                  </option>
-                  <option value="in_review" disabled={!reviewStages.in_review}>
-                    In Review
-                  </option>
-                  <option value="approved" disabled={!reviewStages.approved}>
-                    Approved
-                  </option>
-                  <option value="published" disabled={!reviewStages.published}>
-                    Published
-                  </option>
-                </select>
-              </div>
               <dl className="space-y-2">
                 {publication && (
                   <>
@@ -4431,100 +4515,6 @@ export default function Editor({
                   </dd>
                 </div>
               </dl>
-              {(studentCandidates.length > 0 ||
-                professionalCandidates.length > 0) && (
-                <div className="space-y-2 rounded-md border border-border p-3">
-                  <h4 className="text-sm font-semibold">
-                    Record completed review
-                  </h4>
-                  <label className="block text-sm font-medium">
-                    Review type
-                    <select
-                      className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal"
-                      value={effectiveReviewKind}
-                      onChange={(event) => {
-                        setReviewKind(event.target.value as ReviewKind);
-                        setReviewer("");
-                        setReviewConfirmed(false);
-                      }}
-                    >
-                      {studentCandidates.length > 0 && (
-                        <option value="student">Student review</option>
-                      )}
-                      {professionalCandidates.length > 0 && (
-                        <option value="professional">Formal review</option>
-                      )}
-                    </select>
-                  </label>
-                  <label className="block text-sm font-medium">
-                    Reviewer
-                    <select
-                      className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal"
-                      value={selectedReviewer}
-                      onChange={(event) => {
-                        setReviewer(event.target.value);
-                        setReviewConfirmed(false);
-                      }}
-                    >
-                      <option value="">Select assigned reviewer</option>
-                      {reviewCandidates.map((name) => (
-                        <option key={name} value={name}>
-                          {contributorLabel(name)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={reviewConfirmed}
-                      onChange={(event) =>
-                        setReviewConfirmed(event.target.checked)
-                      }
-                      disabled={
-                        !selectedReviewer ||
-                        hasUnsavedChanges ||
-                        !savedSha ||
-                        !isStaged
-                      }
-                    />
-                    {selectedReviewer && selectedReviewer !== normalizedUser.id
-                      ? `I received verbal or written confirmation from ${contributorLabel(selectedReviewer)} that they reviewed this exact saved revision.`
-                      : "I confirm that I have reviewed this exact saved revision."}
-                  </label>
-                  {(!isStaged || !savedSha || hasUnsavedChanges) && (
-                    <p className="text-xs text-foreground-muted">
-                      Save the article before recording a review.
-                    </p>
-                  )}
-                  {!["in_review", "approved"].includes(
-                    frontmatter.review_status,
-                  ) && (
-                    <p className="text-xs text-foreground-muted">
-                      The article must be in review or approved.
-                    </p>
-                  )}
-                  {!activeAuthorCredited && (
-                    <p className="text-xs text-foreground-muted">
-                      Credit the active author before recording a review.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={!canRecordReview}
-                    onClick={() =>
-                      handleSave({
-                        kind: effectiveReviewKind,
-                        reviewer: selectedReviewer,
-                        confirmed: true,
-                      })
-                    }
-                    className="w-full rounded-md bg-foreground text-background px-3 py-2 text-sm font-semibold disabled:opacity-50"
-                  >
-                    Record review
-                  </button>
-                </div>
-              )}
               {isEditor && isStaged && publishedSha && (
                 <div className="space-y-2">
                   <button

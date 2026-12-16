@@ -102,8 +102,8 @@ describe('Studio Markdown tables', () => {
 
   it('saves whole-cell bold formatting around a SNOMED link without requiring draft recovery', async () => {
     const body = '| Organism | Features |\n| --- | --- |\n| [Group D](snomed:55547008) non-enterococcus; formerly S. bovis group | Next **bold** word |';
-    const initial = stringifyArticleDocument(body, { title: 'Tables', review_status: 'drafting' });
-    const { container } = render(<Editor initialContent={initial} filePath="editorial/table.md" isEditor />);
+    const initial = stringifyArticleDocument(body, { title: 'Tables', review_status: 'drafting', active_author: 'user_writer' });
+    const { container } = render(<Editor initialContent={initial} filePath="editorial/table.md" isAuthor currentUser="user_writer" />);
     await waitFor(() => expect(container.querySelector('.ProseMirror table')).toBeInTheDocument());
     const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
     const from = firstCell(editor);
@@ -257,9 +257,9 @@ describe('Studio Markdown tables', () => {
 
   it('renders a table in the full Studio and preserves table source on metadata-only saves', async () => {
     const initial = stringifyArticleDocument(source, {
-      title: 'Tables', review_status: 'drafting', references: [{ id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
+      title: 'Tables', review_status: 'drafting', active_author: 'user_writer', references: [{ id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
     });
-    render(<Editor initialContent={initial} filePath="editorial/table.md" isEditor />);
+    render(<Editor initialContent={initial} filePath="editorial/table.md" isAuthor currentUser="user_writer" />);
     await waitFor(() => expect(document.querySelector('.ProseMirror table')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Insert table' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
@@ -268,8 +268,8 @@ describe('Studio Markdown tables', () => {
   });
 
   it('inserts a table through Studio, adds a row and saves GFM instead of raw HTML', async () => {
-    const initial = matter.stringify('Existing prose.\n', { title: 'Tables', review_status: 'drafting' });
-    render(<Editor initialContent={initial} filePath="editorial/table.md" isEditor />);
+    const initial = matter.stringify('Existing prose.\n', { title: 'Tables', review_status: 'drafting', active_author: 'user_writer' });
+    render(<Editor initialContent={initial} filePath="editorial/table.md" isAuthor currentUser="user_writer" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Insert table' }));
     await waitFor(() => expect(document.querySelectorAll('.ProseMirror th')).toHaveLength(3));
     fireEvent.click(await screen.findByRole('button', { name: 'Add row below' }));
@@ -289,8 +289,8 @@ describe('Studio Markdown tables', () => {
   });
 
   it('creates and saves a headerless grid through Studio Markdown mode', async () => {
-    const initial = matter.stringify('Existing prose.\n', { title: 'Tables', review_status: 'drafting' });
-    render(<Editor initialContent={initial} filePath="editorial/table.md" isEditor />);
+    const initial = matter.stringify('Existing prose.\n', { title: 'Tables', review_status: 'drafting', active_author: 'user_writer' });
+    render(<Editor initialContent={initial} filePath="editorial/table.md" isAuthor currentUser="user_writer" />);
     await screen.findByRole('button', { name: 'Insert table' });
     expect(screen.queryByRole('button', { name: 'Insert headerless table' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));

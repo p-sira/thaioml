@@ -15,7 +15,7 @@ describe('Terminology editor integration', () => {
     jest.mocked(getSnomedSuggestion).mockResolvedValue({
       candidates: [{ id: '38341003', term: 'Hypertension', fsn: 'Hypertension (disorder)' }],
     });
-    render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
     await waitFor(() => expect(document.querySelector('.tiptap')).toBeInTheDocument());
     const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
     act(() => { dom.editor.commands.focus('end'); dom.editor.commands.insertContent(' /term'); });
@@ -40,7 +40,7 @@ describe('Terminology editor integration', () => {
   it('saves auto-link mappings while preserving existing terminology and citation content', async () => {
     jest.mocked(autoLinkContent).mockResolvedValue({ body: 'Unexpected replacement', links: { Claim: '123 | Claim', Existing: '456 | Changed' } });
     const document = parseArticleDocument(source);
-    render(<Editor isEditor initialContent={stringifyArticleDocument(document.content, { ...document.data, snomed_links: { Existing: '789 | Existing' } })} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stringifyArticleDocument(document.content, { ...document.data, snomed_links: { Existing: '789 | Existing' } })} filePath="editorial/test.md" />);
     fireEvent.click(await screen.findByText('Medical term links (1)'));
     fireEvent.click(within(screen.getByRole('complementary', { name: 'Article details' })).getByRole('button', { name: /auto link/i }));
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('Identified 2 medical terms');
@@ -57,7 +57,7 @@ describe('Terminology editor integration', () => {
     const legacy = parseArticleDocument(source);
     const stored = stringifyArticleDocument(legacy.content, { ...legacy.data, snomed_links: { Claim: '123 | Claim' } });
     jest.mocked(autoLinkContent).mockResolvedValue({ body: '', links: {} });
-    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
     await waitFor(() => expect(document.querySelector('[data-citation-ids]')).toBeInTheDocument());
     const richText = document.querySelector('.tiptap')!;
     expect(richText.textContent).not.toContain('First source');
@@ -83,7 +83,7 @@ describe('Terminology editor integration', () => {
     const original = parseArticleDocument(source);
     const stored = stringifyArticleDocument(original.content, { ...original.data, synonyms: ['Old'], snomed_links: { Claim: '123 | Wrong', Repeat: '456 | Repeat' } });
     jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [{ id: '789', term: 'Correct term', fsn: 'Correct term (finding)' }] });
-    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
     fireEvent.click(screen.getByRole('button', { name: 'Remove synonym Old' }));
     fireEvent.change(screen.getByLabelText('Synonyms and abbreviations'), { target: { value: 'NEW' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add synonym' }));
@@ -107,7 +107,7 @@ describe('Terminology editor integration', () => {
     const body = 'MS, MS, ms, [MS](snomed:456), drug, Drug, DRUG.\n';
     const stored = stringifyArticleDocument(body, parseArticleDocument(source).data);
     jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [{ id: '123', term: 'Multiple sclerosis', fsn: 'Multiple sclerosis (disorder)' }] });
-    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
     const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
     fireEvent.click(screen.getByText('Medical term links (1)'));
     fireEvent.click(screen.getByRole('button', { name: 'Add link to all occurrences' }));
@@ -162,7 +162,7 @@ describe('Terminology editor integration', () => {
     jest.mocked(getSnomedSuggestion).mockResolvedValue({
       candidates: [{ id: '789', term: 'Drug', fsn: 'Drug (substance)' }],
     });
-    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
     const dom = await waitFor(() => {
       const element = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
       expect(element).toBeInTheDocument();

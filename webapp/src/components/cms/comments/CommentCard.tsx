@@ -24,6 +24,8 @@ interface CommentCardProps {
   currentUser: CurrentUserInfo;
   isActive: boolean;
   isEditor: boolean;
+  canAnnotate?: boolean;
+  canReply?: boolean;
   onSelect: () => void;
   onResolve: (threadId: string) => void;
   onReopen: (threadId: string) => void;
@@ -39,6 +41,8 @@ export default function CommentCard({
   currentUser,
   isActive,
   isEditor,
+  canAnnotate = true,
+  canReply = true,
   onSelect,
   onResolve,
   onReopen,
@@ -71,9 +75,7 @@ export default function CommentCard({
   }, [isActive]);
 
   const canModifyThread =
-    isEditor ||
-    thread.author.id === currentUser.id ||
-    thread.author.username === currentUser.username;
+    canAnnotate && (isEditor || thread.author.id === currentUser.id);
 
   const handleSendReply = () => {
     if (!replyText.trim()) return;
@@ -163,7 +165,7 @@ export default function CommentCard({
           className="flex items-center gap-1 shrink-0"
           onClick={e => e.stopPropagation()}
         >
-          {isResolved ? (
+          {canAnnotate && (isResolved ? (
             <button
               onClick={() => onReopen(thread.id)}
               className="px-2 py-0.5 text-[11px] rounded bg-background border border-border text-foreground hover:bg-border transition flex items-center gap-1"
@@ -180,7 +182,7 @@ export default function CommentCard({
             >
               <Check className="w-4 h-4" />
             </button>
-          )}
+          ))}
 
           {canModifyThread && (
             <>
@@ -220,7 +222,7 @@ export default function CommentCard({
       )}
 
       {/* Main Comment Content */}
-      {isEditingMain ? (
+      {canModifyThread && isEditingMain ? (
         <div className="mb-3" onClick={e => e.stopPropagation()}>
           <textarea
             value={editMainText}
@@ -269,10 +271,8 @@ export default function CommentCard({
         <div className="space-y-2 pt-2 border-t border-border/50 mb-2.5">
           {thread.replies.map(reply => {
             const canModifyReply =
-              isEditor ||
-              reply.author.id === currentUser.id ||
-              reply.author.username === currentUser.username;
-            const isEditingThisReply = editingReplyId === reply.id;
+              canReply && (isEditor || reply.author.id === currentUser.id);
+            const isEditingThisReply = canModifyReply && editingReplyId === reply.id;
 
             return (
               <div
@@ -358,7 +358,7 @@ export default function CommentCard({
       )}
 
       {/* Reply Input Box */}
-      <div className="mt-2" onClick={e => e.stopPropagation()}>
+      {canReply && <div className="mt-2" onClick={e => e.stopPropagation()}>
         {isReplying ? (
           <div className="space-y-1.5">
             <div className="flex items-start gap-1.5">
@@ -410,7 +410,7 @@ export default function CommentCard({
             <span>Reply...</span>
           </button>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

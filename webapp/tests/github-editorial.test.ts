@@ -389,7 +389,7 @@ describe('Editorial server actions', () => {
 
   it('pins reviewed figures and confirmed saved changes to their actual commits', async () => {
     signIn('sira', ['author']);
-    const original = matter.stringify(imageBody, { ...matter(draft).data, media_inventory: { [imageId]: 'retained' } });
+    const original = matter.stringify(imageBody, { ...matter(draft).data, review_status: 'drafting', media_inventory: { [imageId]: 'retained' } });
     const parsed = parseArticleDocument(original);
     const legacyRecord = { reviewer: 'user_prof', recorded_by: 'user_prof', kind: 'professional', reviewed_at: '2026-12-10T12:00:00Z', revision: articleRevisionFingerprint(parsed.content, parsed.data) };
     const record = { ...legacyRecord, source_commit: headCommit };
@@ -556,6 +556,18 @@ describe('Editorial server actions', () => {
     expect(fetchGitHub).toHaveBeenCalledTimes(3);
   });
 
+  it('returns a reviewed draft without a separate reason and rejects a stale handoff', async () => {
+    signIn('prof', ['reviewer']);
+    const transition = { action: 'request_changes' } as const;
+    await expect(saveAction(draftPath, draft, 'Request changes', 'old-sha', transition))
+      .resolves.toMatchObject({ success: false, code: 'article_changed' });
+    expect(updateRef).not.toHaveBeenCalled();
+    const result = await saveMarkdownFile(draftPath, draft, 'Request changes', 'saved-sha', transition);
+    expect(matter(result.content).data).toMatchObject({ review_status: 'drafting', review_history: [] });
+    expect(updateRef).toHaveBeenCalledTimes(1);
+    expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
+  });
+
   it('checks the saved SHA but skips indexing and writes for an unchanged canonical draft', async () => {
     signIn('sira', ['editor']);
     const saved = await saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha');
@@ -572,8 +584,13 @@ describe('Editorial server actions', () => {
   });
 
   it('saves a body edit from one pinned snapshot and updates only the manifest binding', async () => {
-    signIn('sira', ['editor']);
-    const saved = await saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha');
+    signIn('sira', ['editor', 'author']);
+    const editable = proposedStatus(draft, 'drafting');
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(editable);
+      throw { status: 404 };
+    });
+    const saved = await saveMarkdownFile(draftPath, editable, 'Save', 'saved-sha');
     const nextOid = 'b'.repeat(40);
     const generated = await buildEditorialIndex({ oid: treeOid, files: [{ name: 'bacteria.md', oid: saved.sha }] },
       async () => [saved.content]);
@@ -610,9 +627,14 @@ describe('Editorial server actions', () => {
   });
 
   it('updates the shard when a body edit changes a collection even with identical frontmatter', async () => {
-    signIn('sira', ['editor']);
+    signIn('sira', ['editor', 'author']);
+    const editable = proposedStatus(draft, 'drafting');
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(editable);
+      throw { status: 404 };
+    });
     const hub = matter.stringify('# Bacteria\n\n## Gram-positive bacteria\n\n- [Streptococcus](/articles/streptococcus)\n',
-      { ...matter(draft, {}).data, snomed_id: '409822003' });
+      { ...matter(editable, {}).data, snomed_id: '409822003' });
     getContent.mockResolvedValueOnce(stored(hub));
     const saved = await saveMarkdownFile(draftPath, hub, 'Save', 'saved-sha');
     const generated = await buildEditorialIndex({ oid: treeOid, files: [{ name: 'bacteria.md', oid: saved.sha }] },
@@ -640,16 +662,21 @@ describe('Editorial server actions', () => {
   });
 
   it('refreshes the batched snapshot and logs retry timing after a branch conflict', async () => {
-    signIn('sira', ['editor']);
+    signIn('sira', ['editor', 'author']);
+    const editable = proposedStatus(draft, 'drafting');
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(editable);
+      throw { status: 404 };
+    });
     const laterHead = '7'.repeat(40);
-    const storedDraft = snapshotBlob(draft);
+    const storedDraft = snapshotBlob(editable);
     fetchDraftSnapshot.mockResolvedValueOnce(snapshotResult(storedDraft, null))
-      .mockResolvedValueOnce(snapshotResult(snapshotBlob(draft.replace('Teaching content.', 'Someone else edited.')), null, laterHead));
+      .mockResolvedValueOnce(snapshotResult(snapshotBlob(editable.replace('Teaching content.', 'Someone else edited.')), null, laterHead));
     updateRef.mockRejectedValueOnce({ status: 409 });
     getRef.mockResolvedValueOnce({ data: { object: { sha: laterHead } } });
     const timingLog = jest.spyOn(console, 'info').mockImplementation(() => {});
     try {
-      await expect(saveAction(draftPath, draft.replace('Teaching content.', 'My edit.'), 'Save', storedDraft.object.oid))
+      await expect(saveAction(draftPath, editable.replace('Teaching content.', 'My edit.'), 'Save', storedDraft.object.oid))
         .resolves.toMatchObject({ success: false, code: 'article_changed' });
       expect(currentUser).toHaveBeenCalledTimes(2);
       expect(fetchDraftSnapshot).toHaveBeenCalledTimes(2);
@@ -664,7 +691,12 @@ describe('Editorial server actions', () => {
   });
 
   it('reuses the pinned directory listing when replacing a single indexed draft', async () => {
-    signIn('sira', ['editor']);
+    signIn('sira', ['editor', 'author']);
+    const editable = proposedStatus(draft, 'drafting');
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(editable);
+      throw { status: 404 };
+    });
     const nextOid = 'b'.repeat(40);
     const head = 'c'.repeat(40);
     const other = { path: 'editorial/other.md', data: { title: 'Other' } };
@@ -675,16 +707,16 @@ describe('Editorial server actions', () => {
     });
     getRef.mockResolvedValue({ data: { object: { sha: head } } });
     getContent.mockImplementation(async ({ path }) => path === manifestPath
-      ? { data: { ...stored(manifest).data, encoding: 'base64' } } : stored(draft));
+      ? { data: { ...stored(manifest).data, encoding: 'base64' } } : stored(editable));
     getTree.mockResolvedValueOnce({ data: { tree: [{ path: 'editorial', type: 'tree', sha: treeOid }] } })
       .mockResolvedValueOnce({ data: { tree: [
-        { path: 'bacteria.md', sha: gitBlobSha(Buffer.from(draft)), mode: '100644', type: 'blob' },
+        { path: 'bacteria.md', sha: gitBlobSha(Buffer.from(editable)), mode: '100644', type: 'blob' },
         { path: 'other.md', sha: 'e'.repeat(40), mode: '100644', type: 'blob' },
       ] } });
     createTree.mockResolvedValueOnce({ data: { ...stagedRoot, tree: [{ path: 'editorial', type: 'tree', sha: nextOid }] } });
     fetchGitHub.mockResolvedValueOnce(githubResult({ p0: { text, isTruncated: false } }));
 
-    await saveMarkdownFile(draftPath, draft.replace('title: Bacteria', 'title: Updated'), 'Save', 'saved-sha');
+    await saveMarkdownFile(draftPath, editable.replace('title: Bacteria', 'title: Updated'), 'Save', 'saved-sha');
     expect(getTree.mock.calls.map(([{ tree_sha }]) => tree_sha)).toEqual(['parent-tree', treeOid]);
     expect(fetchGitHub).toHaveBeenCalledTimes(1);
     const [shard, updated] = createTree.mock.calls[1][0].tree;
@@ -813,9 +845,14 @@ describe('Editorial server actions', () => {
   });
 
   it('preserves both articles and the rebuilt index when two saves race on the same branch', async () => {
-    signIn('sira', ['editor']);
+    signIn('sira', ['editor', 'author']);
+    const editable = proposedStatus(draft, 'drafting');
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(editable);
+      throw { status: 404 };
+    });
     const otherPath = 'editorial/mastitis.md';
-    const other = draft.replaceAll('Bacteria', 'Mastitis');
+    const other = editable.replaceAll('Bacteria', 'Mastitis');
     const snapshots = new Map<string, Map<string, string>>();
     const listings = new Map<string, { path: string; sha: string; type: string; mode: string }[]>();
     const blobs = new Map<string, string>();
@@ -834,7 +871,7 @@ describe('Editorial server actions', () => {
       listings.set(id, [{ path: 'editorial', sha: directory, type: 'tree', mode: '040000' }]);
       return { sha: id, tree: listings.get(id), truncated: false };
     };
-    const initial = snapshot(new Map([[draftPath, draft], [otherPath, other]]));
+    const initial = snapshot(new Map([[draftPath, editable], [otherPath, other]]));
     commits.set(headCommit, { tree: initial.sha });
     let head = headCommit;
     getRef.mockImplementation(async () => ({ data: { object: { sha: head } } }));
@@ -867,7 +904,7 @@ describe('Editorial server actions', () => {
       return { data: { object: { sha } } };
     });
     const [first, second] = await Promise.all([
-      saveMarkdownFile(draftPath, draft.replace('Teaching content.', 'First edit.'), 'Save', gitBlobSha(Buffer.from(draft))),
+      saveMarkdownFile(draftPath, editable.replace('Teaching content.', 'First edit.'), 'Save', gitBlobSha(Buffer.from(editable))),
       saveMarkdownFile(otherPath, other.replace('Teaching content.', 'Second edit.'), 'Save', gitBlobSha(Buffer.from(other))),
     ]);
     const final = snapshots.get(commits.get(head)!.tree)!;
@@ -956,8 +993,13 @@ describe('Editorial server actions', () => {
   });
 
   it('recovers a repeated identical save from the current article and commit receipt without another write', async () => {
-    signIn('sira', ['editor']);
-    const proposed = draft.replace('Teaching content.', 'New teaching content.');
+    signIn('sira', ['editor', 'author']);
+    const editable = proposedStatus(draft, 'drafting');
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(editable);
+      throw { status: 404 };
+    });
+    const proposed = editable.replace('Teaching content.', 'New teaching content.');
     const result = await saveMarkdownFile(draftPath, proposed, 'Save', 'saved-sha');
     const message = createCommit.mock.calls[0][0].message;
     expect(message).toMatch(/\nStudio-Operation: [a-f0-9]{64}$/);
@@ -1146,7 +1188,7 @@ describe('Editorial server actions', () => {
       head = 'advanced';
       throw { status: 409 };
     });
-    const publish = () => publishAction(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', loaded.sha, loaded.publishedSha ?? null);
+    const publish = () => publishAction(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', loaded.sha, loaded.publishedSha ?? null, true);
     await expect(publish()).resolves.toMatchObject({ success: false, code: 'publication_changed' });
     await expect(publish()).resolves.toMatchObject({ success: false, code: 'publication_changed' });
     expect(updateRef).toHaveBeenCalledTimes(1);
@@ -1155,7 +1197,7 @@ describe('Editorial server actions', () => {
   it('recovers an identical publication after the draft is removed', async () => {
     signIn('sira', ['admin']);
     const content = proposedStatus(draft, 'published');
-    const result = await moveMarkdownFile(draftPath, articlePath, content, 'Publish', 'saved-sha', null);
+    const result = await moveMarkdownFile(draftPath, articlePath, content, 'Publish', 'saved-sha', null, undefined, true);
     const message = createCommit.mock.calls[0][0].message;
     getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
     getContent.mockImplementation(async ({ path }) => {
@@ -1163,8 +1205,8 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     listCommits.mockResolvedValue({ data: [{ sha: nextCommit, commit: { message } }] });
-    await expect(confirmArticleSave(draftPath, content, 'saved-sha', undefined, { expectedSha: null })).resolves.toMatchObject({ success: true, content: result.content, sha: result.sha });
-    await expect(publishAction(draftPath, articlePath, content, 'Publish', 'saved-sha', null)).resolves.toMatchObject({
+    await expect(confirmArticleSave(draftPath, content, 'saved-sha', undefined, { expectedSha: null, override: true })).resolves.toMatchObject({ success: true, content: result.content, sha: result.sha });
+    await expect(publishAction(draftPath, articlePath, content, 'Publish', 'saved-sha', null, true)).resolves.toMatchObject({
       success: true, content: result.content, sha: result.sha,
     });
     expect(updateRef).toHaveBeenCalledTimes(1);
@@ -1217,7 +1259,7 @@ describe('Editorial server actions', () => {
 
   it('publishes an editorially approved article without reviewer credit', async () => {
     signIn('sira', ['editor', 'author']);
-    const approved = await saveMarkdownFile(draftPath, proposedStatus(draft, 'approved'), 'Approve', 'saved-sha');
+    const approved = await saveMarkdownFile(draftPath, draft, 'Approve', 'saved-sha', { action: 'approve' });
     expect(matter(approved.content).data).toMatchObject({ review_status: 'approved', reviewers: [], student_reviewers: [], review_history: [] });
     getUserList.mockImplementation(async ({ userId }) => ({ data: userId.map((id: string) => ({ id, fullName: id })) }));
     getContent.mockImplementation(async ({ path }) => {
@@ -1244,6 +1286,10 @@ describe('Editorial server actions', () => {
       a0: { text: matter.stringify('Published content', { ...metadata, review_status: 'published' }), isTruncated: false },
     }));
     const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', snomed_id: '195967001' });
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(proposedStatus(proposed, 'approved'));
+      throw { status: 404 };
+    });
     await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null)).resolves.toMatchObject({
       success: false, error: expect.stringMatching(/195967001.*articles\/asthma\.md.*Revise the existing article/),
     });
@@ -1258,8 +1304,8 @@ describe('Editorial server actions', () => {
     signIn('sira', ['admin']);
     publishedTree('bacteria.md');
     getContent.mockImplementation(async ({ path }) => {
-      if (path === draftPath) return stored(draft);
-      if (path === articlePath) return stored(proposedStatus(draft, 'published'), 'published-sha');
+      if (path === draftPath) return stored(proposedStatus(proposed, 'approved'));
+      if (path === articlePath) return stored(proposedStatus(proposed, 'published'), 'published-sha');
       throw { status: 404 };
     });
     const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', id: 195967001 });
@@ -1274,6 +1320,10 @@ describe('Editorial server actions', () => {
     fetchGitHub.mockResolvedValueOnce(githubResult({ a0: null }));
     getBlob.mockRejectedValueOnce({ status: 503 });
     const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', snomed_id: '195967001' });
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(proposedStatus(proposed, 'approved'));
+      throw { status: 404 };
+    });
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null)).resolves.toMatchObject({
@@ -1292,7 +1342,7 @@ describe('Editorial server actions', () => {
     const proposed = proposedStatus(draft, 'published');
     await expect(moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'stale-sha', null)).rejects.toThrow('Reload');
     expect(updateRef).not.toHaveBeenCalled();
-    const published = await moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null);
+    const published = await moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null, undefined, true);
     expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: [], review_history: [] });
     expect(updateRef).toHaveBeenCalledTimes(1);
   });
@@ -1313,7 +1363,7 @@ describe('Editorial server actions', () => {
     fetchDraftSnapshot.mockResolvedValueOnce(Response.json({
       ...partial, errors: [{ type: 'NOT_FOUND', path: ['repository', 'ref', 'target', 'draft'] }],
     }));
-    const staged = await saveMarkdownFile(draftPath, source.content!, 'Stage', 'main-sha');
+    const staged = await saveMarkdownFile(draftPath, source.content!, 'Stage', 'main-sha', { action: 'start_revision' });
     expect(getContent).toHaveBeenCalledTimes(1);
     expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: articlePath, ref: headCommit }));
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
@@ -1322,15 +1372,20 @@ describe('Editorial server actions', () => {
   });
 
   it('authorizes private uploads and prevents client-forged media ownership', async () => {
+    const editable = proposedStatus(draft, 'drafting');
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(editable);
+      throw { status: 404 };
+    });
     const form = new FormData();
     form.set('rightsConfirmed', 'true');
     form.set('file', new File([imageBytes], 'figure.png', { type: 'image/png' }));
     signIn('prof', ['reviewer']);
-    await expect(uploadArticleMedia(draftPath, 'saved-sha', form)).rejects.toThrow('active author or an editor');
+    await expect(uploadArticleMedia(draftPath, 'saved-sha', form)).rejects.toThrow('active author may manage images');
     expect(createBlob).not.toHaveBeenCalled();
     signIn('sira', ['author']);
     await expect(uploadArticleMedia(draftPath, 'stale-sha', form)).rejects.toThrow('Reload');
-    const parsed = matter(draft);
+    const parsed = matter(editable);
     const forged = matter.stringify(imageBody, { ...parsed.data, media_inventory: { [imageId]: 'available' } });
     await expect(saveMarkdownFile(draftPath, forged, 'Save', 'saved-sha')).rejects.toThrow('missing');
     const result = await uploadArticleMedia(draftPath, 'saved-sha', form);
@@ -1351,7 +1406,7 @@ describe('Editorial server actions', () => {
 
   it('removes an unused image and inventory entry together, without deleting public history', async () => {
     signIn('sira', ['author']);
-    const data = { ...matter(draft).data, media_inventory: { [imageId]: 'available' } };
+    const data = { ...matter(draft).data, review_status: 'drafting', media_inventory: { [imageId]: 'available' } };
     getContent.mockResolvedValue(stored(matter.stringify(imageBody, data)));
     await expect(removeArticleMedia(draftPath, 'saved-sha', imageId)).rejects.toThrow('Remove the image');
     expect(updateRef).not.toHaveBeenCalled();
@@ -1395,6 +1450,11 @@ describe('Editorial server actions', () => {
 
   it('does not retry a media commit rejected with an unchanged branch head', async () => {
     signIn('sira', ['author']);
+    const editable = proposedStatus(draft, 'drafting');
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(editable);
+      throw { status: 404 };
+    });
     const form = new FormData();
     form.set('rightsConfirmed', 'true');
     form.set('file', new File([imageBytes], 'figure.png', { type: 'image/png' }));
@@ -1407,7 +1467,8 @@ describe('Editorial server actions', () => {
   it.each(['upload', 'remove'])('returns an article conflict when publication removes the draft during image %s', async operation => {
     signIn('sira', ['author']);
     jest.mocked(auth).mockResolvedValue({ userId: 'user_sira' } as Awaited<ReturnType<typeof auth>>);
-    const saved = operation === 'remove' ? matter.stringify(matter(draft).content, { ...matter(draft).data, media_inventory: { [imageId]: 'available' } }) : draft;
+    const editable = proposedStatus(draft, 'drafting');
+    const saved = operation === 'remove' ? matter.stringify(matter(editable).content, { ...matter(editable).data, media_inventory: { [imageId]: 'available' } }) : editable;
     getContent.mockImplementation(async ({ path, ref }) => {
       if (path === draftPath && ref === headCommit) return stored(saved);
       if (path === articlePath && ref === 'advanced') return stored(proposedStatus(draft, 'published'), 'published-sha');
@@ -1438,11 +1499,13 @@ describe('Editorial server actions', () => {
   });
 
   it.each(['upload', 'remove', 'publish'] as const)('retries %s against a newer branch head while preserving the atomic changes', async operation => {
-    signIn('sira', ['admin']);
+    signIn('sira', ['admin', 'author']);
     const form = new FormData();
     form.set('rightsConfirmed', 'true');
     form.set('file', new File([imageBytes], 'figure.png', { type: 'image/png' }));
-    const saved = operation === 'remove' ? matter.stringify(matter(draft).content, { ...matter(draft).data, media_inventory: { [imageId]: 'available' } }) : draft;
+    const editable = proposedStatus(draft, 'drafting');
+    const saved = operation === 'remove' ? matter.stringify(matter(editable).content, { ...matter(editable).data, media_inventory: { [imageId]: 'available' } })
+      : operation === 'publish' ? draft : editable;
     getContent.mockImplementation(async ({ path }) => {
       if (path === draftPath) return stored(saved);
       if (operation === 'remove' && path === imageFile) return imageRecord;
@@ -1453,7 +1516,7 @@ describe('Editorial server actions', () => {
     updateRef.mockRejectedValueOnce({ status: 409 });
     const result = operation === 'upload' ? await uploadArticleMedia(draftPath, 'saved-sha', form)
       : operation === 'remove' ? await removeArticleMedia(draftPath, 'saved-sha', imageId)
-        : await moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha', null);
+        : await moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha', null, undefined, true);
     const expected = operation === 'upload' ? { path: imageFile, sha: gitBlobSha(imageBytes) }
       : { path: operation === 'remove' ? imageFile : draftPath, sha: null };
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ tree: expect.arrayContaining([expect.objectContaining(expected)]) }));

@@ -11,7 +11,7 @@ describe('Editor editorial workflow', () => {
   it.each(['rich text', 'Markdown'])('saves reviewer annotations from %s without reformatting unrelated Markdown', async mode => {
     const reviewer = { id: 'user_Reviewer1', name: 'Reviewer', username: 'reviewer', role: 'reviewer' };
     const source = stringifyArticleDocument('First paragraph.\n\n* Item\n', {
-      title: 'Article', review_status: 'drafting', assigned_reviewers: [reviewer.id],
+      title: 'Article', review_status: 'in_review', assigned_reviewers: [reviewer.id],
     });
     const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged
       filePath="editorial/article.md" isReviewer currentUser={reviewer} />);
@@ -38,9 +38,9 @@ describe('Editor editorial workflow', () => {
   });
 
   it('anchors the comment to the original passage after edits and a selection change', async () => {
-    const source = stringifyArticleDocument('First second.\n', { title: 'Article', review_status: 'drafting' });
+    const source = stringifyArticleDocument('First second.\n', { title: 'Article', review_status: 'drafting', active_author: mockCurrentUser.id });
     const { container } = render(<Editor initialContent={source} filePath="editorial/article.md"
-      isEditor currentUser={mockCurrentUser} />);
+      isEditor isAuthor currentUser={mockCurrentUser} />);
     const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
     await act(async () => { editor.commands.setTextSelection({ from: 1, to: 6 }); });
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
@@ -58,9 +58,9 @@ describe('Editor editorial workflow', () => {
   });
 
   it('keeps the note in the composer when the selected text was deleted', async () => {
-    const source = stringifyArticleDocument('First second.\n', { title: 'Article', review_status: 'drafting' });
+    const source = stringifyArticleDocument('First second.\n', { title: 'Article', review_status: 'drafting', active_author: mockCurrentUser.id });
     const { container } = render(<Editor initialContent={source} filePath="editorial/article.md"
-      isEditor currentUser={mockCurrentUser} />);
+      isEditor isAuthor currentUser={mockCurrentUser} />);
     const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
     await act(async () => { editor.commands.setTextSelection({ from: 1, to: 6 }); });
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
@@ -251,12 +251,13 @@ describe('Editor editorial workflow', () => {
   });
 
   it('records a confirmed proxy review against the exact saved revision and displays server credits', async () => {
-    const source = '---\ntitle: Review draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
+    const source = '---\ntitle: Review draft\nreview_status: in_review\nai_assistance: none\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
     const canonical = source.replace('in_review', 'approved').replace('---\n\nClinical', 'reviewers: [user_professor]\nlast_medical_review: "2026-12-12"\nreview_history:\n  - reviewer: user_professor\n    kind: professional\n    revision: abc\n    reviewed_at: "2026-12-12T00:00:00Z"\n    recorded_by: user_sira\n---\n\nClinical');
     jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({ success: true, content: canonical, sha: 'approved-sha' });
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    const record = screen.getByRole('button', { name: 'Record review' });
+    fireEvent.click(screen.getByText('Review confirmation'));
+    const record = screen.getByRole('button', { name: 'Confirm review' });
     expect(record).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /received verbal or written confirmation from Professor/i }));
     expect(record).toBeEnabled();
@@ -266,22 +267,23 @@ describe('Editor editorial workflow', () => {
       { kind: 'professional', reviewer: 'user_professor', confirmed: true },
     ));
     await waitFor(() => expect(screen.getByText('Review history (1)')).toBeInTheDocument());
-    expect(screen.getByDisplayValue('Approved')).toBeInTheDocument();
+    expect(screen.getByText('Ready for editorial check')).toBeInTheDocument();
     expect(screen.getByText('2026-12-12')).toBeInTheDocument();
     expect(record).toBeDisabled();
   });
 
   it('lets an assigned student reviewer confirm their own review without enabling article editing', async () => {
-    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
+    const source = '---\ntitle: Draft\nreview_status: in_review\nai_assistance: none\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\nassigned_student_reviewers: [user_student]\ncontributor_names: {user_professor: Professor}\n---\n\nClinical content.\n';
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isStudentReviewer currentUser="user_student" />);
     expect(screen.getByTitle('Bold (Ctrl+B)')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     expect(screen.getByLabelText('Title')).toBeDisabled();
+    fireEvent.click(screen.getByText('Review confirmation'));
     expect(screen.getByLabelText('Review type')).toHaveValue('student');
-    expect(screen.getByRole('option', { name: 'Approved' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Approve as editor' })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Professor' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: /I confirm that I have reviewed/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Record review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm review' }));
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
       'editorial/test.md', source, expect.any(String), 'draft-sha',
       { kind: 'student', reviewer: 'user_student', confirmed: true },
@@ -291,32 +293,34 @@ describe('Editor editorial workflow', () => {
   it('lets an editor approve a saved article and then select Published without a reviewer', async () => {
     const source = '---\ntitle: Draft\nreview_status: in_review\nai_assistance: none\nactive_author: user_sira\nauthors: [user_sira]\n---\n\nClinical content.\n';
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    expect(screen.getByRole('option', { name: 'Approved' })).toBeEnabled();
-    expect(screen.getByRole('option', { name: 'Published' })).toBeDisabled();
-    fireEvent.change(screen.getByDisplayValue('In Review'), { target: { value: 'approved' } });
-    fireEvent.click(screen.getByRole('button', { name: /save/i }));
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Published' })).toBeEnabled());
+    jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({
+      success: true, content: source.replace('in_review', 'approved'), sha: 'approved-sha',
+    });
+    expect(screen.queryByRole('button', { name: 'Publish' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve as editor' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled());
+    expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
+      'editorial/test.md', source, expect.any(String), 'draft-sha', { action: 'approve' },
+    );
   });
 
   it('enables all stages for a senior editor with an assigned author', () => {
     const source = stringifyArticleDocument('Clinical content.\n', { title: 'Draft', review_status: 'pitch', active_author: 'user_sira', ai_assistance: 'none' });
-    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor canOverrideStage currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    for (const name of ['Pitch', 'Accepted', 'Drafting', 'In Review', 'Approved', 'Published']) {
+    render(<Editor initialContent={source} initialSha="draft-sha" filePath="editorial/test.md" isEditor canOverrideStage currentUser={mockCurrentUser} />);
+    fireEvent.click(screen.getByText('Override stage'));
+    for (const name of ['Accepted', 'Drafting', 'In review', 'Ready for editorial check', 'Published']) {
       expect(screen.getByRole('option', { name })).toBeEnabled();
     }
+    expect(screen.getByRole('heading', { name: 'Draft' })).toBeVisible();
   });
 
   it('closes the article tab only after publication is acknowledged', async () => {
     const close = jest.spyOn(window, 'close').mockImplementation(() => {});
-    const source = stringifyArticleDocument('Clinical content.\n', { title: 'Draft', review_status: 'approved', active_author: 'user_sira', ai_assistance: 'none' });
+    const source = stringifyArticleDocument('Clinical content.\n', { title: 'Draft', review_status: 'approved', active_author: 'user_sira', authors: ['user_sira'], ai_assistance: 'none' });
     jest.mocked(githubActions.moveMarkdownFile).mockImplementation(async (_from, _to, content) => ({ success: true, content, sha: 'published-sha' }));
     try {
       render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-      fireEvent.change(screen.getByDisplayValue('Approved'), { target: { value: 'published' } });
-      fireEvent.click(screen.getByRole('button', { name: /save/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
       expect(await screen.findByRole('alertdialog', { name: 'Article published' })).toBeInTheDocument();
       expect(close).not.toHaveBeenCalled();
       expect(localStorage.getItem(`thaioml.studio.changed.${mockCurrentUser.id}`)).not.toBeNull();
@@ -328,12 +332,39 @@ describe('Editor editorial workflow', () => {
   });
 
   it('requires a saved revision before recording reviews', () => {
-    const source = '---\ntitle: Draft\nreview_status: in_review\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\n---\n\nClinical content.\n';
-    render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed title' } });
-    expect(screen.getByRole('button', { name: 'Record review' })).toBeDisabled();
-    expect(screen.getByRole('checkbox', { name: /received verbal or written confirmation/i })).toBeDisabled();
+    const source = '---\ntitle: Draft\nreview_status: in_review\nai_assistance: none\nactive_author: user_sira\nauthors: [user_sira]\nassigned_reviewers: [user_professor]\n---\n\nClinical content.\n';
+    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    expect(screen.queryByText('Review confirmation')).not.toBeInTheDocument();
     expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps the reviewer toolbar visible and returns pending inline feedback without a reason', async () => {
+    const reviewer = { id: 'user_reviewer', name: 'Reviewer', username: 'reviewer' };
+    const source = stringifyArticleDocument('Clinical content.', {
+      title: 'Draft', review_status: 'in_review', active_author: 'user_author', authors: ['user_author'],
+      assigned_reviewers: [reviewer.id], ai_assistance: 'none',
+    });
+    jest.mocked(githubActions.saveMarkdownFile).mockImplementationOnce(async (_path, content) => ({
+      success: true, content: content.replace('in_review', 'drafting'), sha: 'returned-sha',
+    }));
+    const { container } = render(<Editor initialContent={source} initialSha="draft-sha"
+      filePath="editorial/test.md" isReviewer currentUser={reviewer} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Article actions' }));
+    expect(screen.getByRole('button', { name: 'Import Markdown' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Show comparison' })).toBeEnabled();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Article actions' }), { key: 'Escape' });
+    const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
+    await act(async () => { editor.commands.setTextSelection({ from: 1, to: 9 }); });
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    const composer = screen.getByPlaceholderText(/Add your review comment/);
+    fireEvent.change(composer, { target: { value: 'Clarify this wording.' } });
+    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
+    await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
+      'editorial/test.md', expect.stringContaining('Clarify this wording.'), expect.any(String), 'draft-sha',
+      { action: 'request_changes' },
+    ));
+    expect(screen.getByText('Drafting')).toBeVisible();
+    expect(screen.getByTitle('Add Comment on Selection (Ctrl+Alt+M)')).toBeDisabled();
   });
 });

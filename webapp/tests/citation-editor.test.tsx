@@ -27,7 +27,7 @@ describe('Citation editor integration', () => {
   it('previews unsaved Markdown and restores the source editor without changing its content', async () => {
     const original = parseArticleDocument(source);
     const stored = stringifyArticleDocument(original.content, { ...original.data, snomed_links: { Claim: '123 | Clinical claim' } });
-    render(<Editor isEditor initialContent={stored} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     fireEvent.change(screen.getByLabelText('Article heading'), { target: { value: 'Draft preview' } });
@@ -49,7 +49,7 @@ describe('Citation editor integration', () => {
   }, 15000);
 
   it('opens the reference form via /ref and cites the newly added reference via @id', async () => {
-    render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
     await waitFor(() => expect(document.querySelector('.tiptap')).toBeInTheDocument());
     const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
     const editor = dom.editor;
@@ -74,7 +74,7 @@ describe('Citation editor integration', () => {
 
   it('groups consecutive reference shortcuts without duplicates or crossing text boundaries', async () => {
     const documentData = parseArticleDocument(source).data;
-    render(<Editor isEditor initialContent={stringifyArticleDocument('Claim', documentData)} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stringifyArticleDocument('Claim', documentData)} filePath="editorial/test.md" />);
     await waitFor(() => expect(document.querySelector('.tiptap')).toBeInTheDocument());
     const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
     const editor = dom.editor;
@@ -116,7 +116,7 @@ describe('Citation editor integration', () => {
   });
 
   it('manages references, protects cited sources, inserts citations and preserves frontmatter on save', async () => {
-    render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
     await waitFor(() => expect(document.querySelector('[data-citation-ids]')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'References' }));
     expect(screen.getByRole('button', { name: 'Delete a' })).toBeDisabled();
@@ -137,19 +137,19 @@ describe('Citation editor integration', () => {
   });
 
   it('blocks saving a missing citation and locks reference controls during pitch', async () => {
-    const view = render(<Editor isEditor initialContent={source.replace('[@b; @a]', '[@missing]')} filePath="editorial/test.md" />);
+    const view = render(<Editor isAuthor currentUser="user_writer" initialContent={source.replace('[@b; @a]', '[@missing]')} filePath="editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Missing reference: missing'));
     expect(saveMarkdownFile).not.toHaveBeenCalled();
     view.unmount();
-    render(<Editor isEditor initialContent={source.replace('drafting', 'pitch')} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={source.replace('drafting', 'pitch')} filePath="editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: 'References' }));
     expect(screen.getByRole('button', { name: 'Add reference' })).toBeDisabled();
     expect(screen.getByLabelText('Reference ID')).toBeDisabled();
   });
 
   it('edits an existing citation through keyboard activation', async () => {
-    render(<Editor isEditor initialContent={source} filePath="editorial/test.md" />);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
     const citation = await screen.findByRole('button', { name: 'Edit citation 1, 2' });
     fireEvent.keyDown(citation, { key: 'Enter' });
     const update = await screen.findByRole('button', { name: 'Update citation' });

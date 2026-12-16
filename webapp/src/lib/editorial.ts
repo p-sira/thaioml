@@ -5,8 +5,8 @@ export const ARTICLE_STATUSES = [
   ['pitch', 'Pitch'],
   ['accepted', 'Accepted'],
   ['drafting', 'Drafting'],
-  ['in_review', 'In Review'],
-  ['approved', 'Approved'],
+  ['in_review', 'In review'],
+  ['approved', 'Ready for editorial check'],
   ['published', 'Published'],
 ] as const
 

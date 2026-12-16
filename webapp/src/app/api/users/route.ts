@@ -1,7 +1,7 @@
 import { clerkClient, currentUser, User } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { getUserRoles } from '@/lib/auth';
-import { isEditorialRole } from '@/lib/editorial-access';
+import { assignmentRoles, isEditorialRole } from '@/lib/editorial-access';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -20,8 +20,8 @@ export async function GET(request: Request) {
     if (!query || query.length > 100) {
       return NextResponse.json({ error: 'Query must contain 1 to 100 characters' }, { status: 400 });
     }
-    if (role !== null && role !== 'student_reviewer' && role !== 'reviewer') {
-      return NextResponse.json({ error: 'Invalid reviewer role' }, { status: 400 });
+    if (role !== null && !assignmentRoles.some(value => value === role)) {
+      return NextResponse.json({ error: 'Invalid assignment role' }, { status: 400 });
     }
 
     const client = await clerkClient();

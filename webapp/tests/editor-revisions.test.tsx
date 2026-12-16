@@ -1,4 +1,4 @@
-import { sampleMarkdown, mockCurrentUser } from './editor-fixtures';
+import { authorMarkdown, mockCurrentUser } from './editor-fixtures';
 import '@testing-library/jest-dom';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Editor from '@/components/cms/Editor';
@@ -30,9 +30,9 @@ describe('Editor revision and recovery', () => {
     const figure = (id: string, alt: string, creator = 'Original artist') => `![${alt}](${image(id)} "${formatImageAttribution({ caption: `${alt} caption`, creator, source: 'Original work', license: 'Public domain', notes: '' })}")`;
     const body = ['## Replacement', figure('a', 'Original figure'), '## Removal', figure('b', 'Removed figure'), '## Addition', '## Unchanged', figure('c', 'Unchanged figure')].join('\n\n');
     const edited = ['## Replacement', figure('d', 'Revised figure', 'Revised artist'), '## Removal', '## Addition', figure('e', 'Added figure'), '## Unchanged', figure('c', 'Unchanged figure')].join('\n\n');
-    const source = stringifyArticleDocument(edited, { title: 'Draft', review_status: 'drafting' });
+    const source = stringifyArticleDocument(edited, { title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id });
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body, mediaRevision: 'publication/token' } });
-    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialMediaRevision="saved/token" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialMediaRevision="saved/token" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const dom = container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor };
     const working = dom.editor.state.doc;
     toggleComparison();
@@ -75,8 +75,8 @@ describe('Editor revision and recovery', () => {
     const body = `![Figure](${src} "Old caption")`;
     const edited = `![Figure](${src}#size=large "New caption")`;
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body } });
-    const source = stringifyArticleDocument(edited, { title: 'Draft', review_status: 'drafting' });
-    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const source = stringifyArticleDocument(edited, { title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id });
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     toggleComparison();
     await screen.findByText('Historical image unavailable');
     const pair = container.querySelector('.article-diff-image-pair')!;
@@ -87,7 +87,7 @@ describe('Editor revision and recovery', () => {
   });
 
   it('compares numbered published versions without changing the working article', async () => {
-    const source = stringifyArticleDocument('Working treatment.\n', { title: 'Working title', review_status: 'drafting' });
+    const source = stringifyArticleDocument('Working treatment.\n', { title: 'Working title', review_status: 'drafting', active_author: mockCurrentUser.id });
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body: 'Current publication.', title: 'Published title' } });
     jest.mocked(githubActions.listArticleRevisions).mockResolvedValue({ success: true, history: {
       revisions: [{ version: 2, date: '2026-12-12' }, { version: 1, date: '2026-12-01' }], hasMore: false,
@@ -95,7 +95,7 @@ describe('Editor revision and recovery', () => {
     jest.mocked(githubActions.loadArticleRevision).mockImplementation(async (_path, version) => ({
       success: true, comparison: version === 2 ? { body: 'Updated treatment.', title: 'Second title' } : { body: 'Original treatment.', title: 'First title' },
     }));
-    const { container } = render(<Editor initialContent={source} initialSha="working-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const { container } = render(<Editor initialContent={source} initialSha="working-sha" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'Unsaved treatment.' } }));
@@ -130,13 +130,13 @@ describe('Editor revision and recovery', () => {
   it('compares against the published body by default and can switch to the reviewed body', async () => {
     const body = '# Heading\n\nUse aspirin for treatment.\n\n[Drug](snomed:123) is **important**.\n';
     const edited = body.replace('aspirin', 'ibuprofen').replace('snomed:123', 'snomed:456').replace('**important**', '*important*');
-    const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting', review_history: [
+    const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id, review_history: [
       { reviewer: 'user_prof', kind: 'professional', revision: 'a'.repeat(64), reviewed_at: '2026-12-10T12:00:00Z', recorded_by: 'user_prof' },
     ] });
     jest.mocked(githubActions.loadArticleComparison).mockImplementation(async (_path, base) => ({
       success: true, comparison: base === 'published' ? { body } : { body: edited, reviewedAt: '2026-12-10T12:00:00Z' },
     }));
-    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const rich = () => container.querySelector('.ProseMirror')!;
     toggleComparison();
     expect(await screen.findByText('No changes in the rich-text body.')).toBeVisible();
@@ -185,8 +185,8 @@ describe('Editor revision and recovery', () => {
   it('compares unsaved Markdown source and switches comparison views without changing the draft', async () => {
     const body = 'Use **aspirin**.\n\nUnchanged paragraph.\n';
     const edited = body.replace('**aspirin**', '*aspirin*');
-    const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting' });
-    render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id });
+    render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const markdown = screen.getByRole('button', { name: 'Markdown' });
     fireEvent.click(markdown);
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
@@ -224,11 +224,11 @@ describe('Editor revision and recovery', () => {
     const body = ['# Before', unchanged, '| Test | Result |', '| --- | --- |', '| A | Negative |', '', 'Evidence [@old].', '', 'Removed paragraph.'].join('\n\n').replace(/\|\n\n\|/g, '|\n|');
     const edited = body.replace('# Before', '## After').replace('Negative', 'Positive').replace('[@old]', '[@new]').replace('\n\nRemoved paragraph.', '');
     const source = stringifyArticleDocument(body, {
-      title: 'Draft', review_status: 'drafting',
+      title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id,
       references: [{ id: 'old', text: 'Old source' }, { id: 'new', text: 'New source' }],
     });
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body } });
-    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: edited } }));
@@ -253,7 +253,7 @@ describe('Editor revision and recovery', () => {
 
   it('reports absent publication and review baselines without substituting the saved draft', async () => {
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: null });
-    render(<Editor initialContent={sampleMarkdown} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     toggleComparison();
     expect(await screen.findByText('This article has no published revision.')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'reviewed' } });
@@ -265,15 +265,15 @@ describe('Editor revision and recovery', () => {
   });
 
   it('reuses the loaded published body when opening an unstaged revision', async () => {
-    render(<Editor initialContent={sampleMarkdown} initialSha="published-sha" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} initialSha="published-sha" initialIsStaged={false} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     toggleComparison();
     expect(await screen.findByText('No changes in the rich-text body.')).toBeVisible();
     expect(githubActions.loadArticleComparison).not.toHaveBeenCalled();
   });
 
   it('compares unsaved edits with the last confirmed save and advances that baseline after saving', async () => {
-    const source = stringifyArticleDocument('Original treatment.\n', { title: 'Draft', review_status: 'drafting' });
-    const { container } = render(<Editor initialContent={source} initialSha="original" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const source = stringifyArticleDocument('Original treatment.\n', { title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id });
+    const { container } = render(<Editor initialContent={source} initialSha="original" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const editBody = (body: string) => {
       fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
       const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
@@ -303,7 +303,7 @@ describe('Editor revision and recovery', () => {
   });
 
   it('reports that a new article has no saved revision', () => {
-    render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     toggleComparison();
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
     expect(screen.getByText('This article has no saved revision.')).toBeVisible();
@@ -313,7 +313,7 @@ describe('Editor revision and recovery', () => {
   it('does not refetch a pending comparison when the toggle is reopened', async () => {
     let resolve!: (result: Awaited<ReturnType<typeof githubActions.loadArticleComparison>>) => void;
     jest.mocked(githubActions.loadArticleComparison).mockReturnValueOnce(new Promise(result => { resolve = result; }));
-    render(<Editor initialContent={sampleMarkdown} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     toggleComparison();
     toggleComparison();
     toggleComparison();
@@ -324,7 +324,7 @@ describe('Editor revision and recovery', () => {
 
   it('keeps edited Markdown open and explains how to verify an interrupted save', async () => {
     jest.mocked(githubActions.saveMarkdownFile).mockRejectedValueOnce(new Error('opaque transport error'));
-    render(<Editor initialContent={sampleMarkdown} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nUnsaved addition.\n' } }));
@@ -345,7 +345,7 @@ describe('Editor revision and recovery', () => {
     if (failure === 'transport failure') save.mockRejectedValueOnce(new Error('Response lost'));
     else save.mockResolvedValueOnce({ success: false, code: 'unconfirmed', error: 'Save unconfirmed' });
     jest.mocked(githubActions.confirmArticleSave).mockImplementationOnce(async (_path, content) => ({ success: true, content, sha: 'confirmed-sha' }));
-    render(<Editor initialContent={sampleMarkdown} initialSha="original" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} initialSha="original" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nSaved addition.\n' } }));
@@ -362,7 +362,7 @@ describe('Editor revision and recovery', () => {
   it('requires confirmation before rejecting a saved revision and preserves it on conflict', async () => {
     const source = stringifyArticleDocument('Proposed content.\n', { title: 'Draft', review_status: 'in_review' });
     jest.mocked(githubActions.rejectArticleRevision).mockResolvedValueOnce({ success: false, code: 'article_changed', error: 'Article changed.' });
-    render(<Editor initialContent={source} initialSha="draft-sha" initialPublishedSha="published-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={source} initialSha="draft-sha" initialPublishedSha="published-sha" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reject revision' }));
     let dialog = screen.getByRole('alertdialog', { name: 'Reject revision?' });
@@ -377,36 +377,35 @@ describe('Editor revision and recovery', () => {
   });
 
   it('keeps the original published revision across publish attempts and shows the latest publication on conflict', async () => {
-    const source = stringifyArticleDocument('Original draft content.\n', { title: 'Draft', review_status: 'approved', active_author: 'user_sira', ai_assistance: 'none' });
+    const source = stringifyArticleDocument('Original draft content.\n', { title: 'Draft', review_status: 'approved', active_author: 'user_sira', authors: ['user_sira'], ai_assistance: 'none' });
     jest.mocked(githubActions.moveMarkdownFile)
       .mockResolvedValueOnce({ success: false, code: 'busy', error: 'Studio is temporarily busy.' })
       .mockResolvedValueOnce({ success: false, code: 'publication_changed', error: 'Published article changed.' });
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValueOnce({
       success: true, comparison: { body: 'Published correction.', title: 'Published title' },
     });
-    render(<Editor initialContent={source} initialSha="draft-sha" initialPublishedSha="previous-publication" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={source} initialSha="draft-sha" initialPublishedSha="previous-publication" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
-    fireEvent.change(screen.getByDisplayValue('Approved'), { target: { value: 'published' } });
-    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByText('Studio is temporarily busy.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }));
     expect(screen.getByRole('alert')).toHaveTextContent('The published article has changed');
     expect(screen.getByLabelText('Compare with')).toHaveValue('published');
     expect(githubActions.loadArticleComparison).toHaveBeenCalledWith('editorial/test.md', 'published');
     expect(jest.mocked(githubActions.moveMarkdownFile).mock.calls.map(call => call.slice(4))).toEqual([
-      ['draft-sha', 'previous-publication'], ['draft-sha', 'previous-publication'],
+      ['draft-sha', 'previous-publication', false], ['draft-sha', 'previous-publication', false],
     ]);
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Published title'));
   });
 
   it('reviews a conflicting save against the latest article without replacing the working Markdown or its baseline', async () => {
-    const source = stringifyArticleDocument('Original treatment.\n', { title: 'Draft', review_status: 'drafting' });
+    const source = stringifyArticleDocument('Original treatment.\n', { title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id });
     jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({ success: false, code: 'article_changed', error: 'Article changed.' });
     jest.mocked(githubActions.loadArticleComparison).mockResolvedValueOnce({
       success: true, comparison: { body: 'Remote treatment.', title: 'Revised draft' },
     });
-    render(<Editor initialContent={source} initialSha="original" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={source} initialSha="original" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'Local treatment.' } }));
@@ -445,7 +444,7 @@ describe('Editor revision and recovery', () => {
   it('shows visible save feedback and preserves edits when Studio is busy', async () => {
     let complete!: (result: Awaited<ReturnType<typeof githubActions.saveMarkdownFile>>) => void;
     jest.mocked(githubActions.saveMarkdownFile).mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
-    render(<Editor initialContent={sampleMarkdown} initialSha="original" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} initialSha="original" filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nLocal edit.' } }));
@@ -461,7 +460,7 @@ describe('Editor revision and recovery', () => {
   });
 
   it('stops showing Saved and backs up new edits against the confirmed revision', async () => {
-    render(<Editor initialContent={sampleMarkdown} initialSha="original" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} initialSha="original" filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: 'First edit.' } }));
@@ -477,10 +476,10 @@ describe('Editor revision and recovery', () => {
 
   it('explains a save request that exceeds the Server Action size limit', async () => {
     const source = stringifyArticleDocument('# Draft\n', {
-      review_status: 'drafting',
+      review_status: 'drafting', active_author: mockCurrentUser.id,
       abstract: 'ก'.repeat(350_000),
     });
-    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={source} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('This article is too large to save in Studio.');
@@ -488,7 +487,7 @@ describe('Editor revision and recovery', () => {
   });
 
   it('restores Markdown and article metadata from this browser and clears the backup after save', async () => {
-    const props = { initialContent: sampleMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, currentUser: mockCurrentUser };
+    const props = { initialContent: authorMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, isAuthor: true, currentUser: mockCurrentUser };
     const first = render(<Editor {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Recovered title' } });
@@ -518,7 +517,7 @@ describe('Editor revision and recovery', () => {
   });
 
   it('scopes cached copies to the account and article and keeps stale copies available for manual recovery', async () => {
-    const props = { initialContent: sampleMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, currentUser: mockCurrentUser };
+    const props = { initialContent: authorMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, isAuthor: true, currentUser: mockCurrentUser };
     const first = render(<Editor {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
@@ -544,14 +543,14 @@ describe('Editor revision and recovery', () => {
   });
 
   it('restores a stale browser draft as unsaved edits against the latest GitHub revision', async () => {
-    const props = { initialContent: sampleMarkdown, initialSha: 'original', filePath: 'editorial/test.md', initialIsStaged: true, isEditor: true, currentUser: mockCurrentUser };
+    const props = { initialContent: authorMarkdown, initialSha: 'original', filePath: 'editorial/test.md', initialIsStaged: true, isEditor: true, isAuthor: true, currentUser: mockCurrentUser };
     const first = render(<Editor {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nBrowser-only edit.\n' } }));
     first.unmount();
 
-    const latest = sampleMarkdown + '\nNew GitHub paragraph.\n';
+    const latest = authorMarkdown + '\nNew GitHub paragraph.\n';
     const { container } = render(<Editor {...props} initialContent={latest} initialSha="new-revision" />);
     const dialog = screen.getByRole('dialog', { name: 'Recover unsaved edits' });
     expect(within(dialog).getByText(/Newer changes may be lost/)).toBeVisible();
@@ -573,7 +572,7 @@ describe('Editor revision and recovery', () => {
   });
 
   it('imports complete Markdown into the editor while preserving the current saved revision and review history', async () => {
-    const original = parseArticleDocument(sampleMarkdown);
+    const original = parseArticleDocument(authorMarkdown);
     const review = { reviewer: 'user_prof', kind: 'professional', revision: 'a'.repeat(64), reviewed_at: '2026-12-10T12:00:00Z', recorded_by: 'user_prof' };
     const latest = stringifyArticleDocument(original.content, { ...original.data, review_history: [review] });
     const imported = stringifyArticleDocument('Imported treatment [@ref].\n', {
@@ -582,7 +581,7 @@ describe('Editor revision and recovery', () => {
       comments: [{ ...original.data.comments[0], content: 'Imported comment' }],
       review_history: [],
     });
-    const { container } = render(<Editor initialContent={latest} initialSha="latest" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const { container } = render(<Editor initialContent={latest} initialSha="latest" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const menuTrigger = screen.getByRole('button', { name: 'Article actions' });
     expect(menuTrigger.compareDocumentPosition(screen.getByTitle('Undo (Ctrl+Z)')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(menuTrigger);
@@ -607,7 +606,7 @@ describe('Editor revision and recovery', () => {
     const call = jest.mocked(githubActions.saveMarkdownFile).mock.calls[0];
     expect(call[3]).toBe('latest');
     expect(parseArticleDocument(call[1])).toEqual({ content: 'Imported treatment [@ref].\n', data: expect.objectContaining({
-      title: 'Imported title', abstract: 'Imported abstract', review_status: 'drafting', review_history: [review],
+      title: 'Imported title', abstract: 'Imported abstract', review_status: 'drafting', active_author: mockCurrentUser.id, review_history: [review],
       references: [{ id: 'ref', text: 'Imported reference' }], snomed_links: { treatment: '123 | Treatment' },
       comments: [expect.objectContaining({ content: 'Imported comment' })],
     }) });
@@ -618,7 +617,7 @@ describe('Editor revision and recovery', () => {
     const author = { id: 'user_Author1', name: 'Author', username: 'author', role: 'author' };
     const filePath = 'editorial/article.md';
     const saved = {
-      title: 'Article', review_status: 'in_review', active_author: author.id, authors: [author.id],
+      title: 'Article', review_status: 'drafting', active_author: author.id, authors: [author.id],
       assigned_reviewers: ['user_Reviewer1'], ai_assistance: 'none',
     };
     const older = { title: 'Edited article', review_status: 'pitch', ai_assistance: 'none' };
@@ -652,7 +651,7 @@ describe('Editor revision and recovery', () => {
   });
 
   it('rejects incomplete or malformed imports without replacing the open article', async () => {
-    render(<Editor initialContent={sampleMarkdown} initialSha="original" filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    render(<Editor initialContent={authorMarkdown} initialSha="original" filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(openArticleActions().getByRole('button', { name: 'Import Markdown' }));
     const dialog = screen.getByRole('dialog', { name: 'Import Markdown' });
     const input = within(dialog).getByLabelText('Complete article Markdown');
@@ -660,7 +659,7 @@ describe('Editor revision and recovery', () => {
     fireEvent.change(input, { target: { value: 'Teaching text only.' } });
     fireEvent.click(submit);
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Paste the complete article Markdown');
-    fireEvent.change(input, { target: { value: stringifyArticleDocument('Invalid mapping.', { title: 'Bad title', review_status: 'drafting', snomed_links: { term: 'invalid' } }) } });
+    fireEvent.change(input, { target: { value: stringifyArticleDocument('Invalid mapping.', { title: 'Bad title', review_status: 'drafting', active_author: mockCurrentUser.id, snomed_links: { term: 'invalid' } }) } });
     fireEvent.click(submit);
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Invalid terminology mapping');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -670,7 +669,7 @@ describe('Editor revision and recovery', () => {
   });
 
   it('prompts for recovery after a refresh when the only edit is a submitted reply', async () => {
-    const props = { initialContent: sampleMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, currentUser: mockCurrentUser };
+    const props = { initialContent: authorMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, isAuthor: true, currentUser: mockCurrentUser };
     const first = render(<Editor {...props} />);
     fireEvent.click(screen.getByRole('button', { name: /^Comments\b/i }));
     fireEvent.click(screen.getByRole('button', { name: /reply\.\.\./i }));

@@ -14,7 +14,7 @@ import { saveMarkdownFile } from '@/app/actions/github';
 const details = { details: 'Dose: 5 mg\nUse with caution & monitor <limits> | "quoted".', referenceIds: ['a'] };
 const mark = (text: string, value = details) => `${treatmentDetailsMarkdownOpening(value)}${text}</span>`;
 const references = [{ id: 'a', text: 'First source' }, { id: 'b', text: 'Second source' }];
-const article = (body: string) => stringifyArticleDocument(body, { title: 'Treatment', review_status: 'drafting', references });
+const article = (body: string) => stringifyArticleDocument(body, { title: 'Treatment', review_status: 'drafting', active_author: 'user_writer', references });
 const editorDom = () => document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
 const dialog = () => screen.getByRole('dialog', { name: 'Treatment details' });
 const markdown = (editor: TiptapEditor) => (editor.storage as unknown as { markdown: MarkdownStorage }).markdown.getMarkdown();
@@ -45,7 +45,7 @@ it('preserves literal entity spellings and backslashes in details while decoding
 });
 
 it('adds to selected text with a required existing source, saves and restores through Markdown mode', async () => {
-  render(<Editor isEditor initialContent={article('Drug and **drug**. [@b]')} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article('Drug and **drug**. [@b]')} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
   act(() => { editor.commands.setTextSelection({ from: 10, to: 14 }); });
   fireEvent.click(screen.getByRole('button', { name: 'Add / edit treatment details' }));
@@ -70,7 +70,7 @@ it('adds to selected text with a required existing source, saves and restores th
 });
 
 it('edits and removes only the double-clicked occurrence, retaining formatting', () => {
-  render(<Editor isEditor initialContent={article(`${mark('**Drug**')} then ${mark('**Drug**')}.`)} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article(`${mark('**Drug**')} then ${mark('**Drug**')}.`)} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
   const occurrences = () => editorDom().querySelectorAll('[data-treatment-details]');
   fireEvent.doubleClick(occurrences()[1].querySelector('strong')!);
@@ -86,7 +86,7 @@ it('edits and removes only the double-clicked occurrence, retaining formatting',
 });
 
 it('creates an occurrence across formatting boundaries and edits it using the keyboard-accessible toolbar', () => {
-  render(<Editor isEditor initialContent={article('**Before drug** and [dose after](https://example.com).')} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article('**Before drug** and [dose after](https://example.com).')} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
   const selected = 'drug and dose';
   const start = editor.state.doc.textContent.indexOf(selected) + 1;
@@ -118,9 +118,9 @@ it('creates an occurrence across formatting boundaries and edits it using the ke
 });
 
 it('imports complete raw Markdown with treatment details and its new reference', async () => {
-  render(<Editor isEditor initialContent={article('Original article.')} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article('Original article.')} filePath="editorial/test.md" />);
   const imported = { details: 'Imported dose\nFollow up', referenceIds: ['new-guideline'] };
-  const source = stringifyArticleDocument(`Use ${mark('[Drug](snomed:12345)', imported)}.`, { title: 'Imported article', review_status: 'drafting', references: [{ id: 'new-guideline', text: 'Imported source' }] });
+  const source = stringifyArticleDocument(`Use ${mark('[Drug](snomed:12345)', imported)}.`, { title: 'Imported article', review_status: 'drafting', active_author: 'user_writer', references: [{ id: 'new-guideline', text: 'Imported source' }] });
   fireEvent.click(screen.getByRole('button', { name: 'Article actions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
   fireEvent.change(screen.getByLabelText('Complete article Markdown'), { target: { value: source } });
@@ -138,7 +138,7 @@ it('imports complete raw Markdown with treatment details and its new reference',
 });
 
 it('recognizes double tap and rejects a stale selection', () => {
-  render(<Editor isEditor initialContent={article(`${mark('Drug')} then ${mark('Drug')}.`)} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article(`${mark('Drug')} then ${mark('Drug')}.`)} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
   const second = editorDom().querySelectorAll('[data-treatment-details]')[1];
   function pointer(type: string) {
@@ -173,7 +173,7 @@ it('opens the exact treatment marker for reading and editing without changing th
   const first = { details: 'First dose', referenceIds: ['a'] };
   const second = { details: 'Second dose', referenceIds: ['b'] };
   const body = `${mark('**Drug** and dose', first)}${mark('Drug', second)}.`;
-  render(<Editor isEditor initialContent={article(body)} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article(body)} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
   const before = editor.state.doc;
   fireEvent.click(screen.getByRole('button', { name: 'View treatment details: Drug and dose' }));
@@ -199,7 +199,7 @@ const malformedMarks = [
 ] as const;
 
 it.each(malformedMarks)('rejects %s before raw-to-rich conversion, retaining the entered source', (_name, malformed, error) => {
-  render(<Editor isEditor initialContent={article('Original article.')} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article('Original article.')} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
   const toggle = screen.getByRole('button', { name: 'Markdown' });
   fireEvent.click(toggle);
@@ -217,7 +217,7 @@ it.each(malformedMarks)('rejects %s before raw-to-rich conversion, retaining the
 });
 
 it.each(malformedMarks)('rejects %s before importing over the working document', (_name, malformed, error) => {
-  render(<Editor isEditor initialContent={article('Original article.')} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article('Original article.')} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
   fireEvent.click(screen.getByRole('button', { name: 'Article actions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Import Markdown' }));
@@ -237,7 +237,7 @@ it('keeps malformed existing annotations accessible for repair and prevents a re
   expect(screen.getByRole('button', { name: 'Markdown' })).toHaveAttribute('aria-pressed', 'true');
   const articleActions = screen.getByRole('button', { name: 'Article actions' });
   fireEvent.click(articleActions);
-  expect(screen.queryByRole('button', { name: 'Import Markdown' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Import Markdown' })).toBeDisabled();
   fireEvent.keyDown(articleActions, { key: 'Escape' });
   const raw = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
   expect(raw.state.doc.toString()).toBe(source + '\n');
@@ -245,7 +245,7 @@ it('keeps malformed existing annotations accessible for repair and prevents a re
   fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
   expect(screen.getByRole('alert')).toHaveTextContent('Invalid treatment details mark');
   view.unmount();
-  render(<Editor isEditor initialContent={article(source)} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article(source)} filePath="editorial/test.md" />);
   const editable = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
   act(() => editable.dispatch({ changes: { from: 0, to: editable.state.doc.length, insert: `Use ${mark('Drug')}.` } }));
   fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
@@ -253,7 +253,7 @@ it('keeps malformed existing annotations accessible for repair and prevents a re
 });
 
 it('allows legacy citation repair in the rich editor when no malformed treatment mark exists', () => {
-  render(<Editor isEditor initialContent={article('Legacy citation [@missing].')} filePath="editorial/test.md" />);
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article('Legacy citation [@missing].')} filePath="editorial/test.md" />);
   const toggle = screen.getByRole('button', { name: 'Markdown' });
   expect(toggle).toHaveAttribute('aria-pressed', 'false');
   fireEvent.click(toggle);

@@ -3,6 +3,7 @@
 import { useState, useEffect, useId, useRef } from 'react';
 import { X, Loader2, User as UserIcon } from 'lucide-react';
 import { FormField } from '@/components/ui/FormField';
+import type { assignmentRoles } from '@/lib/editorial-access';
 
 interface UserData {
   id: string;
@@ -21,7 +22,7 @@ interface UserAutocompleteProps {
   lockedValues?: readonly string[];
   multiple?: boolean;
   placeholder?: string;
-  requiredRole?: 'student_reviewer' | 'reviewer';
+  requiredRole?: (typeof assignmentRoles)[number];
 }
 
 export default function UserAutocomplete({ label, value, labels, onSelect, onChange, disabled, lockedValues = [], multiple, placeholder, requiredRole }: UserAutocompleteProps) {
