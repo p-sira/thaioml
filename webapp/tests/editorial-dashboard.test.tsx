@@ -111,6 +111,33 @@ describe('Editorial dashboard', () => {
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Glaucoma' })).not.toBeInTheDocument());
   });
 
+  it('finds a newly deployed publication when returning to an open Studio search', async () => {
+    const title = 'Iatrogenic abnormal uterine bleeding (AUB-I)';
+    const data = { title, synonyms: ['AUB-I'] };
+    const pending = { path: 'editorial/aub-i.md', data: { ...data, review_status: 'approved', active_author: 'user_psira' } };
+    const deployed = { path: 'articles/aub-i.md', data: { ...data, review_status: 'published' } };
+    fetchBatch.mockResolvedValueOnce(json({ articles: [pending], hubs: [], nextCursor: null }))
+      .mockResolvedValue(json({ articles: [], hubs: [], nextCursor: null }));
+    render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    await screen.findByRole('heading', { name: title });
+    const search = screen.getByPlaceholderText('Search articles...');
+    fireEvent.change(search, { target: { value: 'AUB-I' } });
+
+    fireEvent(window, new StorageEvent('storage', { key: 'thaioml.studio.changed.user_psira', newValue: 'published' }));
+    await screen.findByText('No articles found.');
+    expect(fetchPublished).toHaveBeenCalledTimes(2);
+
+    fetchPublished.mockResolvedValue(json([deployed]));
+    const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    try {
+      fireEvent(document, new Event('visibilitychange'));
+      expect(await screen.findByRole('link', { name: 'Revise' })).toHaveAttribute('href', '/studio/editorial/aub-i?revise=1');
+      expect(search).toHaveValue('AUB-I');
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
   it('returns distinct concepts with a shared synonym from draft and published sources', () => {
     render(<DashboardClient articles={[{ ...draft, data: { ...draft.data, synonyms: ['Shared alias'] } }]}
       publishedArticles={[{ ...published[0], data: { ...published[0].data, synonyms: ['shared-alias'] } }]}

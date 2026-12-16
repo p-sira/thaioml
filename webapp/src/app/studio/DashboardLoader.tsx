@@ -104,6 +104,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const searchRequest = useRef<AbortController | null>(null);
   const pendingRefresh = useRef(false);
   const viewer = props.currentUser;
+  const { isEditor } = props;
   const scoped = Boolean(props.actor && isScopedEditor(props.actor.roles));
   const assignmentOnly = !props.isEditor && !props.isAdmin;
 
@@ -270,32 +271,65 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
 
   useEffect(() => {
     let mounted = true;
+    let publishedRequest: AbortController | undefined;
+    const loadPublished = async () => {
+      if (!isEditor) return;
+      publishedRequest?.abort();
+      const controller = new AbortController();
+      publishedRequest = controller;
+      const { signal } = controller;
+      try {
+        const response = await fetch('/studio-articles.json', { signal, cache: 'no-cache' });
+        if (!response.ok) throw new Error('Unable to load published articles.');
+        const articles: EditorialBatch['articles'] = await response.json();
+        if (signal.aborted) return;
+        setPublishedArticles(articles);
+        setPublishedError(false);
+      } catch {
+        if (!signal.aborted) setPublishedError(true);
+      } finally {
+        if (!signal.aborted) setPublishedLoading(false);
+      }
+    };
     // Let a discarded Strict Mode effect clean up before opening a request.
-    queueMicrotask(() => { if (mounted) void loadBrowse('initial'); });
+    queueMicrotask(() => {
+      if (!mounted) return;
+      void loadBrowse('initial');
+      void loadPublished();
+    });
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         browseRequest.current?.abort();
         browseRequest.current = null;
         pendingRefresh.current = false;
         void loadBrowse('initial');
+        void loadPublished();
       }
     };
     const onStorage = (event: StorageEvent) => {
-      if (event.key === studioDashboardChangeKey(viewer) && event.newValue) refreshInBackground();
+      if (event.key !== studioDashboardChangeKey(viewer) || !event.newValue) return;
+      refreshInBackground();
+      void loadPublished();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void loadPublished();
     };
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       mounted = false;
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      publishedRequest?.abort();
       browseRequest.current?.abort();
       browseRequest.current = null;
       pendingRefresh.current = false;
       searchRequest.current?.abort();
       searchRequest.current = null;
     };
-  }, [loadBrowse, refreshInBackground, viewer]);
+  }, [isEditor, loadBrowse, refreshInBackground, viewer]);
 
   const nextBrowseCursor = cache?.browse.nextCursor;
   useEffect(() => {
@@ -373,26 +407,6 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       searchRequest.current = null;
     };
   }, [loadSearch, search, revision]);
-
-  useEffect(() => {
-    if (!props.isEditor) return;
-    const controller = new AbortController();
-    fetch('/studio-articles.json', { signal: controller.signal })
-      .then(response => {
-        if (!response.ok) throw new Error('Unable to load published articles.');
-        return response.json() as Promise<EditorialBatch['articles']>;
-      })
-      .then(articles => {
-        if (!controller.signal.aborted) setPublishedArticles(articles);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setPublishedError(true);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setPublishedLoading(false);
-      });
-    return () => controller.abort();
-  }, [props.isEditor]);
 
   const browse = cache?.browse;
   const matched = search && cache && Object.hasOwn(cache.searches, search) ? cache.searches[search] : undefined;
