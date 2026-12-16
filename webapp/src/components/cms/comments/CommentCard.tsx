@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { MessageDialog } from '@/components/ui/Modal';
+import { scrollWithinPane } from '../editor-scroll';
 import {
   CommentThread,
   CurrentUserInfo,
@@ -63,14 +64,10 @@ export default function CommentCard({
   const cardRef = useRef<HTMLDivElement>(null);
   const replyInputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Auto-scroll into view when activated
   useEffect(() => {
-    if (
-      isActive &&
-      cardRef.current &&
-      typeof cardRef.current.scrollIntoView === 'function'
-    ) {
-      cardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const card = cardRef.current;
+    if (isActive && card?.parentElement) {
+      scrollWithinPane(card.parentElement, card.getBoundingClientRect(), 'nearest', 'smooth');
     }
   }, [isActive]);
 

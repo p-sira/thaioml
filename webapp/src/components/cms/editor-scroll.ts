@@ -42,6 +42,25 @@ function renderedBlocks(editor: Editor) {
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const normalize = (source: string) => source.replace(/\r\n?/g, '\n');
 
+export function scrollWithinPane(
+  pane: HTMLElement,
+  target: { top: number; bottom: number },
+  block: 'center' | 'nearest',
+  behavior: ScrollBehavior,
+) {
+  const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
+  const top = target.top - paneTop;
+  const bottom = target.bottom - paneTop - pane.clientHeight;
+  let offset = (top + bottom) / 2;
+  if (block === 'nearest') {
+    const above = top < 0;
+    const below = bottom > 0;
+    if (above === below) return;
+    offset = Math.abs(top) < Math.abs(bottom) ? top : bottom;
+  }
+  if (offset) pane.scrollTo({ top: pane.scrollTop + offset, behavior });
+}
+
 export function markdownScrollOffset(editor: Editor, scroller: HTMLElement, source: string) {
   if (!scroller.scrollTop) return 0;
   const { markdown, blocks } = renderedBlocks(editor);

@@ -14,7 +14,7 @@ import {
 } from "./editable-frontmatter";
 import { Transaction } from "@codemirror/state";
 import { EditorView as MarkdownEditorView } from "@codemirror/view";
-import { markdownScrollOffset, restoreRichScroll } from "./editor-scroll";
+import { markdownScrollOffset, restoreRichScroll, scrollWithinPane } from "./editor-scroll";
 import BrowserDraftRecovery from "./BrowserDraftRecovery";
 import ImportMarkdownDialog from "./ImportMarkdownDialog";
 import { useBrowserDrafts, type BrowserDraft } from "./useBrowserDrafts";
@@ -1729,14 +1729,15 @@ export default function Editor({
         });
       return;
     }
-    if (!editorContainerRef.current) return;
+    const scroller = editorScrollRef.current;
+    if (!scroller || !editorContainerRef.current) return;
 
-    const markEl = editorContainerRef.current.querySelector(
+    const markEl = editorContainerRef.current.querySelector<HTMLElement>(
       `mark[data-comment-id="${threadId}"]`,
-    ) as HTMLElement | null;
+    );
 
     if (markEl) {
-      markEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      scrollWithinPane(scroller, markEl.getBoundingClientRect(), "center", "smooth");
       markEl.setAttribute("data-active", "true");
       setTimeout(() => {
         markEl.removeAttribute("data-active");

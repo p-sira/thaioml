@@ -5,6 +5,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { tags } from '@lezer/highlight';
+import { scrollWithinPane } from './editor-scroll';
 
 const highlighting = HighlightStyle.define([
   { tag: tags.heading, color: 'var(--studio-markdown-heading)', fontWeight: 'bold' },
@@ -56,6 +57,19 @@ export default function RawMarkdownEditor({ value, editable, onChange, hidden = 
       scrollTo: initial.current.initialScrollOffset > 0 ? EditorView.scrollIntoView(initial.current.initialScrollOffset, { y: 'start', yMargin: 0 }) : undefined,
       extensions: [
         theme, lineNumbers(), highlightActiveLineGutter(), EditorView.lineWrapping,
+        EditorView.scrollHandler.of((view, range, options) => {
+          // Comment jumps request centering. Keep that scroll inside CodeMirror.
+          if (options.y !== 'center') return false;
+          // CodeMirror has rendered the target, and is still updating its layout.
+          const { node, offset } = view.domAtPos(range.head);
+          const target = view.dom.ownerDocument.createRange();
+          target.setStart(node, offset);
+          target.collapse(true);
+          const element = node instanceof Element ? node : node.parentElement;
+          const rect = target.getClientRects()[0] ?? element?.closest('.cm-line')?.getBoundingClientRect();
+          if (rect) scrollWithinPane(view.scrollDOM, rect, 'center', 'instant');
+          return true;
+        }),
         history(), markdown({ base: markdownLanguage, addKeymap: false, pasteURLAsLink: false, completeHTMLTags: false }), syntaxHighlighting(highlighting),
         keymap.of([indentWithTab, ...markdownKeymap, ...defaultKeymap, ...historyKeymap]),
         access.current.of(editingAccess(initial.current.editable)),

@@ -192,6 +192,29 @@ describe('Editor editorial workflow', () => {
     expect(search).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('centers a selected comment mark inside the editor pane', () => {
+    const { container } = render(
+      <Editor initialContent={sampleMarkdown} filePath="editorial/hypertension.md"
+        isEditor currentUser={mockCurrentUser} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Comments/ }));
+    const mark = container.querySelector('mark[data-comment-id]')!;
+    const pane = mark.closest<HTMLElement>('.overflow-y-auto')!;
+    const scrollTo = jest.fn();
+    Object.defineProperties(pane, {
+      clientHeight: { value: 300 },
+      scrollTo: { value: scrollTo },
+    });
+    pane.scrollTop = 50;
+    jest.spyOn(pane, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 500, 300));
+    jest.spyOn(mark, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 500, 100, 20));
+
+    fireEvent.click(screen.getByText('Consider adding renal function contraindications.'));
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 310, behavior: 'smooth' });
+    expect(mark).toHaveAttribute('data-active', 'true');
+  });
+
   it('resolves a comment and updates frontmatter when saved to GitHub', async () => {
     render(
       <Editor
