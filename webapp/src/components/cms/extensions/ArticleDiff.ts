@@ -5,7 +5,7 @@ import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
 import { StepMap } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { MarkdownStorage } from 'tiptap-markdown';
-import { diffImageGroup, type DiffImage } from '../DiffImages';
+import { destroyDiffImageGroup, diffImageGroup, type DiffImage } from '../DiffImages';
 
 const key = new PluginKey<DecorationSet | null>('articleDiff');
 
@@ -184,7 +184,7 @@ function decorations(before: Node, after: Node, revisions: ImageRevisions) {
   const items: Decoration[] = [];
   const rendered = new Set<number>();
   function imageWidget(pos: number, sides: Parameters<typeof diffImageGroup>[0]) {
-    items.push(Decoration.widget(pos, () => diffImageGroup(sides), { side: -1, marks: [], stopEvent: () => true, ignoreSelection: true }));
+    items.push(Decoration.widget(pos, () => diffImageGroup(sides), { side: -1, marks: [], stopEvent: () => true, ignoreSelection: true, destroy: destroyDiffImageGroup }));
   }
   function replaceImages(images: DiffImage[]) {
     for (const { node, pos } of images) {

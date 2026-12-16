@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { parseImageAttribution } from '@/lib/image-attribution';
 import type { ImageDisplaySize } from '@/lib/article-media';
+import { watchFigureImage } from '@/lib/figure-loading';
 
 function sourceUrl(source: string) {
   try {
@@ -32,14 +33,25 @@ function LinkedText({ value }: { value: string }) {
   })}</>;
 }
 
+function FigureImage({ src, alt, enlarged = false }: { src: string; alt: string; enlarged?: boolean }) {
+  const watch = useCallback((frame: HTMLSpanElement | null) => {
+    if (frame) return watchFigureImage(frame);
+  }, []);
+  /* eslint-disable @next/next/no-img-element */
+  return <span ref={watch} className="article-image-frame" data-image-state="loading">
+    <img src={src} alt={alt} loading={enlarged ? 'eager' : 'lazy'} decoding="async" referrerPolicy="no-referrer" className={enlarged ? 'mx-auto max-w-full max-h-[65dvh] w-auto h-auto object-contain' : undefined} />
+    <span className="article-image-fallback" aria-hidden="true">{alt || 'Image unavailable'}</span>
+  </span>;
+  /* eslint-enable @next/next/no-img-element */
+}
+
 export function ArticleImageDialog({ src, alt, title, onClose }: { src: string; alt: string; title?: string; onClose: () => void }) {
   const attribution = parseImageAttribution(title ?? '');
   const caption = attribution?.caption ?? title;
-  /* eslint-disable @next/next/no-img-element */
   return <Modal title="Image details" wide onClose={onClose}>
     <div className="p-4 space-y-3">
-      <div className="mx-auto w-fit max-w-full">
-        <img src={src} alt={alt} className="mx-auto max-w-full max-h-[65dvh] w-auto h-auto object-contain" referrerPolicy="no-referrer" />
+      <div className="article-media" data-image-size="full">
+        <FigureImage key={src} src={src} alt={alt} enlarged />
         {caption && <p className="article-media-caption mt-1">{caption}</p>}
       </div>
       {attribution && <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-foreground-muted break-words">
@@ -51,21 +63,18 @@ export function ArticleImageDialog({ src, alt, title, onClose }: { src: string; 
       <a href={src} className="underline" target="_blank" rel="noopener noreferrer">Open original image</a>
     </div>
   </Modal>;
-  /* eslint-enable @next/next/no-img-element */
 }
 
 export default function ArticleImage({ src, alt, title, size }: { src: string; alt: string; title?: string; size: ImageDisplaySize }) {
   const [open, setOpen] = useState(false);
   const attribution = parseImageAttribution(title ?? '');
   const caption = attribution?.caption ?? title;
-  /* eslint-disable @next/next/no-img-element */
   return <span className="article-media" data-image-size={size} role="group" aria-label={alt}>
     <button type="button" className="article-media-trigger" aria-label={`Enlarge image and view credits: ${alt}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      <img src={src} alt={alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+      <FigureImage key={src} src={src} alt={alt} />
     </button>
     {caption && <span className="article-media-caption">{caption}</span>}
     {attribution && <span className="article-media-print-credits">Creator: {attribution.creator}; Source: {attribution.source}; License: {attribution.license}{licenseUrl(attribution.license) && ` (${licenseUrl(attribution.license)})`}{attribution.notes && `; Notes: ${attribution.notes}`}</span>}
     {open && <ArticleImageDialog src={src} alt={alt} title={title} onClose={() => setOpen(false)} />}
   </span>;
-  /* eslint-enable @next/next/no-img-element */
 }

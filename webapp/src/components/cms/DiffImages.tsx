@@ -6,11 +6,12 @@ import type { Node } from '@tiptap/pm/model';
 import { ArticleImageDialog } from '@/components/ArticleImage';
 import { parseArticleImagePath } from '@/lib/article-media';
 import { parseImageAttribution } from '@/lib/image-attribution';
+import { watchFigureImage, wrapFigureImage } from '@/lib/figure-loading';
 
 export type DiffImage = { node: Node; pos: number };
 type ImageSide = { images: DiffImage[]; revision?: string; historical?: boolean; label?: string; kind?: 'removed' | 'added' };
 
-function imageFigure(node: Node, { revision, historical, label, kind }: ImageSide, comparison?: Node) {
+function imageFigure(node: Node, { revision, historical, label, kind }: ImageSide, cleanups: (() => void)[], comparison?: Node) {
   const { src, alt, title } = node.attrs;
   const media = parseArticleImagePath(src);
   const figure = document.createElement('span');
@@ -37,12 +38,9 @@ function imageFigure(node: Node, { revision, historical, label, kind }: ImageSid
     image.decoding = 'async';
     image.referrerPolicy = 'no-referrer';
     image.src = revision ? `${media.path}?revision=${encodeURIComponent(revision)}` : media.path;
-    const unavailable = document.createElement('span');
-    unavailable.className = 'article-diff-image-unavailable';
-    unavailable.textContent = historical ? 'Historical image unavailable' : 'Image unavailable';
-    unavailable.hidden = true;
-    image.addEventListener('error', () => { image.hidden = true; unavailable.hidden = false; });
-    button.append(image, unavailable);
+    const frame = wrapFigureImage(image, alt || (historical ? 'Historical image unavailable' : 'Image unavailable'));
+    button.append(frame);
+    cleanups.push(watchFigureImage(frame));
     figure.append(button);
   } else {
     const unavailable = document.createElement('span');
@@ -83,17 +81,27 @@ function imageFigure(node: Node, { revision, historical, label, kind }: ImageSid
 }
 
 /** Widgets are view-only; the document retains its original Markdown nodes. */
+const groupCleanups = new WeakMap<HTMLElement, (() => void)[]>();
 export function diffImageGroup(sides: ImageSide[]) {
   const group = document.createElement('span');
+  const cleanups: (() => void)[] = [];
+  groupCleanups.set(group, cleanups);
   group.className = sides.length === 2 ? 'article-diff-images article-diff-image-pair' : 'article-diff-images';
   const oneToOne = sides.length === 2 && sides.every(side => side.images.length === 1);
   for (const [index, side] of sides.entries()) {
     const column = document.createElement('span');
     column.className = 'article-diff-image-column';
-    for (const { node } of side.images) column.append(imageFigure(node, side, oneToOne ? sides[1 - index].images[0].node : undefined));
+    for (const { node } of side.images) column.append(imageFigure(node, side, cleanups, oneToOne ? sides[1 - index].images[0].node : undefined));
     group.append(column);
   }
   return group;
+}
+
+export function destroyDiffImageGroup(dom: globalThis.Node) {
+  if (dom instanceof HTMLElement) {
+    groupCleanups.get(dom)?.forEach(cleanup => cleanup());
+    groupCleanups.delete(dom);
+  }
 }
 
 export function DiffImageGestures({ editor }: { editor: Editor }) {

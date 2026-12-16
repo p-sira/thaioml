@@ -1,10 +1,11 @@
 import { Node, createDocument, type Editor } from '@tiptap/core';
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { DOMSerializer, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { MarkdownNodeSpec, MarkdownStorage } from 'tiptap-markdown';
 import { parseArticleImagePath } from '@/lib/article-media';
 import { parseImageAttribution } from '@/lib/image-attribution';
+import { watchFigureImage, wrapFigureImage } from '@/lib/figure-loading';
 
 const markdown: MarkdownNodeSpec = {
   serialize(state, node) {
@@ -36,6 +37,14 @@ export const MarkdownImage = Node.create({
     const caption = parseImageAttribution(title || '')?.caption ?? title;
     return ['span', { 'data-media-src': src, 'data-image-size': media.size, alt, title, class: 'article-media editor-media-image' },
       image, ...(caption ? [['span', { class: 'article-media-caption' }, caption] as const] : [])];
+  },
+  addNodeView() {
+    return ({ node }) => {
+      const dom = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node)).dom as HTMLElement;
+      const image = dom.querySelector('img');
+      const destroy = image ? watchFigureImage(wrapFigureImage(image)) : undefined;
+      return { dom, destroy, ignoreMutation: () => true };
+    };
   },
   addStorage() { return { markdown }; },
   addProseMirrorPlugins() {

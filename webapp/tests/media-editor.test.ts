@@ -31,7 +31,7 @@ it('preserves independently sized occurrences of the same image and fetches the 
   const editor = new Editor({ extensions: [StarterKit, Markdown, MarkdownImage], content: body });
   try {
     const images = [...editor.view.dom.querySelectorAll<HTMLImageElement>('.editor-media-image img')];
-    expect(images.map(image => image.parentElement?.dataset.imageSize)).toEqual(['small', 'large', 'medium']);
+    expect(images.map(image => image.closest<HTMLElement>('.editor-media-image')?.dataset.imageSize)).toEqual(['small', 'large', 'medium']);
     expect(images.map(image => image.getAttribute('src'))).toEqual([src, src, src]);
     const storage = editor.storage as unknown as { markdown: MarkdownStorage };
     const serialized = storage.markdown.getMarkdown();
