@@ -1577,12 +1577,9 @@ export default function Editor({
         <BrowserDraftRecovery drafts={browserDrafts.drafts} savedSha={savedSha} busy={isSaving || isLinking || isSuggesting || diffMode || hasMetadataDraft}
           dirty={hasUnsavedChanges} onRestore={restoreBrowserDraft} onDiscard={browserDrafts.discard} />
         {importOpen && <ImportMarkdownDialog onImport={importMarkdown} onClose={() => setImportOpen(false)} />}
-        {/* Full Rich Toolbar */}
-        <div className="bg-surface border-b border-border p-2 flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-20">
-          {/* Formatting tools */}
-          <div className="flex min-w-0 items-center flex-wrap gap-1">
+        <div className={`bg-surface border-b border-border p-2 flex flex-wrap items-center gap-1 shrink-0 relative z-20 ${richMode ? '' : 'justify-end'}`}>
             {richMode && <>
-            <fieldset disabled={!canEditBody} className="flex min-w-0 items-center flex-wrap gap-1 disabled:opacity-50">
+            <fieldset disabled={!canEditBody} className="contents disabled:[&>*]:opacity-50">
             {/* History */}
             <div className="flex items-center border-r border-border pr-1 mr-1">
               <button
@@ -1641,18 +1638,6 @@ export default function Editor({
               title="Strikethrough"
             >
               <Strikethrough className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().toggleCode().run()}
-              className={`p-1.5 rounded text-xs transition ${
-                editor.isActive('code')
-                  ? 'bg-border text-foreground-strong'
-                  : 'text-foreground-muted hover:text-foreground hover:bg-border/60'
-              }`}
-              title="Inline Code"
-            >
-              <Code className="w-4 h-4" />
             </button>
 
             <div className="w-px h-5 bg-border mx-1" />
@@ -1821,11 +1806,6 @@ export default function Editor({
               )}
             </button>
             </>}
-
-          </div>
-
-          {/* Right Toolbar: Actions & Panels */}
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 ml-auto">
             {canEditContent && !previewMode && !diffMode && <button
               type="button"
               onClick={() => setImportOpen(true)}
@@ -1923,7 +1903,6 @@ export default function Editor({
                 </>
               )}
             </button>
-          </div>
         </div>
 
         {diffMode && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs border-b border-border bg-surface text-foreground-muted">
