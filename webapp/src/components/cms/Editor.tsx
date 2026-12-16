@@ -28,6 +28,7 @@ import EditorialFolderMenu from './EditorialFolderMenu';
 import { useRouter } from 'next/navigation';
 import { notifyStudioDashboardChanged } from '@/lib/studio-dashboard-events';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, useSyncExternalStore, lazy, Suspense } from 'react';
+import { diffLines } from 'diff';
 import { parseArticleDocument, stringifyArticleDocument, type ArticleDocument } from '@/lib/article-document';
 import { stripArticleTitle } from '@/lib/article-title';
 import { saveMarkdownFile, confirmArticleSave, moveMarkdownFile, removeArticleMedia, rejectArticleRevision, loadArticleComparison, loadArticleRevision } from '@/app/actions/github';
@@ -161,6 +162,27 @@ function rawMarkdownBody(body: string): { separator: string; text: string; scrol
   return { separator, text: body.slice(separator.length) };
 }
 
+function MarkdownArticleDiff({ pair, onResult }: { pair: RevisionPair; onResult: (result: DiffResult) => void }) {
+  const changes = useMemo(() => diffLines(rawMarkdownBody(pair.baseline.body).text, rawMarkdownBody(pair.target.body).text), [pair]);
+  useLayoutEffect(() => {
+    onResult({ count: changes.filter(change => change.added || change.removed).length, title: pair.baseline.title, targetTitle: pair.target.title, reviewedAt: pair.baseline.reviewedAt });
+  }, [changes, pair, onResult]);
+
+  return <div aria-label="Markdown comparison" className="flex-1 min-w-0 py-4 font-mono text-sm leading-relaxed">
+    {changes.map((change, index) => {
+      const marker = change.added ? '+' : change.removed ? '−' : ' ';
+      const style = change.added ? 'theme-highlight-emerald' : change.removed ? 'theme-highlight-rose theme-text-red' : '';
+      return <div key={index} className={style}>
+        {(change.value.match(/[^\n]*\n|[^\n]+$/g) ?? []).map((line, lineIndex) => <div key={lineIndex} className="flex px-3">
+          <span className="w-5 shrink-0 select-none text-foreground-muted">{marker}</span>
+          <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">{line.replace(/\r?\n$/, '') || ' '}</span>
+        </div>)}
+        {(change.added || change.removed) && change.value && !change.value.endsWith('\n') && <div className="pl-8 text-xs text-foreground-muted">No newline at end of body</div>}
+      </div>;
+    })}
+  </div>;
+}
+
 function initialTreatmentDetailsError(editor: TiptapEditor, body: string, references: unknown) {
   try {
     validateTreatmentDetailsSource(editor, body, references, editor.state.doc);
@@ -227,6 +249,7 @@ export default function Editor({
   const rawMode = rawMarkdown !== null;
   const [previewMode, setPreviewMode] = useState(false);
   const [diffMode, setDiffMode] = useState(false);
+  const [diffMarkdown, setDiffMarkdown] = useState(false);
   const [diffBase, setDiffBase] = useState('published');
   const [diffTarget, setDiffTarget] = useState('working');
   const [diffResult, setDiffResult] = useState<DiffResult | null>(null);
@@ -742,6 +765,11 @@ export default function Editor({
 
   const toggleMarkdownMode = () => {
     setSaveError('');
+    if (diffMode) {
+      setDiffMarkdown(!diffMarkdown);
+      void loadDiff(diffBase, diffTarget, !diffMarkdown);
+      return;
+    }
     try {
       if (rawMarkdown !== null) {
         validateTreatmentDetailsSource(editor, body, frontmatter.references);
@@ -826,7 +854,7 @@ export default function Editor({
       : base === 'saved' ? 'This article has no saved revision.'
         : base === 'latest' ? 'The latest saved article is unavailable.' : 'This article does not exist at the selected revision.';
 
-  const loadDiff = async (base: string, target = 'working') => {
+  const loadDiff = async (base: string, target = 'working', markdown = diffMarkdown) => {
     const request = ++diffRequest.current;
     setDiffBase(base);
     setDiffTarget(target);
@@ -835,7 +863,7 @@ export default function Editor({
     lockArticleDiff(editor);
     try {
       const source = resolveComparison(base);
-      if (target === 'working' && !rawMode && frontmatter.review_status !== 'pitch') {
+      if (target === 'working' && !markdown && !rawMode && frontmatter.review_status !== 'pitch') {
         // Keep the saved baseline synchronous; no network or editor replacement.
         const comparison = source instanceof Promise ? await source : source;
         if (request !== diffRequest.current || editor.isDestroyed) return;
@@ -866,20 +894,22 @@ export default function Editor({
     }
     setMediaOpen(false);
     setDiffMode(true);
-    void loadDiff('published');
+    setDiffMarkdown(rawMode);
+    void loadDiff('published', 'working', rawMode);
   };
 
   function reviewSaveConflict() {
     setMediaOpen(false);
     delete diffCache.current.latest;
     setDiffMode(true);
+    setDiffMarkdown(rawMode);
     if (saveConflict === 'publication_changed') {
       delete diffCache.current.published;
-      void loadDiff('published');
+      void loadDiff('published', 'working', rawMode);
       return;
     }
     // Show changes made since our saved revision first, without touching the working copy.
-    void (savedSha ? loadDiff('saved', 'latest') : loadDiff('latest'));
+    void (savedSha ? loadDiff('saved', 'latest', rawMode) : loadDiff('latest', 'working', rawMode));
   }
 
   // Submit new pending comment
@@ -1710,18 +1740,18 @@ export default function Editor({
               <FileInput className="w-4 h-4" />
               <span className="sr-only">Import Markdown</span>
             </button>}
-            {!previewMode && !diffMode && <button
+            {(!previewMode || diffMode) && <button
               type="button"
               onClick={toggleMarkdownMode}
-              aria-pressed={rawMode}
-              disabled={isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen}
-              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${rawMode ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
-              title="Toggle raw Markdown mode"
+              aria-pressed={diffMode ? diffMarkdown : rawMode}
+              disabled={!diffMode && (isSaving || isLinking || isSuggesting || frontmatter.review_status === 'pitch' || !!pendingComment || !!linkDialogState?.isOpen || termSearchOpen)}
+              className={`px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 ${(diffMode ? diffMarkdown : rawMode) ? 'bg-border text-foreground' : 'text-foreground-muted hover:text-foreground hover:bg-background'}`}
+              title={diffMode ? 'Toggle Markdown comparison' : 'Toggle raw Markdown mode'}
             >
               <Code className="w-4 h-4" />
               <span className="sr-only">Markdown</span>
             </button>}
-            {(diffMode || (!rawMode && !previewMode)) && <button
+            {(diffMode || !previewMode) && <button
               type="button"
               onClick={toggleDiffMode}
               aria-pressed={diffMode}
@@ -1823,7 +1853,7 @@ export default function Editor({
                 {diffResult.count > 0 || (diffResult.title !== undefined && diffResult.title !== (diffTarget === 'working' ? frontmatter.title : diffResult.targetTitle)) ? <>
                   <span className="theme-highlight-emerald px-1 rounded">Added or changed</span>
                   <del className="theme-highlight-rose theme-text-red px-1 rounded">Removed</del>
-                </> : <span>No changes in the rich-text body.</span>}
+                </> : <span>{diffMarkdown ? 'No changes in the Markdown body.' : 'No changes in the rich-text body.'}</span>}
               </>}
           </div>
         </div>}
@@ -1972,7 +2002,7 @@ export default function Editor({
         ) : (
           <div
             ref={editorContainerRef}
-            hidden={rawMode || (previewMode && !diffMode) || (diffMode && diffTarget !== 'working')}
+            hidden={rawMode || (previewMode && !diffMode) || (diffMode && (diffMarkdown || diffTarget !== 'working'))}
             className={`flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full ${richMode ? 'studio-treatment-markers' : ''}`}
           >
             <EditorContent editor={editor} />
@@ -1980,9 +2010,11 @@ export default function Editor({
             {diffMode && diffTarget === 'working' && <DiffImageGestures editor={editor} />}
           </div>
         )}
-        {diffMode && revisionPair && <div className="flex-1 min-w-0 bg-background [&>div]:min-h-full" aria-label="Historical article comparison">
-          <HistoricalArticleDiff key={revisionPair.request} pair={revisionPair} onResult={onHistoricalDiffResult} />
-        </div>}
+        {diffMode && revisionPair && (diffMarkdown
+          ? <MarkdownArticleDiff pair={revisionPair} onResult={onHistoricalDiffResult} />
+          : <div className="flex-1 min-w-0 bg-background [&>div]:min-h-full" aria-label="Historical article comparison">
+            <HistoricalArticleDiff key={revisionPair.request} pair={revisionPair} onResult={onHistoricalDiffResult} />
+          </div>)}
         {rawMarkdown !== null && <RawMarkdownEditor value={rawMarkdown.text} initialScrollOffset={rawMarkdown.scrollOffset} onViewChange={onMarkdownViewChange} hidden={previewMode || diffMode} editable={canEditBody && !previewMode} onChange={changeRawMarkdown} />}
         {previewMode && !diffMode && <Suspense fallback={<p role="status" className="p-4 text-sm text-foreground-muted">Loading preview…</p>}>
           <ArticlePreview body={body} metadata={frontmatter} filePath={filePath} />

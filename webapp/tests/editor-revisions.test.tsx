@@ -174,6 +174,44 @@ describe('Editor revision and recovery', () => {
     expect(githubActions.loadArticleComparison).toHaveBeenNthCalledWith(2, 'editorial/test.md', 'reviewed');
   });
 
+  it('compares unsaved Markdown source and switches comparison views without changing the draft', async () => {
+    const body = 'Use **aspirin**.\n\nUnchanged paragraph.\n';
+    const edited = body.replace('**aspirin**', '*aspirin*');
+    const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting' });
+    render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+    const markdown = screen.getByRole('button', { name: 'Markdown' });
+    const compare = screen.getByRole('button', { name: 'Show changes' });
+    fireEvent.click(markdown);
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: edited } }));
+    const backup = localStorage.getItem(browserDraftKeys()[0]);
+
+    fireEvent.click(compare);
+    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
+    const comparison = await screen.findByLabelText('Markdown comparison');
+    expect(within(comparison).getByText('Use **aspirin**.')).toBeVisible();
+    expect(within(comparison).getByText('Use *aspirin*.')).toBeVisible();
+    expect(comparison.querySelector('.theme-highlight-rose')).toHaveTextContent('Use **aspirin**.');
+    expect(comparison.querySelector('.theme-highlight-emerald')).toHaveTextContent('Use *aspirin*.');
+    expect(screen.getByLabelText('Article Markdown')).not.toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save to GitHub' })).toBeDisabled();
+
+    fireEvent.click(markdown);
+    const rich = await screen.findByLabelText('Historical article comparison');
+    await waitFor(() => expect(rich.querySelector('.article-diff-added')).toBeInTheDocument());
+    expect(screen.getByLabelText('Compare with')).toHaveValue('saved');
+    fireEvent.click(markdown);
+    expect(await screen.findByLabelText('Markdown comparison')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'saved' } });
+    expect(await screen.findByText('No changes in the Markdown body.')).toBeVisible();
+    fireEvent.click(compare);
+    expect(screen.getByLabelText('Article Markdown')).toBeVisible();
+    expect(EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))).toBe(view);
+    expect(view.state.doc.toString()).toBe(edited);
+    expect(localStorage.getItem(browserDraftKeys()[0])).toBe(backup);
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+  });
+
   it('preserves distant unchanged sections and displays changes to tables and citations', async () => {
     const unchanged = 'Unchanged clinical information. '.repeat(150).trim();
     const body = ['# Before', unchanged, '| Test | Result |', '| --- | --- |', '| A | Negative |', '', 'Evidence [@old].', '', 'Removed paragraph.'].join('\n\n').replace(/\|\n\n\|/g, '|\n|');
@@ -374,6 +412,10 @@ describe('Editor revision and recovery', () => {
     fireEvent.click(review);
     expect(screen.getByLabelText('Compare version')).toHaveValue('latest');
     expect(screen.getByLabelText('Compare with')).toHaveValue('saved');
+    const markdownComparison = await screen.findByLabelText('Markdown comparison');
+    expect(markdownComparison.querySelector('.theme-highlight-emerald')).toHaveTextContent('Remote');
+    expect(markdownComparison.querySelector('.theme-highlight-rose')).toHaveTextContent('Original');
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const comparison = await screen.findByLabelText('Historical article comparison');
     await waitFor(() => expect(comparison.querySelector('.article-diff-added')).toHaveTextContent('Remote'));
     expect(comparison.querySelector('.article-diff-removed')).toHaveTextContent('Original');
