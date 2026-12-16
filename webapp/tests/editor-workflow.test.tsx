@@ -4,7 +4,7 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
-import { prepareEditorialDocument } from '@/lib/editorial-review';
+import { prepareArticleComments } from '@/lib/editorial-review';
 import type { Editor as TiptapEditor } from '@tiptap/react';
 
 describe('Editor editorial workflow', () => {
@@ -13,6 +13,13 @@ describe('Editor editorial workflow', () => {
     const source = stringifyArticleDocument('First paragraph.\n\n* Item\n', {
       title: 'Article', review_status: 'in_review', assigned_reviewers: [reviewer.id],
     });
+    const actor = { userId: reviewer.id, roles: ['reviewer'] };
+    let saved = source;
+    jest.mocked(githubActions.saveMarkdownFile)
+      .mockImplementationOnce(async (_path, payload) => {
+        saved = prepareArticleComments(saved, parseArticleDocument(saved), payload, actor);
+        return { success: true, content: saved, sha: 'comment-sha' };
+      });
     const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged
       filePath="editorial/article.md" isReviewer currentUser={reviewer} />);
     const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
@@ -20,26 +27,35 @@ describe('Editor editorial workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
     const composer = screen.getByPlaceholderText(/Add your review comment/);
     fireEvent.change(composer, { target: { value: 'Reviewer note' } });
-    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+    await act(async () => { fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true }); });
+    expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith('editorial/article.md', expect.any(String), expect.any(String), 'saved-sha', { commentsOnly: true });
     if (mode === 'Markdown') {
+      jest.mocked(githubActions.saveMarkdownFile).mockImplementationOnce(async (_path, payload) => {
+        saved = prepareArticleComments(saved, parseArticleDocument(saved), payload, actor);
+        return { success: true, content: saved, sha: 'resolved-sha' };
+      });
       fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
-      fireEvent.click(screen.getByTitle('Mark as resolved'));
+      await act(async () => { fireEvent.click(screen.getByTitle('Mark as resolved')); });
+      expect(githubActions.saveMarkdownFile).toHaveBeenLastCalledWith('editorial/article.md', expect.any(String), expect.any(String), 'comment-sha', { commentsOnly: true });
     }
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save to GitHub' })); });
 
-    const proposed = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
+    const proposed = parseArticleDocument(saved);
     expect(proposed.content).toMatch(/<mark [^>]+>First<\/mark> paragraph\.\n\n\* Item\n/);
     if (mode === 'Markdown') {
       expect(proposed.content).toContain('data-resolved="true"');
       expect(proposed.data.comments[0].status).toBe('resolved');
     }
-    await expect(prepareEditorialDocument({ previous: parseArticleDocument(source), proposed,
-      actor: { userId: reviewer.id, roles: ['reviewer'] }, contributorAccount: async () => ({ roles: ['reviewer'] }) })).resolves.toBeDefined();
   });
 
   it('anchors the comment to the original passage after edits and a selection change', async () => {
     const source = stringifyArticleDocument('First second.\n', { title: 'Article', review_status: 'drafting', active_author: mockCurrentUser.id });
-    const { container } = render(<Editor initialContent={source} filePath="editorial/article.md"
+    let saved = source;
+    jest.mocked(githubActions.saveMarkdownFile).mockImplementationOnce(async (_path, payload) => {
+      saved = prepareArticleComments(source, parseArticleDocument(source), payload,
+        { userId: mockCurrentUser.id, roles: ['editor', 'author'] });
+      return { success: true, content: saved, sha: 'comment-sha' };
+    });
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" filePath="editorial/article.md"
       isEditor isAuthor currentUser={mockCurrentUser} />);
     const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
     await act(async () => { editor.commands.setTextSelection({ from: 1, to: 6 }); });
@@ -50,11 +66,11 @@ describe('Editor editorial workflow', () => {
     });
     const composer = screen.getByPlaceholderText(/Add your review comment/);
     fireEvent.change(composer, { target: { value: 'About the first word' } });
-    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save to GitHub' })); });
-    const proposed = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
+    await act(async () => { fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true }); });
+    const proposed = parseArticleDocument(saved);
     expect(proposed.data.comments[0].highlightedText).toBe('First');
-    expect(proposed.content).toMatch(/New <mark [^>]+>First<\/mark> second/);
+    expect(proposed.content).toMatch(/^<mark [^>]+>First<\/mark> second/);
+    expect(container.querySelector('.ProseMirror')).toHaveTextContent('New First second.');
   });
 
   it('keeps the note in the composer when the selected text was deleted', async () => {
@@ -215,35 +231,43 @@ describe('Editor editorial workflow', () => {
     expect(mark).toHaveAttribute('data-active', 'true');
   });
 
-  it('resolves a comment and updates frontmatter when saved to GitHub', async () => {
-    render(
+  it('retries a comment-only save and keeps unsaved article edits for the next manual save', async () => {
+    const source = sampleMarkdown.replace('user_authorSomchai', mockCurrentUser.id);
+    const previous = parseArticleDocument(source);
+    jest.mocked(githubActions.saveMarkdownFile)
+      .mockRejectedValueOnce(new Error('Connection lost'))
+      .mockImplementationOnce(async (_path, payload) => ({ success: true, content: prepareArticleComments(source,
+        previous, payload, { userId: mockCurrentUser.id, roles: ['editor', 'author'] }), sha: 'comment-sha' }));
+    const { container } = render(
       <Editor
-        initialContent={sampleMarkdown}
-        filePath="guidelines/hypertension.md"
-        isEditor={true}
+        initialContent={source}
+        initialSha="saved-sha"
+        filePath="editorial/hypertension.md"
+        isEditor isAuthor
         currentUser={mockCurrentUser}
       />
     );
-
+    fireEvent.change(screen.getByLabelText('Article heading'), { target: { value: 'Unsaved title' } });
+    const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
+    act(() => { editor.commands.insertContentAt(1, 'Unsaved body. '); });
     fireEvent.click(screen.getByRole('button', { name: /Comments/ }));
+    fireEvent.click(screen.getByTitle('Mark as resolved'));
+    const retry = await screen.findByRole('button', { name: 'Retry saving comments' });
+    const save = jest.mocked(githubActions.saveMarkdownFile);
+    expect(save.mock.calls[0][4]).toEqual({ commentsOnly: true });
+    expect(save.mock.calls[0][1]).not.toContain('Unsaved');
+    await act(async () => { fireEvent.click(retry); });
+    expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+    expect(screen.getByLabelText('Article heading')).toHaveValue('Unsaved title');
+    expect(container.querySelector('.ProseMirror')).toHaveTextContent('Unsaved body.');
+    expect(container.querySelector('mark[data-comment-id]')).toHaveAttribute('data-resolved', 'true');
 
-    // Click resolve on the existing comment
-    const resolveBtn = screen.getByTitle('Mark as resolved');
-    fireEvent.click(resolveBtn);
-
-    // Click Save to GitHub
-    const saveBtn = screen.getByRole('button', { name: /save to github/i });
-    fireEvent.click(saveBtn);
-
-    await waitFor(() => {
-      expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1);
-    });
-
-    const [savedPath, savedContent] = (githubActions.saveMarkdownFile as jest.Mock).mock.calls[0];
-    expect(savedPath).toBe('guidelines/hypertension.md');
-    // Verify comment status is marked as resolved in saved markdown frontmatter
-    expect(savedContent).toContain('status: resolved');
-    expect(savedContent).toContain('Sira Editor');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /save to github/i })); });
+    const [, content, , sha, request] = save.mock.calls[2];
+    expect(sha).toBe('comment-sha');
+    expect(request).toBeUndefined();
+    expect(content).toContain('Unsaved title');
+    expect(content).toContain('Unsaved body.');
   });
 
   it('shows cumulative credits in contributor fields and lets editors undo new selections', async () => {
@@ -403,7 +427,10 @@ describe('Editor editorial workflow', () => {
       title: 'Draft', review_status: 'in_review', active_author: 'user_author', authors: ['user_author'],
       assigned_reviewers: [reviewer.id], ai_assistance: 'none',
     });
-    jest.mocked(githubActions.saveMarkdownFile).mockImplementationOnce(async (_path, content) => ({
+    jest.mocked(githubActions.saveMarkdownFile).mockImplementationOnce(async (_path, payload) => ({
+      success: true, content: prepareArticleComments(source, parseArticleDocument(source), payload,
+        { userId: reviewer.id, roles: ['reviewer'] }), sha: 'comment-sha',
+    })).mockImplementationOnce(async (_path, content) => ({
       success: true, content: content.replace('in_review', 'drafting'), sha: 'returned-sha',
     }));
     const { container } = render(<Editor initialContent={source} initialSha="draft-sha"
@@ -417,13 +444,13 @@ describe('Editor editorial workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
     const composer = screen.getByPlaceholderText(/Add your review comment/);
     fireEvent.change(composer, { target: { value: 'Clarify this wording.' } });
-    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+    await act(async () => { fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true }); });
     fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
-      'editorial/test.md', expect.stringContaining('Clarify this wording.'), expect.any(String), 'draft-sha',
+      'editorial/test.md', expect.stringContaining('Clarify this wording.'), expect.any(String), 'comment-sha',
       { action: 'request_changes' },
     ));
-    expect(screen.getByText('Drafting')).toBeVisible();
+    expect(await screen.findByText('Drafting')).toBeVisible();
     expect(screen.getByTitle('Add Comment on Selection (Ctrl+Alt+M)')).toBeDisabled();
   });
 });

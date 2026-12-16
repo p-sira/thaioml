@@ -13,7 +13,8 @@ import { ARTICLE_STATUSES, articleReviewHistory, type ReviewRecord } from './edi
 import { editorialWorkflow, transitionTargets, type EditorialTransition } from './editorial-workflow';
 import { aiAssistanceDeclaration, isAiAssistance, normalizeAiAssistance } from './ai-assistance';
 import { credentialsSchema, type ProfileCredentials } from './user-profile';
-import { articleCommentMark, stripArticleCommentMarks } from './article-comment-markdown';
+import { articleCommentMark, stripArticleCommentMarks, updateSavedCommentMarks } from './article-comment-markdown';
+import { writeArticleComments } from './article-comment-source';
 
 export type ReviewKind = 'student' | 'professional';
 export interface ReviewRequest {
@@ -23,6 +24,7 @@ export interface ReviewRequest {
 }
 
 export type EditorialSaveRequest = ReviewRequest | EditorialTransition;
+export type ArticleWriteRequest = EditorialSaveRequest | { commentsOnly: true };
 
 const statuses = new Set<unknown>(ARTICLE_STATUSES.map(([status]) => status));
 const pitchFields = ['title', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance'] as const;
@@ -158,6 +160,43 @@ function validateReviewComments(previous: unknown, proposed: unknown, userId: st
         : reply.author.id !== userId) throw invalid();
     }
   }
+  return next.data;
+}
+
+export function prepareArticleComments(source: string, previous: ArticleDocument, payload: string, actor: EditorialActor) {
+  const editor = canEditEditorialMetadata(previous.data, actor);
+  const { canReply, canAnnotate } = editorialWorkflow(previous.data, actor, { editor });
+  if (!canAccessEditorialMetadata(previous.data, actor) || !canReply) {
+    throw new ArticleInputError('Comments are read-only at this stage.', 403);
+  }
+  let input: unknown;
+  try { input = JSON.parse(payload); } catch { throw new ArticleInputError('Invalid review comments.'); }
+  const parsed = z.strictObject({ comments: z.array(z.unknown()), body: z.string().optional() }).safeParse(input);
+  const prior = commentThreads.safeParse(previous.data.comments ?? []);
+  if (!parsed.success || !prior.success) throw new ArticleInputError('Invalid review comments.');
+  const { comments: rawComments } = parsed.data;
+  const comments = validateReviewComments(prior.data, rawComments, actor.userId, editor, canAnnotate);
+  const expected = updateSavedCommentMarks(previous.content, prior.data, comments);
+  const body = parsed.data.body ?? expected;
+  const previousIds = new Set(prior.data.map(thread => thread.id));
+  const newThreads = new Map(comments.filter(thread => !previousIds.has(thread.id)).map(thread => [thread.id, thread.status]));
+  const anchored = new Set<string>();
+  const withOnlyExistingMarks = body.replace(articleCommentMark, (mark, opening: string, id: string, text: string) => {
+    if (!newThreads.has(id)) return mark;
+    if (!text || opening.includes(' data-resolved=') !== (newThreads.get(id) === 'resolved')) return mark;
+    anchored.add(id);
+    return text;
+  });
+  if (anchored.size !== newThreads.size || withOnlyExistingMarks !== expected
+      || (body !== previous.content && !same(reviewBody(body), reviewBody(previous.content)))) {
+    throw new ArticleInputError('Select a passage in the saved article before posting a comment.');
+  }
+  if (body === previous.content && same(prior.data, comments)) return source;
+  const canonical = writeArticleComments(source, previous.content, body, rawComments);
+  if (!same(parseArticleDocument(canonical), { content: body, data: { ...previous.data, comments: rawComments } })) {
+    throw new ArticleInputError('Studio could not update the comments without changing the article.');
+  }
+  return canonical;
 }
 
 export function assertArticlePath(path: string, folder: 'editorial' | 'articles' = 'editorial') {

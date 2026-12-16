@@ -652,6 +652,8 @@ export default function Editor({
   const [termSearchOpen, setTermSearchOpen] = useState(false);
   const termPosition = useRef<number | null>(null);
   const [saveError, setSaveError] = useState("");
+  const [commentSaveRetry, setCommentSaveRetry] = useState<string | null>(null);
+  const saveInFlight = useRef(false);
   const [saveConflict, setSaveConflict] = useState<
     "article_changed" | "publication_changed" | null
   >(null);
@@ -1040,9 +1042,11 @@ export default function Editor({
     };
   }, [editor, setIsSidebarOpen, frontmatter.review_status, diffMode]);
 
+  const commentsBusy = isSaving || Boolean(saveConflict || commentSaveRetry);
+
   // Trigger creating a comment from current selection
   const handleTriggerAddComment = useCallback(() => {
-    if (!editor || isSaving || !richMode || !workflow.canAnnotate) return;
+    if (!editor || commentsBusy || !richMode || !workflow.canAnnotate) return;
     const { from, to } = editor.state.selection;
     const selectedText = editor.state.doc.textBetween(from, to, " ");
     if (!selectedText.trim()) {
@@ -1057,7 +1061,7 @@ export default function Editor({
     setPendingComment({ highlightedText: selectedText });
     setSidebarTab("comments");
     setIsSidebarOpen(true);
-  }, [editor, isSaving, richMode, setIsSidebarOpen, workflow.canAnnotate]);
+  }, [editor, commentsBusy, richMode, setIsSidebarOpen, workflow.canAnnotate]);
 
   // Keyboard shortcut Ctrl/Cmd+Alt+M to add comment on selection
   useEffect(() => {
@@ -1330,8 +1334,8 @@ export default function Editor({
     !isSuggesting;
 
   const stageLabel = ARTICLE_STATUSES.find(([value]) => value === workflow.status)?.[1] ?? String(workflow.status);
-  const workflowBusy = isSaving || Boolean(saveConflict) || isLinking || isSuggesting ||
-    diffMode || hasMetadataDraft || Boolean(pendingComment);
+  const articleSaveBusy = commentsBusy || isLinking || isSuggesting || diffMode || hasMetadataDraft;
+  const workflowBusy = articleSaveBusy || Boolean(pendingComment);
   const metadataDirty = JSON.stringify(frontmatter) !== JSON.stringify(savedDocument.data);
   const transitions: { action: TransitionAction; label: string; available: boolean; disabled?: boolean; hint?: string }[] = [
     {
@@ -1633,13 +1637,22 @@ export default function Editor({
       : loadDiff("latest", "working", rawMode));
   }
 
+  function changeComments(update: (threads: CommentThread[]) => CommentThread[], savedBody?: string) {
+    setComments(update);
+    if (savedSha && isStaged) {
+      const savedThreads: CommentThread[] = savedDocument.data.comments ?? [];
+      void handleSave(undefined, undefined, JSON.stringify({ comments: update(savedThreads), body: savedBody }));
+    }
+  }
+
   // Submit new pending comment
   const handleSubmitPendingComment = (content: string) => {
-    if (!editor || !pendingComment || !workflow.canAnnotate || isSaving) return false;
+    if (!editor || !pendingComment || !workflow.canAnnotate || commentsBusy) return false;
 
     const range = pendingCommentRange.current;
     const { highlightedText } = pendingComment;
     const threadId = generateCommentId();
+    const before = savedSha && isStaged ? getEditorMarkdown(editor) : null;
     if (
       !range ||
       editor.state.doc.textBetween(range.from, range.to, " ") !==
@@ -1672,7 +1685,20 @@ export default function Editor({
       replies: [],
     };
 
-    setComments((prev) => [newThread, ...prev]);
+    let savedBody: string | undefined;
+    if (before !== null) {
+      savedBody = preserveCommentMarkdown(savedDocument.content, before, getEditorMarkdown(editor));
+      if (stripArticleCommentMarks(savedBody) !== stripArticleCommentMarks(savedDocument.content)
+          || ![...savedBody.matchAll(articleCommentMark)].some((match) => match[2] === threadId)) {
+        editor.commands.unsetComment(threadId);
+        setMessageDialog({
+          title: "Select a saved passage",
+          message: "Save the article changes before commenting on this passage. Your comment text is still in the composer.",
+        });
+        return false;
+      }
+    }
+    changeComments((prev) => [newThread, ...prev], savedBody);
     setActiveCommentId(threadId);
     handleCancelPendingComment();
     return true;
@@ -1747,7 +1773,8 @@ export default function Editor({
 
   // Mark thread as resolved
   const handleResolveComment = (threadId: string) => {
-    setComments((prev) =>
+    const resolvedAt = new Date().toISOString();
+    changeComments((prev) =>
       prev.map((t) =>
         t.id === threadId
           ? {
@@ -1759,7 +1786,7 @@ export default function Editor({
                 username: normalizedUser.username,
                 avatar: normalizedUser.avatar,
               },
-              resolvedAt: new Date().toISOString(),
+              resolvedAt,
             }
           : t,
       ),
@@ -1771,7 +1798,7 @@ export default function Editor({
 
   // Re-open thread
   const handleReopenComment = (threadId: string) => {
-    setComments((prev) =>
+    changeComments((prev) =>
       prev.map((t) =>
         t.id === threadId
           ? {
@@ -1790,7 +1817,7 @@ export default function Editor({
 
   // Delete thread
   const handleDeleteComment = (threadId: string) => {
-    setComments((prev) => prev.filter((t) => t.id !== threadId));
+    changeComments((prev) => prev.filter((t) => t.id !== threadId));
     // Remove mark from editor
     updateCommentAnchors(threadId, null);
     if (activeCommentId === threadId) {
@@ -1800,13 +1827,14 @@ export default function Editor({
 
   // Edit main comment content
   const handleEditComment = (threadId: string, newContent: string) => {
-    setComments((prev) =>
+    const updatedAt = new Date().toISOString();
+    changeComments((prev) =>
       prev.map((t) =>
         t.id === threadId
           ? {
               ...t,
               content: newContent,
-              updatedAt: new Date().toISOString(),
+              updatedAt,
             }
           : t,
       ),
@@ -1828,7 +1856,7 @@ export default function Editor({
       content: replyContent,
     };
 
-    setComments((prev) =>
+    changeComments((prev) =>
       prev.map((t) =>
         t.id === threadId
           ? {
@@ -1842,7 +1870,7 @@ export default function Editor({
 
   // Delete reply
   const handleDeleteReply = (threadId: string, replyId: string) => {
-    setComments((prev) =>
+    changeComments((prev) =>
       prev.map((t) =>
         t.id === threadId
           ? {
@@ -1860,7 +1888,8 @@ export default function Editor({
     replyId: string,
     newContent: string,
   ) => {
-    setComments((prev) =>
+    const updatedAt = new Date().toISOString();
+    changeComments((prev) =>
       prev.map((t) =>
         t.id === threadId
           ? {
@@ -1870,7 +1899,7 @@ export default function Editor({
                   ? {
                       ...r,
                       content: newContent,
-                      updatedAt: new Date().toISOString(),
+                      updatedAt,
                     }
                   : r,
               ),
@@ -1881,12 +1910,15 @@ export default function Editor({
   };
 
   // Save to GitHub
-  async function handleSave(request?: EditorialSaveRequest, publication?: "standard" | "override") {
+  async function handleSave(request?: EditorialSaveRequest, publication?: "standard" | "override", commentPayload?: string) {
     const reviewRequest = request && "kind" in request ? request : undefined;
     const transition = request && "action" in request ? request : undefined;
     const publishing = Boolean(publication);
-    if (!editor || workflowBusy || (reviewRequest && !canRecordReview) || (!request && !publishing && !canSave))
-      return;
+    if (!editor || saveInFlight.current) return;
+    if (commentPayload ? !savedSha || !isStaged || isSaving || Boolean(saveConflict)
+      : articleSaveBusy || ((request || publishing) && workflowBusy)
+        || (reviewRequest && !canRecordReview) || (!request && !publishing && !canSave)) return;
+    saveInFlight.current = true;
     const started = studioSaveTime();
     let actionStarted: number | undefined;
     let actionMs: number | undefined;
@@ -1904,8 +1936,8 @@ export default function Editor({
 
       // The server records reviews against the already persisted document, not
       // a reserialization of it or a new version bundled with a review.
-      const usesSavedContent = Boolean(reviewRequest || publishing || transition?.action === "override" || transition?.action === "approve" || transition?.action === "start_drafting");
-      const fileContent = usesSavedContent ? savedContent : stringifyArticleDocument(body, dataToSave);
+      const usesSavedContent = Boolean(commentPayload || reviewRequest || publishing || transition?.action === "override" || transition?.action === "approve" || transition?.action === "start_drafting");
+      const fileContent = commentPayload ?? (usesSavedContent ? savedContent : stringifyArticleDocument(body, dataToSave));
       if (!usesSavedContent && !rawMode && richBodyChanged) {
         const issues = citationErrors(
           dataToSave.references,
@@ -1919,10 +1951,12 @@ export default function Editor({
       }
       if (!usesSavedContent && rawMode)
         validateTreatmentDetailsSource(editor, body, dataToSave.references);
-      validateCitationDocument(fileContent);
-      if (!validateArticleSynonyms(dataToSave.synonyms))
-        throw new Error("Synonyms must be a list of nonempty strings.");
-      terminologyLinks(dataToSave.snomed_links);
+      if (!commentPayload) {
+        validateCitationDocument(fileContent);
+        if (!validateArticleSynonyms(dataToSave.synonyms))
+          throw new Error("Synonyms must be a list of nonempty strings.");
+        terminologyLinks(dataToSave.snomed_links);
+      }
 
       const publishArgs = [
         filePath,
@@ -1936,13 +1970,13 @@ export default function Editor({
       const saveArgs = [
         filePath,
         fileContent,
-        reviewRequest
+        commentPayload ? `Update comments on ${filePath}` : reviewRequest
           ? `Record ${reviewRequest.kind} review of ${filePath}`
           : transition
             ? `${transition.action.replaceAll("_", " ")}: ${filePath}`
             : `Update ${filePath} via ThaiOML Studio`,
         savedSha,
-        request,
+        commentPayload ? { commentsOnly: true } as const : request,
       ] as const;
       // Next.js rejects requests over 1 MiB before the Server Action runs.
       if (
@@ -1970,7 +2004,7 @@ export default function Editor({
           filePath,
           fileContent,
           savedSha,
-          request,
+          saveArgs[4],
           publishing ? { expectedSha: publishedSha, override: publication === "override" } : undefined,
         ).catch(() => null);
         confirmationMs = Math.round(studioSaveTime() - actionEnded);
@@ -1993,6 +2027,17 @@ export default function Editor({
           return;
         }
         throw new Error(result.error);
+      }
+      if (commentPayload) {
+        const document = parseArticleDocument(result.content);
+        setSaved({ source: result.content, document, sha: result.sha, mediaRevision: result.mediaRevision });
+        setFrontmatter((current) => ({ ...current, comments: document.data.comments }));
+        setCommentSaveRetry(null);
+        setSaveConflict(null);
+        delete diffCache.current.latest;
+        setSaveSuccess(true);
+        outcome = "confirmed";
+        return;
       }
       const canonical = acceptSavedArticle(
         result.content,
@@ -2052,19 +2097,21 @@ export default function Editor({
         setSaveSuccess(true);
       }
     } catch (error) {
+      if (commentPayload) setCommentSaveRetry(commentPayload);
       setSaveError(
         error instanceof Error
           ? error.message
           : "Error saving document to GitHub",
       );
     } finally {
+      saveInFlight.current = false;
       setIsSaving(false);
       const end = studioSaveTime();
       performance.measure?.("studio.article.save", {
         start: started,
         end,
         detail: {
-          operation: reviewRequest ? "review" : publishing ? "publish" : "save",
+          operation: commentPayload ? "comments" : reviewRequest ? "review" : publishing ? "publish" : "save",
           outcome,
           validationMs: Math.round((actionStarted ?? end) - started),
           actionMs,
@@ -2468,10 +2515,16 @@ export default function Editor({
         className="flex-1 flex flex-col min-w-0 min-h-0"
         inert={isOverlayOpen}
       >
-        {saveError && (
-          <p role="alert" className="p-3 text-red-600 whitespace-pre-line">
-            {saveError}
-          </p>
+        {(saveError || (commentSaveRetry && !saveConflict)) && (
+          <div className="p-3">
+            {saveError && <p role="alert" className="text-red-600 whitespace-pre-line">{saveError}</p>}
+            {commentSaveRetry && !saveConflict && (
+              <button type="button" className="mt-2 text-sm underline" disabled={isSaving}
+                onClick={() => void handleSave(undefined, undefined, commentSaveRetry)}>
+                Retry saving comments
+              </button>
+            )}
+          </div>
         )}
         {saveConflict && (
           <div className="p-3 border-b border-border text-sm">
@@ -2949,7 +3002,7 @@ export default function Editor({
               <button
                 type="button"
                 onClick={handleTriggerAddComment}
-                disabled={isSaving || !workflow.canAnnotate}
+                disabled={commentsBusy || !workflow.canAnnotate}
                 className="px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 text-foreground-muted hover:text-foreground hover:bg-background"
                 title="Add Comment on Selection (Ctrl+Alt+M)"
               >
@@ -3069,7 +3122,7 @@ export default function Editor({
           <button
             type="button"
             onClick={() => handleSave()}
-            disabled={!canSave || workflowBusy}
+            disabled={!canSave || articleSaveBusy}
             title={
               isSaving ? savingLabel : showSaved ? "Saved!" : "Save to GitHub"
             }
@@ -3320,7 +3373,7 @@ export default function Editor({
               <button
                 type="button"
                 onClick={handleTriggerAddComment}
-                disabled={isSaving || !workflow.canAnnotate}
+                disabled={commentsBusy || !workflow.canAnnotate}
                 className="p-1.5 rounded transition hover:bg-border/60 text-foreground-muted hover:text-foreground disabled:opacity-50"
                 title="Add Comment (Ctrl+Alt+M)"
               >
@@ -3988,7 +4041,7 @@ export default function Editor({
         {/* Comments stream */}
         {sidebarTab === "comments" ? (
           <fieldset
-            disabled={isSaving}
+            disabled={commentsBusy}
             className="flex-1 overflow-hidden min-w-0 min-h-0"
           >
             <CommentsSidebar

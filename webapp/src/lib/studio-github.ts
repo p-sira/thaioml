@@ -18,7 +18,7 @@ import { canAccessEditorialMetadata, canEditEditorialMetadata, editorialActor, e
 import {
   assertArticlePath, assertExpectedRevision, canAccessEditorialDocument, draftFromPublished,
   prepareEditorialDocument, articleRevisionFingerprint, legacyArticleRevisionFingerprint, legacySnomedRevisionFingerprints,
-  preDeclarationRevisionFingerprints, type EditorialSaveRequest,
+  preDeclarationRevisionFingerprints, prepareArticleComments, type ArticleWriteRequest,
 } from '@/lib/editorial-review';
 import { latestArticleReview } from '@/lib/editorial';
 import { readProfileCredentials } from '@/lib/user-profile';
@@ -256,7 +256,8 @@ function receiptMessage(message: string, receipt: string) {
   return `${message.replace(/^Studio-Operation:.*$/gm, '').trim()}\n\n${receipt}`;
 }
 
-function saveReceipt(context: EditorialWriteContext, filePath: string, content: string, expectedSha?: string | null, reviewRequest?: EditorialSaveRequest) {
+function saveReceipt(context: EditorialWriteContext, filePath: string, content: string, expectedSha?: string | null, reviewRequest?: ArticleWriteRequest) {
+  if (reviewRequest && 'commentsOnly' in reviewRequest) return writeReceipt(context, ['comments', filePath, expectedSha, content]);
   const action = reviewRequest && 'action' in reviewRequest ? reviewRequest : undefined;
   const review = reviewRequest && 'kind' in reviewRequest ? reviewRequest : undefined;
   return writeReceipt(context, ['save', filePath, expectedSha, content, review?.kind, review?.reviewer, review?.confirmed,
@@ -288,7 +289,7 @@ async function recoverWrite(context: EditorialWriteContext, path: string, curren
 }
 
 /** Verify an interrupted save without ever replaying a mutation. */
-export async function confirmArticleSave(filePath: string, content: string, expectedSha: string | null, reviewRequest?: EditorialSaveRequest, publication?: { expectedSha: string | null; override?: boolean }): Promise<SavedArticle | null> {
+export async function confirmArticleSave(filePath: string, content: string, expectedSha: string | null, reviewRequest?: ArticleWriteRequest, publication?: { expectedSha: string | null; override?: boolean }): Promise<SavedArticle | null> {
   assertArticlePath(filePath);
   const account = await editorialUser();
   const octokit = getOctokit();
@@ -424,8 +425,9 @@ export async function readHistoricalArticleMedia(slug: string, id: string, revis
     ?? (state === 'retained' ? await readGitImage(octokit, repository, publicMediaFile(slug, id), commit, id) : null);
 }
 
-export async function saveMarkdownFile(filePath: string, content: string, message: string, expectedSha?: string | null, reviewRequest?: EditorialSaveRequest, report: (stage: string) => void = () => {}): Promise<SavedArticle & { success: boolean }> {
-  const proposed = validateCitationDocument(content);
+export async function saveMarkdownFile(filePath: string, content: string, message: string, expectedSha?: string | null, reviewRequest?: ArticleWriteRequest, report: (stage: string) => void = () => {}): Promise<SavedArticle & { success: boolean }> {
+  const commentsOnly = reviewRequest && 'commentsOnly' in reviewRequest;
+  const proposed = commentsOnly ? null : validateCitationDocument(content);
   assertArticlePath(filePath);
   return retryEditorialWrite(reviewRequest && 'kind' in reviewRequest ? 'review' : 'save', async context => {
     const { user, actor, octokit, repository, head, snapshot } = context;
@@ -444,19 +446,25 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
     assertExpectedRevision(initial.sha, expectedSha);
     if (reviewRequest && 'kind' in reviewRequest && !initial.draftSha) throw new ArticleInputError('Save the editorial draft before recording a review.');
     report('validate contributor and review details');
-    const inventory = mediaInventory(previous?.data.media_inventory);
-    validateArticleMedia(proposed.content, articleSlug(filePath), inventory, previous?.content ?? '');
-    const prepared = await prepareEditorialDocument({ previous, proposed, actor, request: reviewRequest, fromPublished: Boolean(initial.sha && !initial.draftSha),
-      contributorAccount: id => id === user.id
-        ? Promise.resolve({ roles: actor.roles, credentials: readProfileCredentials(user.privateMetadata ?? {}) })
-        : readContributorAccount(id),
-      reviewSourceCommit: head });
-    const canonical = await withContributorNames(previous, withMediaInventory(prepared, inventory));
+    let canonical: string;
+    if (proposed) {
+      const inventory = mediaInventory(previous?.data.media_inventory);
+      validateArticleMedia(proposed.content, articleSlug(filePath), inventory, previous?.content ?? '');
+      const prepared = await prepareEditorialDocument({ previous, proposed, actor, request: commentsOnly ? undefined : reviewRequest, fromPublished: Boolean(initial.sha && !initial.draftSha),
+        contributorAccount: id => id === user.id
+          ? Promise.resolve({ roles: actor.roles, credentials: readProfileCredentials(user.privateMetadata ?? {}) })
+          : readContributorAccount(id),
+        reviewSourceCommit: head });
+      canonical = await withContributorNames(previous, withMediaInventory(prepared, inventory));
+    } else {
+      if (!initial.draftSha || initial.content === null || !previous) throw new ArticleInputError('Save the editorial draft before posting comments.');
+      canonical = prepareArticleComments(initial.content, previous, content, actor);
+    }
     if (initial.draftSha && canonical === initial.content) {
       return { success: true, content: canonical, sha: initial.draftSha, mediaRevision: comparisonMediaRevision(repository, actor.userId, filePath, head, canonical) };
     }
     const commit = await commitEditorialFiles(octokit, repository, head, [{ path: filePath, content: canonical }],
-      receiptMessage(message || `Update ${filePath}`, receipt), commitIdentity(user), report,
+      receiptMessage(commentsOnly ? `Update comments on ${filePath}` : message || `Update ${filePath}`, receipt), commitIdentity(user), report,
       snapshot?.index);
     return { success: true, content: canonical, sha: gitBlobSha(Buffer.from(canonical)), mediaRevision: comparisonMediaRevision(repository, actor.userId, filePath, commit, canonical) };
   }, report, filePath);

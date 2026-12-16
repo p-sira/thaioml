@@ -556,6 +556,35 @@ describe('Editorial server actions', () => {
     expect(fetchGitHub).toHaveBeenCalledTimes(3);
   });
 
+  it('commits comment data and anchors without rewriting the saved article', async () => {
+    signIn('prof', ['reviewer']);
+    const source = draft.replace('title: Bacteria', 'title: "Bacteria" # original title')
+      + '\n\n```thaioml-references\n[]\n```\n';
+    getContent.mockImplementation(async ({ path }) => {
+      if (path === draftPath) return stored(source);
+      throw { status: 404 };
+    });
+    const original = parseArticleDocument(source);
+    const comment = {
+      id: 'comment_test', createdAt: '2026-12-12T03:04:05Z',
+      author: { id: 'user_prof', name: 'Reviewer', username: 'prof' },
+      content: 'Comment', status: 'open', replies: [],
+    };
+    const body = original.content.replace('Teaching content.', '<mark data-comment-id="comment_test">Teaching</mark> content.');
+    const commentsOnly = { commentsOnly: true } as const;
+    await expect(saveAction(draftPath, JSON.stringify({ comments: [comment], body: body.replace('content.', 'edited.') }), '', 'saved-sha', commentsOnly))
+      .resolves.toMatchObject({ success: false });
+    expect(updateRef).not.toHaveBeenCalled();
+
+    const result = await saveMarkdownFile(draftPath, JSON.stringify({ comments: [comment], body }), '', 'saved-sha', commentsOnly);
+    const saved = parseArticleDocument(result.content);
+    expect(saved).toEqual({ data: { ...original.data, comments: [comment] }, content: body });
+    expect(result.content).toContain('title: "Bacteria" # original title');
+    expect(result.content).toContain('\n\n```thaioml-references\n[]\n```\n');
+    expect(createCommit).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Update comments on editorial/bacteria.md') }));
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
   it('returns a reviewed draft without a separate reason and rejects a stale handoff', async () => {
     signIn('prof', ['reviewer']);
     const transition = { action: 'request_changes' } as const;

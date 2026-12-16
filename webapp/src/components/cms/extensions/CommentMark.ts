@@ -96,6 +96,7 @@ export const CommentMark = Mark.create<CommentOptions>({
           if (!dispatch) return from < to;
           const steps = tr.steps.length;
           tr.addMark(from, to, this.type.create({ commentId, resolved: false }));
+          tr.setMeta('addToHistory', false);
           return tr.steps.length > steps;
         },
 
@@ -113,6 +114,7 @@ export const CommentMark = Mark.create<CommentOptions>({
 
           // Global unset for specific commentId
           if (dispatch) {
+            tr.setMeta('addToHistory', false);
             tr.doc.descendants((node, pos) => {
               if (node.marks && node.marks.length > 0) {
                 node.marks.forEach(mark => {
@@ -130,6 +132,7 @@ export const CommentMark = Mark.create<CommentOptions>({
         (commentId: string, resolved: boolean) =>
         ({ tr, dispatch }) => {
           if (dispatch) {
+            tr.setMeta('addToHistory', false);
             tr.doc.descendants((node, pos) => {
               if (node.marks && node.marks.length > 0) {
                 node.marks.forEach(mark => {
