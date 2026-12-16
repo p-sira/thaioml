@@ -131,15 +131,22 @@ function indexDelta(manifest: IndexManifest, parent: string | null, tree: string
 export async function commitEditorialFiles(
   client: Octokit, repository: Repository, head: string, changes: GitChange[], message: string, identity: CommitIdentity,
   report?: (stage: string) => void,
+  index?: { baseTree: string; editorialTree: string | null; manifest: IndexManifest | null; previousDraft?: string },
 ) {
   report?.('stage the article changes');
-  const [{ data: parent }, file] = await Promise.all([
-    client.rest.git.getCommit({ ...repository, commit_sha: head }),
-    indexContent(client, repository, manifestPath, head),
-  ]);
-  const manifest = parseManifest(file && !Array.isArray(file) && file.type === 'file' && file.encoding === 'base64'
-    ? Buffer.from(file.content, 'base64').toString('utf8') : null);
-  const baseTree = parent.tree.sha;
+  let baseTree: string;
+  let manifest: IndexManifest | null;
+  if (index) {
+    ({ baseTree, manifest } = index);
+  } else {
+    const [{ data: parent }, file] = await Promise.all([
+      client.rest.git.getCommit({ ...repository, commit_sha: head }),
+      indexContent(client, repository, manifestPath, head),
+    ]);
+    baseTree = parent.tree.sha;
+    manifest = parseManifest(file && !Array.isArray(file) && file.type === 'file' && file.encoding === 'base64'
+      ? Buffer.from(file.content, 'base64').toString('utf8') : null);
+  }
   for (const change of changes) {
     if (change.content !== undefined && change.path.startsWith('articles/')) {
       report?.('check the published SNOMED CT concepts');
@@ -147,6 +154,19 @@ export async function commitEditorialFiles(
     }
   }
   return commitFiles(client, repository, editorialBranch, { head, baseTree }, changes, message, identity, async stagedTree => {
+    const [change] = changes;
+    const summaryUnchanged = index?.editorialTree && manifest?.tree === index.editorialTree && manifest.search && manifest.concepts &&
+      index.previousDraft !== undefined && changes.length === 1 && change.content !== undefined && isEditorialDraftPath(change.path) &&
+      indexJson([indexedDraft(change.path, index.previousDraft)]) === indexJson([indexedDraft(change.path, change.content)]);
+    const stagedOid = stagedTree.then(root => draftDirectoryOid(client, repository, root));
+    if (summaryUnchanged && manifest) {
+      // The pinned parent has the same dashboard entry, including any
+      // collection membership derived from the body. Only the tree binding changes.
+      const oid = await stagedOid;
+      if (oid && gitOid.test(oid)) {
+        return [{ path: manifestPath, content: indexJson({ ...manifest, tree: oid, delta: undefined }) }];
+      }
+    }
     const changed = new Map<string, string>();
     for (const change of changes) {
       if (change.content !== undefined && isEditorialDraftPath(change.path)) {
@@ -156,7 +176,7 @@ export async function commitEditorialFiles(
     const removesDraft = changes.some(change => isEditorialDraftPath(change.path) && change.bytes === null);
     const priorIndex = async () => {
       if (!manifest) return undefined;
-      const oid = await draftDirectoryOid(client, repository, baseTree);
+      const oid = index ? index.editorialTree : await draftDirectoryOid(client, repository, baseTree);
       return {
         manifest,
         // Keep stale shard counts for cleanup, but never reuse stale summaries.
@@ -165,7 +185,7 @@ export async function commitEditorialFiles(
       };
     };
     const [oid, previous] = await Promise.all([
-      stagedTree.then(root => draftDirectoryOid(client, repository, root)),
+      stagedOid,
       priorIndex(),
     ]);
     if (previous && oid !== previous.tree.oid && (removesDraft || previous.tree.oid !== previous.manifest.tree)) {

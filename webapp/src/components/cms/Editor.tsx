@@ -1206,6 +1206,12 @@ export default function Editor({
   // Save to GitHub
   const handleSave = async (reviewRequest?: { kind: ReviewKind; reviewer: string; confirmed: true }) => {
     if (isSaving || saveConflict || diffMode || hasMetadataDraft || (reviewRequest && !canRecordReview)) return;
+    const started = performance.now();
+    const publishing = !reviewRequest && frontmatter.review_status === 'published' && filePath.startsWith('editorial/');
+    let actionStarted: number | undefined;
+    let actionMs: number | undefined;
+    let confirmationMs: number | undefined;
+    let outcome = 'validation_error';
     setIsSaving(true);
     setSaveSuccess(false);
     setSaveError('');
@@ -1235,7 +1241,6 @@ export default function Editor({
       if (!validateArticleSynonyms(dataToSave.synonyms)) throw new Error('Synonyms must be a list of nonempty strings.');
       terminologyLinks(dataToSave.snomed_links);
 
-      const publishing = !reviewRequest && dataToSave.review_status === 'published' && filePath.startsWith('editorial/');
       const publishArgs = [filePath, filePath.replace(/^editorial\//, 'articles/'), fileContent, `Publish ${filePath} to articles`, savedSha, publishedSha] as const;
       const saveArgs = [
         filePath,
@@ -1248,15 +1253,22 @@ export default function Editor({
       if (new Blob([JSON.stringify(publishing ? publishArgs : saveArgs)]).size > 1024 * 1024) {
         throw new Error('This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.');
       }
+      actionStarted = performance.now();
+      outcome = 'error';
       let result = await (publishing ? moveMarkdownFile(...publishArgs) : saveMarkdownFile(...saveArgs)).catch(() => null);
+      const actionEnded = performance.now();
+      actionMs = Math.round(actionEnded - actionStarted);
       if (!result || (!result.success && 'code' in result && result.code === 'unconfirmed')) {
         const confirmed = await confirmArticleSave(filePath, fileContent, savedSha, reviewRequest, publishing ? { expectedSha: publishedSha } : undefined).catch(() => null);
+        confirmationMs = Math.round(performance.now() - actionEnded);
         if (confirmed) result = confirmed;
       }
       if (!result) {
+        outcome = 'unconfirmed';
         throw new Error('Studio could not confirm whether your changes were saved. Your edits are still open. Check whether your changes appear in another tab before retrying. If you need to reload, copy your edits first or recover them from Browser drafts.');
       }
       if (!result.success) {
+        if ('code' in result) outcome = result.code ?? outcome;
         if ('code' in result && (result.code === 'article_changed' || result.code === 'publication_changed')) {
           setSaveConflict(result.code);
           return;
@@ -1264,6 +1276,7 @@ export default function Editor({
         throw new Error(result.error);
       }
       const canonical = acceptSavedArticle(result.content, result.sha ?? null, result.mediaRevision);
+      outcome = 'confirmed';
       setSaveConflict(null);
       delete diffCache.current.latest;
       browserDrafts.saved();
@@ -1289,6 +1302,16 @@ export default function Editor({
       setSaveError(error instanceof Error ? error.message : 'Error saving document to GitHub');
     } finally {
       setIsSaving(false);
+      const end = performance.now();
+      performance.measure?.('studio.article.save', {
+        start: started, end,
+        detail: {
+          operation: reviewRequest ? 'review' : publishing ? 'publish' : 'save',
+          outcome,
+          validationMs: Math.round((actionStarted ?? end) - started),
+          actionMs, confirmationMs,
+        },
+      });
     }
   };
 

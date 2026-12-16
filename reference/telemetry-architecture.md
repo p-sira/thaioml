@@ -25,6 +25,11 @@ ThaiOML uses PostHog for client and server telemetry. Telemetry must not interru
 - Authenticated events use the verified Clerk `sub` as `distinct_id`. Terminology events include counts and match type only.
 - Server telemetry failures must not change the endpoint's functional result.
 
+## Studio save timing
+
+- The browser records a local User Timing entry named `studio.article.save` for each save, review, or publication attempt. It contains the total time from the save handler to completion and details for validation, the Server Action, and any follow-up confirmation. Inspect these entries in the browser with `performance.getEntriesByName('studio.article.save')`.
+- Cloudflare invocation logs include `Studio article save timing` with the action outcome, total server time, time spent in each stage, and the count of branch-update retries. Stage times accumulate across attempts. The timing records contain no article paths, content, or account identifiers.
+
 ## Event taxonomy
 
 Reuse an existing event when it represents the same user action. Current cross-service names include:

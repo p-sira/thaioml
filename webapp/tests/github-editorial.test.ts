@@ -14,6 +14,7 @@ import { inspectImage } from '@/lib/image-bytes';
 import { indexJson, indexVersion, manifestPath, shardPath } from '@/lib/editorial-index';
 import { gitBlobSha } from '@/lib/github-media';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
+import { buildEditorialIndex } from '@/lib/editorial-index-build';
 import { mediaPath, privateMediaFile, publicMediaFile } from '@/lib/article-media';
 import { isArticleAssignedTo } from '@/lib/editorial';
 import articleVersions from '../.source/article-versions.json';
@@ -48,6 +49,7 @@ const getRepo = jest.fn();
 const getTree = jest.fn();
 const getRef = jest.fn();
 const fetchGitHub = jest.fn();
+const fetchDraftSnapshot = jest.fn();
 const createRef = jest.fn();
 const getCommit = jest.fn();
 const createBlob = jest.fn();
@@ -78,6 +80,15 @@ const treeOid = 'a'.repeat(40);
 const stagedRoot = { sha: 'next-tree', truncated: false, tree: [{ path: 'editorial', type: 'tree', sha: 'editorial' }] };
 const treeEntry = (name: string, oid: string) => ({ name, oid, type: 'blob', mode: 0o100644 });
 const githubResult = (repository: unknown) => Response.json({ data: { repository } });
+const snapshotBlob = (text: string) => ({ mode: 0o100644, object: { oid: gitBlobSha(Buffer.from(text)), text, isTruncated: false } });
+const snapshotResult = (file: ReturnType<typeof snapshotBlob> | null, manifest: string | null, head = headCommit, visibility = 'PRIVATE') =>
+  githubResult({ visibility, ref: { target: {
+    oid: head,
+    tree: { oid: 'f'.repeat(40) },
+    editorial: { oid: treeOid, type: 'tree' },
+    draft: file,
+    manifest: manifest === null ? null : snapshotBlob(manifest),
+  } } });
 const treeResult = (entries: ReturnType<typeof treeEntry>[]) => githubResult({
   visibility: 'PRIVATE', ref: { name: 'editorial' }, object: { oid: treeOid, entries },
 });
@@ -109,7 +120,11 @@ describe('Editorial server actions', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     versionManifest['bacteria.md'] = Array.from({ length: 21 }, (_, i) => ({ version: i + 1, date: '2026-12-10', oid: 'a'.repeat(40), commit: '3'.repeat(40) }));
-    globalThis.fetch = fetchGitHub;
+    fetchDraftSnapshot.mockImplementation(async () => Response.json({}, { status: 503 }));
+    globalThis.fetch = (input, init) => {
+      const query = typeof init?.body === 'string' ? JSON.parse(init.body).query : undefined;
+      return (query?.includes('draft:file(path:$path)') ? fetchDraftSnapshot : fetchGitHub)(input, init);
+    };
     process.env.THAIOML_BOT_GITHUB_TOKEN = 'test-token';
     process.env.THAIOML_EDITORIAL_REPOSITORY = 'test-owner/private-drafts';
     getRepo.mockResolvedValue({ data: { private: true, visibility: 'private' } });
@@ -554,6 +569,98 @@ describe('Editorial server actions', () => {
     expect(createTree).not.toHaveBeenCalled();
     expect(updateRef).not.toHaveBeenCalled();
     expect(getUserList).not.toHaveBeenCalled();
+  });
+
+  it('saves a body edit from one pinned snapshot and updates only the manifest binding', async () => {
+    signIn('sira', ['editor']);
+    const saved = await saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha');
+    const nextOid = 'b'.repeat(40);
+    const generated = await buildEditorialIndex({ oid: treeOid, files: [{ name: 'bacteria.md', oid: saved.sha }] },
+      async () => [saved.content]);
+    const manifest = { ...JSON.parse(generated.at(-1)!.content!), dashboard: 'd'.repeat(40) };
+    jest.clearAllMocks();
+    fetchDraftSnapshot.mockResolvedValueOnce(snapshotResult(snapshotBlob(saved.content), indexJson(manifest)));
+    createTree.mockResolvedValueOnce({ data: { ...stagedRoot, tree: [{ path: 'editorial', type: 'tree', sha: nextOid }] } });
+
+    await expect(saveAction(draftPath, saved.content.replace('Teaching content.', 'Revised teaching content.'), 'Save', saved.sha))
+      .resolves.toMatchObject({ success: true });
+
+    expect(fetchDraftSnapshot).toHaveBeenCalledTimes(1);
+    for (const read of [getRepo, getRef, getContent, getCommit, getTree, fetchGitHub]) expect(read).not.toHaveBeenCalled();
+    expect(createTree).toHaveBeenNthCalledWith(1, expect.objectContaining({ base_tree: 'f'.repeat(40) }));
+    expect(createTree).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      tree: [expect.objectContaining({ path: manifestPath, content: indexJson({ ...manifest, tree: nextOid }) })],
+    }));
+    expect(createCommit).toHaveBeenCalledWith(expect.objectContaining({ parents: [headCommit] }));
+    expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
+  });
+
+  it('keeps the revision guard on the batched save path and falls back for truncated text', async () => {
+    signIn('sira', ['editor']);
+    const file = snapshotBlob(draft);
+    fetchDraftSnapshot.mockResolvedValueOnce(snapshotResult(file, null));
+    await expect(saveAction(draftPath, draft, 'Save', 'old-sha')).resolves.toMatchObject({ success: false, code: 'article_changed' });
+    expect(getContent).not.toHaveBeenCalled();
+    expect(updateRef).not.toHaveBeenCalled();
+
+    fetchDraftSnapshot.mockResolvedValueOnce(snapshotResult({ ...file, object: { ...file.object, isTruncated: true } }, null));
+    await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).resolves.toMatchObject({ success: true });
+    expect(getRepo).toHaveBeenCalledTimes(1);
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: draftPath, ref: headCommit }));
+  });
+
+  it('updates the shard when a body edit changes a collection even with identical frontmatter', async () => {
+    signIn('sira', ['editor']);
+    const hub = matter.stringify('# Bacteria\n\n## Gram-positive bacteria\n\n- [Streptococcus](/articles/streptococcus)\n',
+      { ...matter(draft, {}).data, snomed_id: '409822003' });
+    getContent.mockResolvedValueOnce(stored(hub));
+    const saved = await saveMarkdownFile(draftPath, hub, 'Save', 'saved-sha');
+    const generated = await buildEditorialIndex({ oid: treeOid, files: [{ name: 'bacteria.md', oid: saved.sha }] },
+      async () => [saved.content]);
+    jest.clearAllMocks();
+    fetchDraftSnapshot.mockResolvedValueOnce(snapshotResult(snapshotBlob(saved.content), generated.at(-1)!.content));
+    getTree.mockResolvedValueOnce({ data: { tree: [{ path: 'bacteria.md', sha: saved.sha, mode: '100644', type: 'blob' }] } });
+    createTree.mockResolvedValueOnce({ data: { ...stagedRoot, tree: [{ path: 'editorial', type: 'tree', sha: 'b'.repeat(40) }] } });
+
+    await saveMarkdownFile(draftPath, saved.content.replace('/articles/streptococcus', '/articles/staphylococcus'), 'Save', saved.sha);
+
+    expect(getTree).toHaveBeenCalledWith(expect.objectContaining({ tree_sha: treeOid }));
+    const [shard] = createTree.mock.calls[1][0].tree;
+    expect(shard.path).toBe(shardPath(0));
+    expect(JSON.parse(shard.content)).toMatchObject([{ collection: { targets: ['staphylococcus'] } }]);
+  });
+
+  it('rejects a non-private snapshot before any REST calls', async () => {
+    signIn('sira', ['editor']);
+    fetchDraftSnapshot.mockResolvedValueOnce(snapshotResult(snapshotBlob(draft), null, headCommit, 'PUBLIC'));
+    await expect(saveMarkdownFile(draftPath, draft, 'Save', 'saved-sha')).rejects.toThrow('must be private');
+    expect(getRepo).not.toHaveBeenCalled();
+    expect(getContent).not.toHaveBeenCalled();
+    expect(updateRef).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the batched snapshot and logs retry timing after a branch conflict', async () => {
+    signIn('sira', ['editor']);
+    const laterHead = '7'.repeat(40);
+    const storedDraft = snapshotBlob(draft);
+    fetchDraftSnapshot.mockResolvedValueOnce(snapshotResult(storedDraft, null))
+      .mockResolvedValueOnce(snapshotResult(snapshotBlob(draft.replace('Teaching content.', 'Someone else edited.')), null, laterHead));
+    updateRef.mockRejectedValueOnce({ status: 409 });
+    getRef.mockResolvedValueOnce({ data: { object: { sha: laterHead } } });
+    const timingLog = jest.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      await expect(saveAction(draftPath, draft.replace('Teaching content.', 'My edit.'), 'Save', storedDraft.object.oid))
+        .resolves.toMatchObject({ success: false, code: 'article_changed' });
+      expect(currentUser).toHaveBeenCalledTimes(2);
+      expect(fetchDraftSnapshot).toHaveBeenCalledTimes(2);
+      expect(updateRef).toHaveBeenCalledTimes(1);
+      expect(timingLog).toHaveBeenCalledWith('Studio article save timing', expect.objectContaining({
+        operation: 'save', outcome: 'revision_changed', retries: 1,
+        stageMs: expect.objectContaining({ 'wait to retry the branch update': expect.any(Number) }),
+      }));
+    } finally {
+      timingLog.mockRestore();
+    }
   });
 
   it('reuses the pinned directory listing when replacing a single indexed draft', async () => {
@@ -1201,7 +1308,14 @@ describe('Editorial server actions', () => {
     expect(source).toMatchObject({ sha: 'main-sha', isStaged: false, forbidden: false });
     expect(matter(source.content!).data.review_status).toBe('drafting');
     await expect(saveMarkdownFile(draftPath, source.content!, 'Review', 'main-sha', request)).rejects.toThrow('Save the editorial draft');
+    getContent.mockClear();
+    const partial = await snapshotResult(null, null).json();
+    fetchDraftSnapshot.mockResolvedValueOnce(Response.json({
+      ...partial, errors: [{ type: 'NOT_FOUND', path: ['repository', 'ref', 'target', 'draft'] }],
+    }));
     const staged = await saveMarkdownFile(draftPath, source.content!, 'Stage', 'main-sha');
+    expect(getContent).toHaveBeenCalledTimes(1);
+    expect(getContent).toHaveBeenCalledWith(expect.objectContaining({ path: articlePath, ref: headCommit }));
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
       expect.objectContaining({ path: draftPath, content: staged.content }),
     ] }));

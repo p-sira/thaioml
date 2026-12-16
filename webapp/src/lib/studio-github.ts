@@ -10,8 +10,9 @@ import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, referencedMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
 import { branchHead, EditorialBranchChangedError, gitBlobSha, listGitImages, readGitBlob, readGitImage, type GitChange } from '@/lib/github-media';
-import { isRateLimited, upstreamStatus } from '@/lib/github-query';
+import { blobText, githubQuery, isRateLimited, upstreamStatus, type GitHubTextBlob } from '@/lib/github-query';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
+import { editorialDirectory, gitOid, manifestPath, parseManifest } from '@/lib/editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from '@/lib/github-config';
 import { canAccessEditorialMetadata, canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, editorialRoleFlags, names, rolesFromMetadata } from '@/lib/editorial-access';
 import {
@@ -33,14 +34,70 @@ const getOctokit = () => new Octokit({
   throttle: { enabled: false },
 });
 
-async function getEditorialStore(octokit: Octokit) {
-  const repository = getEditorialRepository();
+async function getEditorialStore(octokit: Octokit, repository = getEditorialRepository()) {
   const [{ data }, sha] = await Promise.all([
     octokit.rest.repos.get(repository),
     branchHead(octokit, repository, editorialBranch),
   ]);
   if (!data.private || data.visibility !== 'private') throw new Error('The editorial repository must be private.');
   return { repository, sha };
+}
+
+const draftSnapshotQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$path:String!){
+  repository(owner:$owner,name:$repo){
+    visibility
+    ref(qualifiedName:$ref){target{... on Commit{
+      oid
+      tree{oid}
+      editorial:file(path:$directory){oid type}
+      manifest:file(path:$manifest){mode object{... on Blob{oid text isTruncated}}}
+      draft:file(path:$path){mode object{... on Blob{oid text isTruncated}}}
+    }}}
+  }
+}`;
+
+type SnapshotFile = { mode: number; object: GitHubTextBlob | null } | null;
+
+function snapshotFile(file: SnapshotFile) {
+  if (file === null) return null;
+  if (file?.mode !== 0o100644) return undefined;
+  const content = blobText(file.object);
+  const sha = file.object?.oid;
+  if (content === null || !sha || gitBlobSha(Buffer.from(content)) !== sha) return undefined;
+  return { content, sha };
+}
+
+async function readDraftSnapshot(repository: Repository, path: string) {
+  const response = await githubQuery<{
+    visibility: string;
+    ref: { target: {
+      oid: string; tree: { oid: string }; editorial: { oid: string; type: string } | null;
+      manifest: SnapshotFile; draft: SnapshotFile;
+    } | null } | null;
+  }>(draftSnapshotQuery, repository, githubToken(), {
+    ref: `refs/heads/${editorialBranch}`, directory: editorialDirectory, manifest: manifestPath, path,
+  }, ['repository.ref.target.editorial', 'repository.ref.target.manifest', 'repository.ref.target.draft']).catch(error => {
+    if (isRateLimited(error)) throw error;
+    return null;
+  });
+  if (!response) return null;
+  if (response.visibility !== 'PRIVATE') throw new Error('The editorial repository must be private.');
+  const target = response.ref?.target;
+  if (!target || !gitOid.test(target.oid) || !gitOid.test(target.tree?.oid) ||
+    (target.editorial !== null && (target.editorial?.type !== 'tree' || !gitOid.test(target.editorial.oid)))) return null;
+  const draft = snapshotFile(target.draft);
+  const manifest = snapshotFile(target.manifest);
+  if (draft === undefined || manifest === undefined) return null;
+  return {
+    head: target.oid,
+    draft,
+    index: {
+      baseTree: target.tree.oid,
+      editorialTree: target.editorial?.oid ?? null,
+      manifest: parseManifest(manifest?.content ?? null),
+      previousDraft: draft?.content,
+    },
+  };
 }
 
 async function editorialUser() {
@@ -106,8 +163,8 @@ async function readFile(octokit: Octokit, repository: Repository, path: string, 
   return { content: bytes.toString('utf8'), sha: data.sha };
 }
 
-async function readEditorialSource(octokit: Octokit, repository: Repository, filePath: string, ref: string) {
-  const draft = await readFile(octokit, repository, filePath, ref);
+async function readEditorialSource(octokit: Octokit, repository: Repository, filePath: string, ref: string, pinnedDraft?: Awaited<ReturnType<typeof readFile>>) {
+  const draft = pinnedDraft === undefined ? await readFile(octokit, repository, filePath, ref) : pinnedDraft;
   if (draft) return { ...draft, draftSha: draft.sha };
   const publishedPath = filePath.replace(/^editorial\//, 'articles/');
   const published = await readFile(octokit, repository, publishedPath, ref);
@@ -146,11 +203,12 @@ type EditorialWriteContext = Awaited<ReturnType<typeof editorialUser>> & {
   octokit: Octokit;
   repository: Repository;
   head: string;
+  snapshot?: NonNullable<Awaited<ReturnType<typeof readDraftSnapshot>>>;
 };
 
 // Refresh authorization, source data and the index on each attempt. Only a
 // confirmed branch collision is replayable; timeouts and rate limits are not.
-async function retryEditorialWrite<T>(operation: string, write: (context: EditorialWriteContext) => Promise<T>, report?: (stage: string) => void): Promise<T> {
+async function retryEditorialWrite<T>(operation: string, write: (context: EditorialWriteContext) => Promise<T>, report?: (stage: string) => void, draftPath?: string): Promise<T> {
   const delays = [[150, 300], [350, 700], [800, 1200]];
   const started = Date.now();
   let octokit: Octokit | undefined;
@@ -159,9 +217,11 @@ async function retryEditorialWrite<T>(operation: string, write: (context: Editor
     const account = await editorialUser();
     octokit ??= getOctokit();
     report?.('open the private content repository');
-    const { repository, sha: head } = await getEditorialStore(octokit);
+    const repository = getEditorialRepository();
+    const snapshot = draftPath ? await readDraftSnapshot(repository, draftPath) : null;
+    const head = snapshot?.head ?? (await getEditorialStore(octokit, repository)).sha;
     try {
-      const result = await write({ ...account, octokit, repository, head });
+      const result = await write({ ...account, octokit, repository, head, snapshot: snapshot ?? undefined });
       if (attempt) console.info('Studio write retry succeeded', { operation, retries: attempt });
       return result;
     } catch (error) {
@@ -175,6 +235,7 @@ async function retryEditorialWrite<T>(operation: string, write: (context: Editor
         throw error;
       }
       console.info('Studio write conflict', { operation, attempt: attempt + 1 });
+    report?.('wait to retry the branch update');
       await new Promise(resolve => setTimeout(resolve, delay[0] + Math.random() * (delay[1] - delay[0])));
     }
   }
@@ -363,10 +424,10 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
   const proposed = validateCitationDocument(content);
   assertArticlePath(filePath);
   return retryEditorialWrite(reviewRequest ? 'review' : 'save', async context => {
-    const { user, actor, octokit, repository, head } = context;
+    const { user, actor, octokit, repository, head, snapshot } = context;
     const receipt = saveReceipt(context, filePath, content, expectedSha, reviewRequest);
     report('read the saved article');
-    const initial = await readEditorialSource(octokit, repository, filePath, head);
+    const initial = await readEditorialSource(octokit, repository, filePath, head, snapshot?.draft);
     const previous = initial.content ? parseArticleDocument(initial.content) : null;
     const canAccess = initial.draftSha ? canAccessEditorialMetadata : canEditEditorialMetadata;
     if (previous && !canAccess(previous.data, actor)) {
@@ -387,9 +448,10 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
       return { success: true, content: canonical, sha: initial.draftSha, mediaRevision: comparisonMediaRevision(repository, actor.userId, filePath, head, canonical) };
     }
     const commit = await commitEditorialFiles(octokit, repository, head, [{ path: filePath, content: canonical }],
-      receiptMessage(message || `Update ${filePath}`, receipt), commitIdentity(user), report);
+      receiptMessage(message || `Update ${filePath}`, receipt), commitIdentity(user), report,
+      snapshot?.index);
     return { success: true, content: canonical, sha: gitBlobSha(Buffer.from(canonical)), mediaRevision: comparisonMediaRevision(repository, actor.userId, filePath, commit, canonical) };
-  }, report);
+  }, report, filePath);
 }
 
 export async function rejectArticleRevision(filePath: string, expectedSha: string, expectedPublishedSha: string, report: (stage: string) => void = () => {}) {

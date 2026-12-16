@@ -14,7 +14,9 @@ export function isRateLimited(error: unknown) {
     (error instanceof Error && /\bsecondary rate limit\b/i.test(error.message));
 }
 
-export async function githubQuery<T>(query: string, repository: Repository, token: string, variables = {}): Promise<T> {
+export async function githubQuery<T>(query: string, repository: Repository, token: string, variables = {},
+  optionalFields: readonly string[] = [],
+): Promise<T> {
   const response = await fetch('https://api.github.com/graphql', {
     method: 'POST',
     cache: 'no-store',
@@ -28,11 +30,12 @@ export async function githubQuery<T>(query: string, repository: Repository, toke
   if (!response.ok) throw Object.assign(new Error('GitHub editorial query failed.'), {
     status: response.status, response: { headers: Object.fromEntries(response.headers) },
   });
-  const result = await response.json() as { data?: { repository: T }; errors?: { type?: string }[] };
+  const result = await response.json() as { data?: { repository: T }; errors?: { type?: string; path?: string[] }[] };
   if (result.errors?.some(error => error.type === 'RATE_LIMITED')) {
     throw Object.assign(new Error('GitHub editorial query was rate limited.'), { status: 429 });
   }
-  if (result.errors?.length || !result.data?.repository) throw new Error('GitHub returned incomplete editorial data.');
+  const incomplete = result.errors?.some(error => error.type !== 'NOT_FOUND' || !error.path || !optionalFields.includes(error.path.join('.')));
+  if (incomplete || !result.data?.repository) throw new Error('GitHub returned incomplete editorial data.');
   return result.data.repository;
 }
 
