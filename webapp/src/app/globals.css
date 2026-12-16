@@ -375,7 +375,9 @@ select.article-status option:disabled {
 .article-citation[data-citation-label]::after {
   content: attr(data-citation-label);
   font-size: 0.75rem;
-  vertical-align: super;
+  line-height: 0;
+  position: relative;
+  top: -0.5em;
   color: var(--md-accent-fg-color);
 }
 
