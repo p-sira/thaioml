@@ -120,6 +120,11 @@ select.article-status option:disabled {
   overflow-wrap: anywhere;
 }
 
+/* Let table columns size around whole words, with horizontal scrolling as needed. */
+.prose :is(th, td) {
+  overflow-wrap: break-word;
+}
+
 /* Shared content link styling for the library and Studio. */
 .prose a,
 .article-preview-treatment a,
@@ -390,7 +395,6 @@ select.article-status option:disabled {
   padding: 0.5rem;
   position: relative;
   vertical-align: top;
-  overflow-wrap: anywhere;
 }
 .ProseMirror th {
   background: var(--md-default-bg-color--light);
