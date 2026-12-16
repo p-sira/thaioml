@@ -11,7 +11,13 @@ export default async function SettingsPage() {
   return (
     <div className="px-4 py-8 sm:px-6">
       <div className="flex justify-center">
-        <UserSettingsClient currentTheme={currentTheme} profile={readPublicProfile(user.privateMetadata)} isPublicProfile={isPublicProfile(user)} hasPublishedCredits={publishedContributionCount(user.id) > 0} />
+        <UserSettingsClient
+          currentTheme={currentTheme}
+          profileHref={`/user/${encodeURIComponent(user.id)}`}
+          profile={readPublicProfile(user.privateMetadata)}
+          isPublicProfile={isPublicProfile(user)}
+          hasPublishedCredits={publishedContributionCount(user.id) > 0}
+        />
       </div>
     </div>
   )

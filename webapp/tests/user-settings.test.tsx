@@ -42,6 +42,7 @@ jest.mock('@/app/settings/ThemeSettings', () => function DisplaySettings() { ret
 jest.mock('@/app/settings/PrivacySettings', () => function PrivacySettings() { return <h2>Privacy settings</h2> })
 
 const profile = { bio: 'Medical educator', contactEmails: [], links: [], affiliations: [] }
+const profileHref = '/user/user_reader'
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/settings')
@@ -53,12 +54,13 @@ function navigate(hash: string) {
 }
 
 it('puts Clerk identity fields beside public details and sign-in methods under Security', () => {
-  render(<UserSettingsClient currentTheme="leuko" profile={profile} isPublicProfile={false} hasPublishedCredits={false} />)
+  render(<UserSettingsClient currentTheme="leuko" profileHref={profileHref} profile={profile} isPublicProfile={false} hasPublishedCredits={false} />)
   const settingsNav = within(screen.getByRole('navigation', { name: 'Settings' }))
   expect(settingsNav.getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page')
   expect(screen.getByRole('heading', { name: 'Profile photo and name' })).toBeVisible()
   expect(screen.getByRole('heading', { name: 'Username' })).toBeVisible()
   expect(screen.getByLabelText('Bio')).toHaveValue('Medical educator')
+  expect(screen.getByRole('link', { name: 'View your profile' })).toHaveAttribute('href', profileHref)
   expect(screen.getByText(/Your profile is private/)).toBeVisible()
   expect(screen.queryByRole('heading', { name: 'Email addresses' })).not.toBeInTheDocument()
 
@@ -72,7 +74,7 @@ it('puts Clerk identity fields beside public details and sign-in methods under S
 
 it('opens existing settings deep links and still accepts the previous public profile link', () => {
   window.history.replaceState(null, '', '/settings#/theme-settings')
-  render(<UserSettingsClient currentTheme="leuko" profile={profile} isPublicProfile={false} hasPublishedCredits={false} />)
+  render(<UserSettingsClient currentTheme="leuko" profileHref={profileHref} profile={profile} isPublicProfile={false} hasPublishedCredits={false} />)
   expect(screen.getByRole('heading', { name: 'Display settings' })).toBeVisible()
 
   navigate('#/privacy-settings')
@@ -84,7 +86,8 @@ it('opens existing settings deep links and still accepts the previous public pro
 
 it('adds and removes individual entries, enforces the limits, and omits empty fields on save', async () => {
   jest.mocked(savePublicProfile).mockResolvedValueOnce({ error: null })
-  render(<UserSettingsClient currentTheme="leuko" profile={profile} isPublicProfile hasPublishedCredits />)
+  render(<UserSettingsClient currentTheme="leuko" profileHref={profileHref} profile={profile} isPublicProfile hasPublishedCredits />)
+  expect(screen.getByRole('link', { name: 'View your profile' })).toHaveAttribute('href', profileHref)
   expect(screen.getByText(/Your profile is public/)).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Make profile private' })).not.toBeInTheDocument()
 
@@ -118,7 +121,7 @@ it('adds and removes individual entries, enforces the limits, and omits empty fi
 
 it('allows changing visibility independently of saving profile details', async () => {
   jest.mocked(setProfileVisibility).mockResolvedValue({ error: null })
-  render(<UserSettingsClient currentTheme="leuko" profile={profile} isPublicProfile={false} hasPublishedCredits={false} />)
+  render(<UserSettingsClient currentTheme="leuko" profileHref={profileHref} profile={profile} isPublicProfile={false} hasPublishedCredits={false} />)
   fireEvent.click(screen.getByRole('button', { name: 'Make profile public' }))
   expect(await screen.findByRole('button', { name: 'Make profile private' })).toBeVisible()
   expect(setProfileVisibility).toHaveBeenLastCalledWith(true)

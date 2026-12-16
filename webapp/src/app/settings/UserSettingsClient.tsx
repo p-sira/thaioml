@@ -1,6 +1,7 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
+import Link from 'next/link'
 import { ClerkDegraded, ClerkFailed, ClerkLoaded, ClerkLoading } from '@clerk/nextjs'
 import {
   UserProfileAccountPanel,
@@ -20,6 +21,7 @@ import {
   UserProfileWeb3Section,
 } from '@clerk/ui/experimental'
 import { Cookie, Palette, Shield, UserRound } from 'lucide-react'
+import { buttonStyles } from '@/components/ui/Button'
 import { classNames } from '@/lib/classNames'
 import type { PublicProfile } from '@/lib/user-profile'
 import PrivacySettings from './PrivacySettings'
@@ -43,9 +45,10 @@ function currentSection() {
 }
 
 export default function UserSettingsClient({
-  currentTheme, profile, isPublicProfile, hasPublishedCredits
+  currentTheme, profileHref, profile, isPublicProfile, hasPublishedCredits
 }: {
   currentTheme: string
+  profileHref: string
   profile: PublicProfile
   isPublicProfile: boolean
   hasPublishedCredits: boolean
@@ -77,6 +80,11 @@ export default function UserSettingsClient({
           {section === 'privacy-settings' && <PrivacySettings />}
           {(section === 'profile' || section === 'security') && (
             <div className="p-5 sm:p-6">
+              {section === 'profile' && (
+                <Link href={profileHref} prefetch={false} className={buttonStyles({ variant: 'secondary', className: 'mb-5' })}>
+                  View your profile
+                </Link>
+              )}
               <ClerkLoading><p role="status" className="text-sm text-foreground-muted">Loading account settings…</p></ClerkLoading>
               <ClerkFailed><p role="alert" className="text-sm text-foreground">Account settings are unavailable. Reload the page to try again.</p></ClerkFailed>
               <ClerkDegraded><p role="status" className="mb-4 text-sm text-foreground">Clerk is reconnecting. Some settings may be unavailable.</p></ClerkDegraded>
