@@ -1760,9 +1760,6 @@ export default function Editor({
               onMouseDown={event => event.preventDefault()} onClick={() => setMediaOpen(true)}>
               <ImagePlus className="w-4 h-4" />
             </button>
-            <div className="w-px h-5 bg-border mx-1" />
-
-            {/* Links */}
             <button
               type="button"
               onClick={handleAddLink}
