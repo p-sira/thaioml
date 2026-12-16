@@ -161,6 +161,60 @@ it('returns a complete empty dashboard when a current index has no snapshot for 
   expect(query).toHaveBeenCalledTimes(1);
 });
 
+it.each([false, true])('visits only accessible shards when snapshots are missing (scoped editor: %s)', async scoped => {
+  const actor = editorialActor('user_viewer', { roles: scoped ? ['reviewer', 'section_editor'] : ['reviewer'], editorialSections: ['Bacteria'] });
+  const assigned = { ...article, data: { assigned_reviewers: ['user_viewer'] } };
+  const inScope = { path: 'editorial/section.md', data: { editorial_section: 'Bacteria' } };
+  const shards = [shard, 'd'.repeat(40), 'e'.repeat(40), '9'.repeat(40)];
+  const access = (assignments = {}, sections: string[] = []) => ({ assignments, sections, divisions: [] });
+  const result = { ...indexed, dashboard: null, manifest: { ...indexed.manifest, text: JSON.stringify({
+    version: indexVersion, tree, count: 61, shards,
+    shardAccess: [access(), access({ user_viewer: 4 }), access({ user_viewer: 2 }), access({}, ['bacteria'])],
+  }) } };
+  const entries = [assigned, ...Array.from({ length: 19 }, (_, i) => ({ ...article, path: `editorial/other-${i}.md` }))];
+  query.mockResolvedValueOnce(result).mockResolvedValueOnce({ shard: { ...indexed.shard, oid: shards[1], text: JSON.stringify(entries) } });
+  const first = await loadEditorialBatch(actor, null);
+  expect(first).toMatchObject({ articles: [assigned], shardOffset: 20, nextCursor: scoped ? { tree, offset: 60 } : null });
+  expect(query.mock.calls[1][3]).toEqual({ oid: shards[1] });
+
+  if (scoped) {
+    query.mockResolvedValueOnce({ ...result, shard: { ...indexed.shard, oid: shards[3], text: JSON.stringify([inScope]) } });
+    expect(await loadEditorialBatch(actor, { tree, offset: 60 })).toMatchObject({ articles: [inScope], shardOffset: 60, nextCursor: null });
+  }
+  expect(query).toHaveBeenCalledTimes(scoped ? 3 : 2);
+});
+
+it('loads changed assignments and skips unrelated base shards during a matching delta', async () => {
+  const nextTree = 'd'.repeat(40);
+  const assigned = { ...article, data: { assigned_reviewers: ['user_viewer'] } };
+  query.mockResolvedValueOnce({ ...indexed, object: { oid: nextTree }, manifest: { ...indexed.manifest, text: JSON.stringify({
+    version: indexVersion, tree, count: 1, shards: [shard],
+    shardAccess: [{ assignments: { user_viewer: 2 }, divisions: [], sections: [] }],
+    delta: { tree: nextTree, removed: [], entries: [assigned] },
+  }) } });
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['reviewer'] }, null))
+    .toMatchObject({ articles: [assigned], nextCursor: null });
+  expect(query).toHaveBeenCalledTimes(1);
+});
+
+it('uses a rebuilt assignment snapshot after a revision change with a complete shard cache', async () => {
+  const actor = { userId: 'user_viewer', roles: ['reviewer'] };
+  const assigned = { ...article, data: { assigned_reviewers: ['user_viewer'] } };
+  const manifest = { version: indexVersion, tree, count: 1, shards: [shard] };
+  query.mockResolvedValueOnce({ ...indexed, manifest: { ...indexed.manifest, text: JSON.stringify(manifest) },
+    shard: { ...indexed.shard, text: JSON.stringify([assigned]) }, dashboard: null });
+  const before = await loadEditorialBatch(actor, null);
+  if (!before || !('revision' in before)) throw new Error('Missing revision');
+  query.mockResolvedValueOnce({ ...indexed, manifest: { oid: 'd'.repeat(40), isTruncated: false,
+    text: JSON.stringify({ ...manifest, assignedDashboards: { user_viewer: { 4: dashboard } } }) } });
+  const snapshot = Response.json({ articles: [assigned], hubs: [], nextCursor: null });
+  jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(snapshot);
+
+  expect(await loadEditorialBatch(actor, null, '', false, { revision: before.revision, differential: true, skip: new Set() }))
+    .toMatchObject({ dashboard: snapshot.body });
+  expect(query).toHaveBeenCalledTimes(2);
+});
+
 it('falls back to the first verified shard when the dashboard SHA differs', async () => {
   query.mockResolvedValueOnce({ ...indexed, dashboard: { oid: 'd'.repeat(40) } });
   const read = jest.spyOn(globalThis, 'fetch');

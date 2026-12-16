@@ -13,7 +13,10 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
       oid: (i + 1).toString(16).padStart(40, '0'),
     })),
   };
-  const changes = await buildEditorialIndex(tree, async files => files.map(({ name }, i) => `---\ntitle: ${name}\nsnomed_id: '${100 + i}'\n---\n`));
+  const changes = await buildEditorialIndex(tree, async files => files.map(({ name }, i) => {
+    const access = i === 20 ? 'assigned_student_reviewers: [user_reviewer]\neditorial_section: Bacteria\n' : '';
+    return `---\ntitle: ${name}\nsnomed_id: '${100 + i}'\n${access}---\n`;
+  }));
   const index = new Map(changes.map(({ path, content }) => [path, content!]));
   const manifest = parseManifest(index.get(manifestPath)!)!;
   expect(manifest.shards).toEqual([0, 1, 2].map(page => gitBlobSha(Buffer.from(index.get(shardPath(page))!))));
@@ -34,6 +37,10 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
   expect(parseManifest(updated[2].content!)?.shards[1]).toBe(manifest.shards[1]);
   expect(parseManifest(updated[2].content!)?.dashboard).toBeUndefined();
   expect(parseManifest(updated[2].content!)?.assignedDashboards).toBeUndefined();
+  expect(parseManifest(updated[2].content!)?.shardAccess).toEqual([
+    { assignments: { user_reviewer: 4 }, divisions: [], sections: [] },
+    { assignments: { user_reviewer: 2 }, divisions: [], sections: ['bacteria'] },
+  ]);
   const concepts = parseManifest(updated[2].content!)?.concepts;
   expect(concepts?.[0]).toContain('999');
   expect(concepts?.[0]).not.toContain('100');

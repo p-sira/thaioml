@@ -6,7 +6,7 @@ import { articleSynonyms } from './article-synonyms';
 import { conceptId } from './terminology';
 import {
   assignedDashboardPath, dashboardMetadata, dashboardPath, editorialDirectory, indexJson, indexVersion, manifestPath, parseShard, shardPath,
-  scopedDashboardDirectory, scopedDashboardFields, type ScopedDashboardField, type IndexEntry, type IndexManifest,
+  scopedDashboardDirectory, scopedDashboardFields, type ScopedDashboardField, type IndexEntry, type IndexManifest, type ShardAccess,
 } from './editorial-index';
 import { draftSummary } from './editorial-summary';
 import { editorialCollectionMembership } from './editorial-collections';
@@ -32,6 +32,26 @@ interface IndexWorkLimit {
 
 export function scopedDashboardPath(field: ScopedDashboardField, label: string) {
   return `${scopedDashboardDirectory}/${field}/${gitBlobSha(Buffer.from(label))}.json`;
+}
+
+export function indexShardAccess(entries: IndexEntry[]): ShardAccess {
+  const assignments: ShardAccess['assignments'] = {};
+  const divisions = new Set<string>();
+  const sections = new Set<string>();
+  for (const { data } of entries) {
+    const author = name(data.active_author);
+    const usersByRole = {
+      author: author ? [author] : [],
+      student_reviewer: names(data.assigned_student_reviewers),
+      reviewer: names(data.assigned_reviewers),
+    };
+    for (const [index, role] of assignmentRoles.entries()) {
+      for (const userId of usersByRole[role]) assignments[userId] = (assignments[userId] ?? 0) | (1 << index);
+    }
+    for (const label of editorialFolderValues(data.editorial_division)) divisions.add(label.toLowerCase());
+    for (const label of editorialFolderValues(data.editorial_section)) sections.add(label.toLowerCase());
+  }
+  return { assignments, divisions: [...divisions], sections: [...sections] };
 }
 
 export function buildEditorialDashboards(entries: IndexEntry[], shards: string[]) {
@@ -102,6 +122,8 @@ export async function buildEditorialIndex(
   const shards: string[] = [];
   const concepts: string[][] = [];
   const search: string[] = [];
+  const shardAccess = Array.from({ length: Math.ceil(tree.files.length / EDITORIAL_BATCH_SIZE) },
+    (): ShardAccess | undefined => undefined);
   const changes: IndexChange[] = [];
   const changedPages: { page: number; files: DraftTree['files'] }[] = [];
   const priorPages = new Set<number>();
@@ -120,6 +142,7 @@ export async function buildEditorialIndex(
       search[page] = reusable.manifest.search[page];
       shards[page] = reusable.manifest.shards[page];
       concepts[page] = reusable.manifest.concepts[page];
+      shardAccess[page] = reusable.manifest.shardAccess?.[page];
       continue;
     }
     changedPages.push({ page, files });
@@ -170,6 +193,7 @@ export async function buildEditorialIndex(
     ]);
     search[page] = editorialSearchFilter(terms, entries.some(entry => entry.collection !== undefined));
     const content = indexJson(entries);
+    shardAccess[page] = indexShardAccess(entries);
     concepts[page] = [...new Set(entries.flatMap(entry => {
       const id = conceptId(editorialConcept(entry.data));
       return id ? [id] : [];
@@ -187,6 +211,7 @@ export async function buildEditorialIndex(
     shards.every((oid, page) => oid === reusable.manifest.shards[page]) ? reusable.manifest : undefined;
   changes.push({ path: manifestPath, content: indexJson({
     version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts, search,
+    shardAccess: shardAccess.every(access => access !== undefined) ? shardAccess : undefined,
     dashboard: current?.dashboard, assignedDashboards: current?.assignedDashboards, scopedDashboards: current?.scopedDashboards,
     dashboardFormat: current?.dashboardFormat,
   }) });

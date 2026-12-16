@@ -87,7 +87,9 @@ The private rebuild workflow assembles `index/dashboard.json`, assignment snapsh
 
 Bootstrap the index in a clean private editorial checkout before deploying the indexed write path. From the application checkout, run `npm --prefix webapp run rebuild:editorial-index -- /path/to/private-editorial-checkout`, then commit the generated index files in the private checkout. The generator reads drafts from the checked-out Git commit. Install [the rebuild workflow](examples/editorial-index-workflow.yml) in the private repository to validate Studio commits and regenerate the index after direct pushes and bulk imports. Its push is non-forced, so a newer editorial commit cannot be overwritten. During the interval before a direct push is indexed, dashboard requests use the live read path and may exceed the normal CPU budget.
 
-Run the same offline rebuild when upgrading an index that lacks search filters, scoped snapshots, or concept IDs. Older current manifests remain readable, but Studio must scan metadata shards for a concept lookup. Concept navigation does not use stale manifests; it falls back to published articles or reports the temporary index unavailability.
+The manifest also records which author and reviewer assignments, divisions, and sections may occur in each shard. Studio updates this data with changed shards and reuses it for unchanged shards. Browsing and search skip shards outside the viewer's current Clerk permissions when the manifest matches the current tree or a matching delta covers the changes. Each returned draft still passes its individual access check.
+
+Run the same offline rebuild when upgrading an index that lacks shard access metadata, search filters, scoped snapshots, or concept IDs. Older current manifests remain readable, but Studio must scan metadata shards for a concept lookup when concept IDs are missing. Concept navigation does not use stale manifests; it falls back to published articles or reports the temporary index unavailability.
 
 
 ## Isolated content deployment

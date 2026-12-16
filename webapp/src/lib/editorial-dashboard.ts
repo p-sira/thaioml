@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
-import { assignmentRoleMask, canAccessEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
+import { assignmentRoleMask, canAccessEditorialMetadata, canEditEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
 import { editorialSearchCandidates } from './editorial-search';
 import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, indexVersion, manifestPath, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexEntry, type IndexManifest } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
@@ -194,6 +194,18 @@ function verifiedShard(shard: GitHubTextBlob | null | undefined, manifest: Index
     ? parseShard(text, Math.min(EDITORIAL_BATCH_SIZE, manifest.count - page * EDITORIAL_BATCH_SIZE)) : null;
 }
 
+function inaccessibleShards(manifest: IndexManifest, actor: EditorialActor, skip?: ReadonlySet<number>) {
+  if (!manifest.shardAccess || isUnrestrictedEditor(actor.roles)) return undefined;
+  const mask = assignmentRoleMask(actor.roles);
+  const excluded = new Set(skip);
+  for (const [page, { assignments, divisions, sections }] of manifest.shardAccess.entries()) {
+    if (((assignments[actor.userId] ?? 0) & mask) ||
+      canEditEditorialMetadata({ editorial_division: divisions, editorial_section: sections }, actor)) continue;
+    excluded.add(page);
+  }
+  return excluded;
+}
+
 /** A delta is staged in the same Git commit as the changes to its exact tree. */
 async function batchFromDelta(repository: Repository, token: string, actor: EditorialActor,
   manifest: IndexManifest, revision: string, search: string, page: number, indexedShard?: GitHubTextBlob | null,
@@ -205,13 +217,15 @@ async function batchFromDelta(repository: Repository, token: string, actor: Edit
   });
   if (!tree) return result({ articles: [], hubs: [] });
   const changed = new Set([...delta.removed, ...delta.entries.map(entry => entry.path)]);
-  const deltaPages = Math.ceil(delta.entries.length / EDITORIAL_BATCH_SIZE);
+  const excluded = inaccessibleShards(manifest, actor);
+  const changes = excluded ? delta.entries.filter(({ data }) => canAccessEditorialMetadata(data, actor)) : delta.entries;
+  const deltaPages = Math.ceil(changes.length / EDITORIAL_BATCH_SIZE);
   const start = Math.max(0, page - deltaPages);
-  const candidates = search ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, start)
+  const candidates = search || excluded ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, start, excluded)
     : [start, start + 1].filter(candidate => candidate < manifest.shards.length);
   if (page < deltaPages) {
     const next = page + 1 < deltaPages ? page + 1 : candidates[0] === undefined ? undefined : deltaPages + candidates[0];
-    return result(authorizedEntries(delta.entries.slice(page * EDITORIAL_BATCH_SIZE, (page + 1) * EDITORIAL_BATCH_SIZE), actor), next);
+    return result(authorizedEntries(changes.slice(page * EDITORIAL_BATCH_SIZE, (page + 1) * EDITORIAL_BATCH_SIZE), actor), next);
   }
   const selected = candidates[0];
   if (selected === undefined) return result({ articles: [], hubs: [] });
@@ -349,7 +363,7 @@ export async function loadEditorialBatch(
     }
     // A partial browser cache can upgrade when a rebuild finishes or a
     // previously unavailable snapshot becomes readable at the same revision.
-    if (current && manifest.count && initial && !paged && (!reconcile || preferSnapshot)) {
+    if (current && manifest.count && initial && !paged && (!reconcile || preferSnapshot || !allDrafts)) {
       if (!allDrafts && isScopedEditor(actor.roles)) {
         const oids = scopedSnapshotOids(manifest, actor, mask);
         if (oids) return { revision, dashboard: streamScopedDashboards(repository, token, oids) };
@@ -367,11 +381,14 @@ export async function loadEditorialBatch(
     }
     if (unchanged) return { revision, unchanged: true };
     if (current) {
-      if (reconcile && manifest.version === indexVersion) {
+      // A full layout would make the browser queue shards skipped by the access index.
+      const excluded = inaccessibleShards(manifest, actor, cache?.skip);
+      if (reconcile && manifest.version === indexVersion && !excluded) {
         return { revision, layout: { tree: treeOid, shards: manifest.shards } };
       }
       if (offset >= manifest.count) return { revision, articles: [], hubs: [], nextCursor: null };
-      const candidates = search ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, page, cache?.skip) : null;
+      const candidates = search || excluded
+        ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, page, excluded ?? cache?.skip) : null;
       const selectedPage = candidates ? candidates[0] : page;
       if (selectedPage === undefined) return { revision, articles: [], hubs: [], nextCursor: null };
       const oid = manifest.shards[selectedPage];

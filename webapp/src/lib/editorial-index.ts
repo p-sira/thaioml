@@ -49,6 +49,12 @@ export interface IndexDelta {
 
 export const maxIndexDeltaEntries = 100;
 
+export interface ShardAccess {
+  assignments: Record<string, number>;
+  divisions: string[];
+  sections: string[];
+}
+
 export interface IndexManifest {
   version: number;
   tree: string | null;
@@ -60,7 +66,15 @@ export interface IndexManifest {
   search?: string[];
   scopedDashboards?: Record<ScopedDashboardField, Record<string, string>>;
   assignedDashboards?: Record<string, Record<string, string>>;
+  shardAccess?: ShardAccess[];
   delta?: IndexDelta;
+}
+
+function validShardAccess(access: ShardAccess) {
+  return access && strings(access.divisions) && strings(access.sections) &&
+    access.assignments && typeof access.assignments === 'object' && !Array.isArray(access.assignments) &&
+    Object.entries(access.assignments).every(([userId, mask]) => editorialUserId.test(userId) &&
+      Number.isInteger(mask) && mask >= 1 && mask <= 7);
 }
 
 function validAssignedDashboards(value: unknown) {
@@ -102,6 +116,8 @@ export function parseManifest(text: string | null, allowLegacy = false): IndexMa
       (manifest.dashboard !== undefined && (typeof manifest.dashboard !== 'string' || !gitOid.test(manifest.dashboard))) ||
       (manifest.dashboardFormat !== undefined && manifest.dashboardFormat !== 1) ||
       (manifest.assignedDashboards !== undefined && !validAssignedDashboards(manifest.assignedDashboards)) ||
+      (manifest.shardAccess !== undefined && (!Array.isArray(manifest.shardAccess) ||
+        manifest.shardAccess.length !== manifest.shards.length || !manifest.shardAccess.every(validShardAccess))) ||
       (manifest.delta !== undefined && (manifest.version !== indexVersion || !validDelta(manifest.delta))) ||
       (manifest.concepts !== undefined && (!Array.isArray(manifest.concepts) || manifest.concepts.length !== manifest.shards.length ||
         !manifest.concepts.every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string' && /^\d+$/.test(id)))))) return null;

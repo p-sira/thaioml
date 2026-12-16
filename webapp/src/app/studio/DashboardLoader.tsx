@@ -87,6 +87,14 @@ function revisionHeaders(revision?: string): Record<string, string> {
   return revision ? { 'X-Studio-Revision': revision } : {};
 }
 
+function indexedPage(response: Response, fallbackOffset?: number) {
+  const shard = response.headers?.get('X-Studio-Shard');
+  const rawOffset = response.headers?.get('X-Studio-Offset');
+  const offset = rawOffset && /^\d+$/.test(rawOffset) ? Number(rawOffset) : fallbackOffset;
+  if (shard && gitOid.test(shard) && offset !== undefined &&
+    Number.isSafeInteger(offset) && offset % EDITORIAL_BATCH_SIZE === 0) return { shard, offset };
+}
+
 export default function DashboardLoader(props: Omit<DashboardClientProps, 'articles' | 'pagination' | 'publishedArticles' | 'publishedLoading' | 'publishedError'>) {
   const [cache, setCache] = useState<DashboardCache>();
   const current = useRef<DashboardCache | undefined>(undefined);
@@ -236,10 +244,10 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       }
       const page = await draftPage(batch);
       if (signal.aborted) return;
-      const shard = effective.headers?.get('X-Studio-Shard');
-      if (shard && gitOid.test(shard)) page.shard = shard;
+      const indexed = indexedPage(effective, cursor?.offset ?? 0);
+      if (indexed) page.shard = indexed.shard;
       const active = initial ? undefined : current.current;
-      const pages = { ...active?.browse.pages, [cursor?.offset ?? 0]: page };
+      const pages = { ...active?.browse.pages, [indexed?.offset ?? cursor?.offset ?? 0]: page };
       const layout = active?.layout;
       const nextCursor = layout && batch.nextCursor && batch.nextCursor.offset % EDITORIAL_BATCH_SIZE === 0
         ? nextMissingPage(layout, pages, batch.nextCursor.offset) : batch.nextCursor;
@@ -377,18 +385,14 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       const active = current.current;
       if (signal.aborted || !active || active.revision !== before.revision) return;
       if (before.revision && response.headers.get('X-Studio-Revision') !== before.revision) throw new Error('Search revision changed.');
-      const shard = response.headers?.get('X-Studio-Shard');
-      const rawOffset = response.headers?.get('X-Studio-Offset');
-      const offset = Number(rawOffset);
-      const indexed = shard && gitOid.test(shard) && rawOffset && /^\d+$/.test(rawOffset) &&
-        Number.isSafeInteger(offset) && offset % EDITORIAL_BATCH_SIZE === 0;
+      const indexed = indexedPage(response);
       const progress = {
         pages: indexed || !page.articles.length ? previous?.pages ?? {} : { ...previous?.pages, [previous?.nextCursor?.offset ?? 0]: page },
         nextCursor: batch.nextCursor,
       };
       commit({
         ...active, searches: rememberSearch(active, search, progress),
-        searchPages: indexed ? { ...active.searchPages, [offset]: { ...page, shard } } : active.searchPages,
+        searchPages: indexed ? { ...active.searchPages, [indexed.offset]: { ...page, shard: indexed.shard } } : active.searchPages,
       });
       setSearchState({ query: search, loading: false, error: false });
     } catch {
