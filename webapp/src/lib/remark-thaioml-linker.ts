@@ -1,8 +1,13 @@
 import { remarkArticleData } from './remark-article-document';
 import { visit, SKIP } from 'unist-util-visit';
 import type { Plugin } from 'unified';
-import type { Link, LinkReference, PhrasingContent, Root } from 'mdast';
+import type { Link, LinkReference, PhrasingContent, Root, RootContent } from 'mdast';
 import { snomedLinkId, terminologyMatcher, type TerminologyIndex } from './terminology';
+
+export function skipAutomaticTerminologyLinks(node: Root | RootContent) {
+  return ['link', 'linkReference', 'heading', 'code', 'inlineCode', 'image', 'html'].includes(node.type)
+    || Boolean(node.data && 'citationGenerated' in node.data);
+}
 
 export const remarkThaiOMLLinker: Plugin<[TerminologyIndex, string?], Root> = (index, manifestPath) => {
   const destination = (id: string) => index[id]?.article ?? `/stub/${id}`;
@@ -46,7 +51,7 @@ export const remarkThaiOMLLinker: Plugin<[TerminologyIndex, string?], Root> = (i
       if (links.length) properties!['data-treatment-links'] = JSON.stringify(links);
     });
     visit(tree, (current, position, parent) => {
-      if (['link', 'linkReference', 'heading', 'code', 'inlineCode', 'image', 'html'].includes(current.type) || current.data && 'citationGenerated' in current.data) return SKIP;
+      if (skipAutomaticTerminologyLinks(current)) return SKIP;
       if (current.type !== 'text' || !parent || position === undefined || !matcher) return;
       const matches = [...matcher(current.value)];
       if (!matches.length) return;

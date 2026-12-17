@@ -13,6 +13,8 @@
     "test": "jest",
     "rebuild:editorial-index": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/rebuild-editorial-index.ts",
     "import:published-content": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/import-published-content.ts",
+    "audit:terminology-case": "ts-node --transpile-only --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/audit-terminology-case.ts",
+    "audit:article-media": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/audit-article-media.ts",
     "migrate:article-containers": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/migrate-article-containers.ts",
     "migrate:ai-declarations": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/migrate-ai-declarations.ts",
     "build:worker": "opennextjs-cloudflare build",
