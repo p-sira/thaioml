@@ -60,6 +60,12 @@ docker build -t thaioml-backend .
 docker run -p 8080:8080 --env-file ../.env thaioml-backend
 ```
 
+### Database migrations
+
+The backend deployment reads `SUPABASE_DATABASE_URL` from Secret Manager, applies Alembic migrations, and verifies the revision and required SNOMED indexes before deploying Cloud Run. Deployments run one at a time. Alembic uses the Supabase session pooler when the runtime URL points to the shared transaction pooler.
+
+For an existing database without Alembic history, verify its schema and access controls against the matching revision before stamping that revision. Then run `alembic upgrade head`. The deploy check rejects missing or invalid indexes even if the recorded revision is current. If an interrupted concurrent build leaves an invalid index, inspect it before dropping it concurrently and retrying. If its migration is already recorded, restore the index using the migration's definition and rerun the check.
+
 ### Deploy to Google Cloud Run
 Deploy directly from source with the Google Cloud CLI:
 ```bash

@@ -1,7 +1,9 @@
 from logging.config import fileConfig
 
+from sqlalchemy import create_engine, pool
+from sqlalchemy.engine import make_url
+
 from alembic import context
-from sqlalchemy import engine_from_config, pool
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -16,21 +18,21 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 from backend.core.config import settings
 from backend.core.db import Base
+from backend.models import snomed  # noqa: F401 -- register terminology models
 
 # Import all models here to ensure they are registered with Base.metadata
 
 target_metadata = Base.metadata
 
-# Override sqlalchemy.url with our settings URL (fixing psycopg dialect)
-db_url = settings.database_url
-if db_url and db_url.startswith("postgresql://"):
-    db_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
-config.set_main_option("sqlalchemy.url", db_url)
-
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
+if not settings.database_url:
+    raise RuntimeError("DATABASE_URL is required for migrations")
+db_url = make_url(settings.database_url)
+if db_url.drivername == "postgresql":
+    db_url = db_url.set(drivername="postgresql+psycopg")
+# DDL needs a stable PostgreSQL session. Keep the application's pooler URL
+# for runtime traffic, and use the Supabase session port for migrations.
+if (db_url.host or "").endswith(".pooler.supabase.com") and db_url.port == 6543:
+    db_url = db_url.set(port=5432)
 
 
 def include_object(object, name, type_, reflected, compare_to):
@@ -53,9 +55,9 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
     context.configure(
-        url=url,
+        url=db_url,
+        transaction_per_migration=True,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -66,28 +68,31 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
-def run_migrations_online() -> None:
-    """Run migrations in 'online' mode.
-
-    In this scenario we need to create an Engine
-    and associate a connection with the context.
-
-    """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
+def migrate(connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        include_object=include_object,
+        transaction_per_migration=True,
     )
+    with context.begin_transaction():
+        context.run_migrations()
 
-    with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            include_object=include_object,
-        )
 
-        with context.begin_transaction():
-            context.run_migrations()
+def run_migrations_online() -> None:
+    connection = config.attributes.get("connection")
+    if connection is not None:
+        migrate(connection)
+        return
+
+    engine = create_engine(
+        db_url, poolclass=pool.NullPool, connect_args={"connect_timeout": 10}
+    )
+    with engine.connect() as connection:
+        connection.exec_driver_sql("SET lock_timeout = '5s'")
+        connection.exec_driver_sql("SET statement_timeout = '5min'")
+        connection.commit()
+        migrate(connection)
 
 
 if context.is_offline_mode():

@@ -73,6 +73,16 @@ jobs:
       - name: Install backend dependencies
         run: cd backend && uv sync
 
+      - name: Verify database migrations
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://thaioml_test:thaioml_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U thaioml_test -d postgres -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated;'
+          uv run --locked alembic upgrade head
+          uv run --locked alembic current --check-heads
+          uv run --locked python -m backend.scripts.check_snomed_schema
+
       - name: Run backend tests
         env:
           SNOMED_TEST_DATABASE_URL: postgresql+psycopg://thaioml_test:thaioml_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/snomed_ingestion_test

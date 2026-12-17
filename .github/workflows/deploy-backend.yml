@@ -7,6 +7,10 @@ on:
       - "backend/**"
       - ".github/workflows/deploy-backend.yml"
 
+concurrency:
+  group: production-backend-deploy
+  cancel-in-progress: false
+
 jobs:
   test-and-deploy:
     runs-on: ubuntu-latest
@@ -41,6 +45,21 @@ jobs:
         with:
           workload_identity_provider: "projects/905621783705/locations/global/workloadIdentityPools/github-pool/providers/github-action-provider"
           service_account: "github-deployer@thaioml.iam.gserviceaccount.com"
+
+      - name: Install Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Apply and verify database migrations
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          DATABASE_URL="$(gcloud secrets versions access latest --secret=SUPABASE_DATABASE_URL --project=thaioml)"
+          test -n "$DATABASE_URL"
+          echo "::add-mask::$DATABASE_URL"
+          export DATABASE_URL
+          uv run --locked alembic upgrade head
+          uv run --locked alembic current --check-heads
+          uv run --locked python -m backend.scripts.check_snomed_schema
 
       - name: Deploy to Cloud Run
         uses: google-github-actions/deploy-cloudrun@v3

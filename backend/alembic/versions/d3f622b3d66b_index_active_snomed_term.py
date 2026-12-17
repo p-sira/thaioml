@@ -13,11 +13,15 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute(
-        "CREATE INDEX ix_snomed_descriptions_active_lower_term "
-        "ON public.snomed_descriptions (lower(term) text_pattern_ops) "
-        "WHERE active IS TRUE"
-    )
+    # The index can be built while the existing backend continues to serve.
+    # IF NOT EXISTS also permits retry after a successful build followed by
+    # a failed ANALYZE or revision stamp. The deploy check rejects invalid indexes.
+    with op.get_context().autocommit_block():
+        op.execute(
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_snomed_descriptions_active_lower_term "
+            "ON public.snomed_descriptions (lower(term) text_pattern_ops) "
+            "WHERE active IS TRUE"
+        )
     op.execute("ANALYZE public.snomed_descriptions")
 
 
