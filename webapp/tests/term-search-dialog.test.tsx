@@ -5,6 +5,8 @@ import TermSearchDialog from '@/components/cms/TermSearchDialog';
 
 jest.mock('@/app/actions/medical', () => ({ getSnomedSuggestion: jest.fn() }));
 
+beforeEach(() => jest.mocked(getSnomedSuggestion).mockClear());
+
 it('requires explicit selection when a term resolves to several distinct concepts', async () => {
   const onInsert = jest.fn();
   jest.mocked(getSnomedSuggestion).mockResolvedValue({

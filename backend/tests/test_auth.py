@@ -1,4 +1,5 @@
 import time
+from unittest.mock import Mock
 
 import jwt
 import pytest
@@ -8,6 +9,7 @@ from jwt.algorithms import RSAAlgorithm
 from jwt.exceptions import PyJWKClientConnectionError
 
 from backend.core import auth
+from backend.core.db import get_db
 from backend.main import app
 
 ISSUER = "https://clerk.example.invalid"
@@ -46,7 +48,9 @@ def clerk(monkeypatch):
     auth.clerk_keys.cache_clear()
 
 
-@pytest.mark.parametrize("path", ["/snomed-suggest", "/snomed-search"])
+@pytest.mark.parametrize(
+    "path", ["/snomed-suggest", "/snomed-search", "/snomed-warmup"]
+)
 def test_missing_bearer_is_unauthorized(client, path):
     assert client.post(path, json={"query": "Example"}).status_code == 401
 
@@ -131,3 +135,21 @@ def test_key_service_failure_is_unavailable(client, clerk, monkeypatch):
     )
     assert response.status_code == 503
     assert response.json() == {"detail": "Authentication is unavailable"}
+
+
+def test_warmup_executes_only_for_terminology_roles(client, clerk, monkeypatch):
+    db = Mock()
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
+    assert (
+        client.post(
+            "/snomed-warmup", headers=clerk(public_metadata={"roles": ["reader"]})
+        ).status_code
+        == 403
+    )
+    db.execute.assert_not_called()
+
+    response = client.post("/snomed-warmup", headers=clerk())
+    assert response.status_code == 204
+    assert response.content == b""
+    db.execute.assert_called_once()
+    assert str(db.execute.call_args.args[0]) == "SELECT 1"

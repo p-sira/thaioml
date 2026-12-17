@@ -1,16 +1,17 @@
 import json
+import logging
 import re
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Literal
 
-from langchain_openai import ChatOpenAI
-from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.core.config import settings
 from backend.models.snomed import SnomedConcept, SnomedDescription
-from backend.services.ai_text import article_ai_text
+
+logger = logging.getLogger("uvicorn.error")
 
 FSN_TYPE_ID = 900000000000003001
 
@@ -108,12 +109,26 @@ def _search_snomed_term(
 
 def search_snomed_picker(query: str, db: Session) -> list[SnomedCandidate]:
     query = query.strip()
-    matches = _search_snomed_term(query, db, limit=10)
-    if matches or sum(char.isalnum() for char in query) < 3:
-        return matches
-    return _search_snomed_term(query, db, "prefix", limit=10) or _search_snomed_term(
-        query, db, "fuzzy", limit=10
-    )
+    if not query:
+        return []
+
+    started = perf_counter()
+    db.connection()
+    logger.info("SNOMED connection checkout ms=%.1f", (perf_counter() - started) * 1000)
+    stages: tuple[Literal["exact", "prefix", "fuzzy"], ...] = ("exact",)
+    if sum(char.isalnum() for char in query) >= 3:
+        stages = ("exact", "prefix", "fuzzy")
+    for stage in stages:
+        started = perf_counter()
+        matches = _search_snomed_term(query, db, stage, limit=10)
+        logger.info(
+            "SNOMED query stage=%s ms=%.1f",
+            stage,
+            (perf_counter() - started) * 1000,
+        )
+        if matches:
+            return matches
+    return []
 
 
 def suggest_snomed_term(query: str, db: Session) -> tuple[list[SnomedCandidate], str]:
@@ -131,19 +146,26 @@ def suggest_snomed_term(query: str, db: Session) -> tuple[list[SnomedCandidate],
     raise ValueError(f"No active SNOMED concept found for term: {query}")
 
 
-def translate_snomed_term(query: str, db: Session) -> list[SnomedCandidate]:
-    query = query.strip()
-    if not query:
-        return []
+def _terminology_model():
     if not settings.openrouter_api_key_lookup:
         raise ValueError("OpenRouter API key missing.")
 
-    snomed_llm = ChatOpenAI(
+    from langchain_openai import ChatOpenAI
+    from pydantic import SecretStr
+
+    return ChatOpenAI(
         base_url="https://openrouter.ai/api/v1",
         api_key=SecretStr(settings.openrouter_api_key_lookup),
         model=settings.openrouter_model_lookup,
         temperature=0.0,
     )
+
+
+def translate_snomed_term(query: str, db: Session) -> list[SnomedCandidate]:
+    query = query.strip()
+    if not query:
+        return []
+    snomed_llm = _terminology_model()
 
     prompt_text = f"""You are a medical terminology translator. Translate the following user query into exact, canonical English SNOMED CT term names.
 Query: '{query}'
@@ -172,17 +194,11 @@ Respond ONLY with the exact English terms, each enclosed in <term> tags. For exa
 def auto_link_terms(
     body: str, db: Session, title: str | None = None, snomed_id: str | None = None
 ) -> tuple[str, dict[str, str]]:
+    from backend.services.ai_text import article_ai_text
+
     text = article_ai_text(body)
     visible_text = article_ai_text(body, include_treatment_details=False)
-    if not settings.openrouter_api_key_lookup:
-        raise ValueError("OpenRouter API key missing.")
-
-    snomed_llm = ChatOpenAI(
-        base_url="https://openrouter.ai/api/v1",
-        api_key=SecretStr(settings.openrouter_api_key_lookup),
-        model=settings.openrouter_model_lookup,
-        temperature=0.0,
-    )
+    snomed_llm = _terminology_model()
 
     prompt_text = f"""You are a medical terminology extraction system. 
 Analyze the following markdown text and extract clinically significant terms (abbreviations, diseases, drugs, procedures). 

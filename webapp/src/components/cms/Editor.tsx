@@ -71,6 +71,7 @@ import {
   type SnomedCandidate,
 } from "@/app/actions/medical";
 import SnomedCandidateList from "./SnomedCandidateList";
+import { markSnomedRequest, useSnomedWarmup } from "./useSnomedWarmup";
 import {
   SlashCommand,
   updateSlashCommandStorage,
@@ -599,6 +600,7 @@ export default function Editor({
   const canEditContent = workflow.editDraft || workflow.editPitch;
   const canManageFolders = canEditContent || workflow.manageAssignments;
   const canEditBody = workflow.editDraft && !isSaving && !diffMode;
+  useSnomedWarmup(workflow.editDraft && !previewMode && !diffMode);
   const editorialSections = editorialFolderValues(
     frontmatter.editorial_section,
   );
@@ -2238,6 +2240,7 @@ export default function Editor({
         setMessageDialog({ title: "Auto Link failed", message: result.error });
         return;
       }
+      markSnomedRequest();
       const links = terminologyLinks(result.links);
       setFrontmatter((previous) => ({
         ...previous,
@@ -2320,6 +2323,7 @@ export default function Editor({
     setSnomedCandidates([]);
     try {
       const data = await getSnomedSuggestion(frontmatter.title as string);
+      if (!("error" in data)) markSnomedRequest();
       if ("error" in data) {
         setMessageDialog({
           title: "SNOMED suggestion failed",

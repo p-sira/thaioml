@@ -6,7 +6,7 @@ jest.mock('@/app/actions/medical', () => ({ autoLinkContent: jest.fn(), getSnome
 // jsdom does not calculate popup geometry; keep TipTap's real suggestion lifecycle.
 jest.mock('@floating-ui/dom', () => ({
   ...jest.requireActual('@floating-ui/dom'),
-  computePosition: async () => ({ x: 0, y: 0, placement: 'bottom-start', strategy: 'absolute' }),
+  computePosition: async () => ({ x: 0, y: 0, placement: 'bottom-start', strategy: 'absolute', middlewareData: {} }),
   autoUpdate: (_reference: unknown, _floating: unknown, update: () => void) => { update(); return () => {}; },
 }));
 

@@ -24,6 +24,7 @@ ThaiOML uses a decoupled three-tier architecture. Git remains the source of trut
 
 - `backend/` uses FastAPI on Python 3.13 and is managed with `uv`.
 - Google Cloud Run hosts the containerized service and may scale it to zero.
+- Studio sends a best-effort SNOMED warm-up from a visible, editable draft. Recent editor activity can renew it once every ten minutes. Hidden or idle tabs stop sending requests. The same-origin proxy forwards the existing Clerk JWT to FastAPI, which checks the terminology role and primes the database connection with a lightweight query. Cloud Run controls instance retention.
 - The backend provides SNOMED CT lookup and automatic terminology linking. Ask the Library and its RAG endpoints are paused.
 - All article-based AI input passes through the text-only media filter in `backend.services.ai_text`. RAG ingests published Markdown without image embeds, alt text, captions or media paths; Auto Link uses the same filtered text and returns the original body unchanged. Unsupported media syntax fails closed. The vector retriever requires the current AI text-policy marker, excluding legacy unfiltered records. Reconcile and reindex the full verified publication snapshot before restoring Ask the Library; never read or fetch figure bytes for AI ingestion.
 - Protected routes verify Clerk JWTs before applying role dependencies.

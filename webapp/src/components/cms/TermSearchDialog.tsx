@@ -5,6 +5,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import SnomedCandidateList from './SnomedCandidateList';
+import { markSnomedRequest } from './useSnomedWarmup';
 
 export interface TermMappingFields {
   phrase: string;
@@ -66,6 +67,7 @@ export function TermSearchForm({
     setError('');
     try {
       const data = await getSnomedSuggestion(query.trim(), 'database');
+      if (!('error' in data)) markSnomedRequest();
       if ('error' in data) {
         setError(data.error);
       } else if (!data.candidates.length) {

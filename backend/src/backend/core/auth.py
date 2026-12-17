@@ -1,9 +1,11 @@
+import logging
 from functools import lru_cache
+from time import perf_counter
 from typing import Annotated
 from urllib.parse import urlsplit
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 from jwt.exceptions import (
@@ -36,8 +38,10 @@ def clerk_keys(issuer: str) -> PyJWKClient:
 
 def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+    request: Request,
 ):
     """Verify the Clerk JWT intended for this API and return its claims."""
+    started = perf_counter()
     issuer = settings.clerk_jwt_issuer.strip().rstrip("/")
     audience = settings.clerk_jwt_audience.strip()
     try:
@@ -64,6 +68,12 @@ def get_current_user(
         )
         if not claims["sub"].strip():
             raise InvalidTokenError("Empty subject")
+        if request.url.path in ("/snomed-search", "/snomed-warmup"):
+            logging.getLogger("uvicorn.error").info(
+                "SNOMED JWT verification path=%s ms=%.1f",
+                request.url.path,
+                (perf_counter() - started) * 1000,
+            )
         return claims
     except PyJWKClientConnectionError:
         raise HTTPException(

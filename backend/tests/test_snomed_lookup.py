@@ -98,7 +98,7 @@ def test_exact_search_supports_full_and_stripped_fsn_and_literal_metacharacters(
 
 
 def test_picker_prefers_exact_then_literal_prefix_without_translation(terminology):
-    with patch("backend.services.snomed.ChatOpenAI") as model:
+    with patch("backend.services.snomed._terminology_model") as model:
         assert [result.id for result in search_snomed_picker("DM", terminology)] == [
             "1",
             "2",
@@ -111,7 +111,7 @@ def test_picker_prefers_exact_then_literal_prefix_without_translation(terminolog
 
 
 def test_direct_ambiguous_search_does_not_use_llm(terminology):
-    with patch("backend.services.snomed.ChatOpenAI") as model:
+    with patch("backend.services.snomed._terminology_model") as model:
         candidates, match_type = suggest_snomed_term("DM", terminology)
     assert [candidate.id for candidate in candidates] == ["1", "2"]
     assert match_type == "direct"
@@ -123,7 +123,7 @@ def test_translation_preserves_multiple_meanings_and_prefers_exact_lookup():
     second = SnomedCandidate("2", "Dermatomyositis", "Dermatomyositis (disorder)")
     with (
         patch("backend.services.snomed.settings") as settings,
-        patch("backend.services.snomed.ChatOpenAI") as model,
+        patch("backend.services.snomed._terminology_model") as model,
         patch("backend.services.snomed._search_snomed_term") as search,
     ):
         settings.openrouter_api_key_lookup = "test"

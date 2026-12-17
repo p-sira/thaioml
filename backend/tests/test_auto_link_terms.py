@@ -10,7 +10,7 @@ from backend.services.snomed import SnomedCandidate, auto_link_terms
 def run_extraction(body, terms, lookup=None, **kwargs):
     with (
         patch("backend.services.snomed.settings") as settings,
-        patch("backend.services.snomed.ChatOpenAI") as model,
+        patch("backend.services.snomed._terminology_model") as model,
         patch("backend.services.snomed._search_snomed_term") as search,
     ):
         settings.openrouter_api_key_lookup = "test-key"
@@ -101,7 +101,7 @@ def test_conflicting_occurrence_invalidates_otherwise_resolved_phrase(
 def test_invalid_model_output_fails_explicitly(content):
     with (
         patch("backend.services.snomed.settings") as settings,
-        patch("backend.services.snomed.ChatOpenAI") as model,
+        patch("backend.services.snomed._terminology_model") as model,
     ):
         settings.openrouter_api_key_lookup = "test-key"
         model.return_value.invoke.return_value = SimpleNamespace(content=content)
@@ -130,7 +130,7 @@ def test_auto_link_excludes_media_from_prompt_and_keeps_original_body():
 
 
 def test_unsupported_media_never_reaches_auto_link_model():
-    with patch("backend.services.snomed.ChatOpenAI") as model:
+    with patch("backend.services.snomed._terminology_model") as model:
         with pytest.raises(ValueError, match="Unsupported article media"):
             auto_link_terms("![Image](https://example.org/photo.jpg)", MagicMock())
         model.assert_not_called()

@@ -1,10 +1,13 @@
 import logging
 import os
+from time import perf_counter
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from posthog import Posthog
 from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.core.auth import require_role
@@ -60,6 +63,25 @@ class SnomedSuggestResponse(BaseModel):
     candidates: list[SnomedCandidate]
     id: str | None = None
     term: str | None = None
+
+
+@router.post(
+    "/snomed-warmup",
+    status_code=204,
+    dependencies=[Depends(require_terminology_role)],
+)
+def snomed_warmup(db: Annotated[Session, Depends(get_db)]):
+    started = perf_counter()
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503, detail="Terminology is unavailable"
+        ) from None
+    logging.getLogger("uvicorn.error").info(
+        "SNOMED warm-up database ms=%.1f", (perf_counter() - started) * 1000
+    )
+    return Response(status_code=204)
 
 
 @router.post(
