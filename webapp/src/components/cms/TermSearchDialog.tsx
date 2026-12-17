@@ -45,8 +45,8 @@ export function TermSearchForm({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [useCurrent, setUseCurrent] = useState(Boolean(current));
   const result = candidates.find(candidate => candidate.id === selectedId) ?? (useCurrent ? current : undefined);
-  const [searchMode, setSearchMode] = useState<'database' | 'translate' | null>(null);
-  const busy = searchMode !== null;
+  const [isSearching, setIsSearching] = useState(false);
+  const busy = isSearching;
   const [error, setError] = useState('');
 
   function changeQuery(value: string) {
@@ -57,15 +57,15 @@ export function TermSearchForm({
     setError('');
   }
 
-  async function search(mode: 'database' | 'translate') {
+  async function search() {
     if (busy || !query.trim()) return;
-    setSearchMode(mode);
+    setIsSearching(true);
     setUseCurrent(false);
     setCandidates([]);
     setSelectedId(null);
     setError('');
     try {
-      const data = await getSnomedSuggestion(query.trim(), mode);
+      const data = await getSnomedSuggestion(query.trim(), 'database');
       if ('error' in data) {
         setError(data.error);
       } else if (!data.candidates.length) {
@@ -77,7 +77,7 @@ export function TermSearchForm({
     } catch {
       setError('SNOMED CT search failed. Try another term or try again later.');
     } finally {
-      setSearchMode(null);
+      setIsSearching(false);
     }
   }
 
@@ -100,17 +100,15 @@ export function TermSearchForm({
       </div>}
       <form onSubmit={event => {
         event.preventDefault();
-        void search('database');
+        void search();
       }} className="space-y-2">
         <label htmlFor="term-search-input" className="block text-xs font-medium">Medical term</label>
         <div className="flex gap-2">
           <input id="term-search-input" data-dialog-focus={autoFocus && !focusPhrase ? true : undefined} value={query} disabled={busy}
             onChange={event => changeQuery(event.target.value)}
             className="min-w-0 flex-1 rounded border border-border bg-background p-2" />
-          <button type="submit" disabled={busy || !query.trim()} className="rounded bg-foreground text-background px-3 disabled:opacity-50">{searchMode === 'database' ? 'Searching…' : 'Search'}</button>
+          <button type="submit" disabled={busy || !query.trim()} className="rounded bg-foreground text-background px-3 disabled:opacity-50">{busy ? 'Searching…' : 'Search'}</button>
         </div>
-        <button type="button" disabled={busy || !query.trim()} onClick={() => void search('translate')}
-          className="text-sm underline disabled:opacity-50">{searchMode === 'translate' ? 'Translating and searching…' : 'Translate and search'}</button>
       </form>
       {useCurrent && current && <p className="text-xs text-foreground-muted">Current concept: {current.term || 'SNOMED CT'} ({current.id})</p>}
       {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}

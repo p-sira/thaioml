@@ -38,7 +38,7 @@ test.each([undefined, 'denied', 'granted'])('forwards terminology consent for co
   }
 });
 
-test.each(['database', 'translate'] as const)('sends picker mode %s to the terminology search endpoint', async mode => {
+test('sends a database search to the terminology search endpoint', async () => {
   process.env.BACKEND_URL = 'https://backend.example.invalid';
   jest.mocked(auth).mockResolvedValue({
     getToken: jest.fn().mockResolvedValue('synthetic-token'),
@@ -49,9 +49,9 @@ test.each(['database', 'translate'] as const)('sends picker mode %s to the termi
   const fetcher = jest.spyOn(globalThis, 'fetch')
     .mockResolvedValue(Response.json({ candidates: [] }));
 
-  await getSnomedSuggestion('Example', mode);
+  await getSnomedSuggestion('Example', 'database');
 
   expect(fetcher).toHaveBeenCalledWith('https://backend.example.invalid/snomed-search', expect.objectContaining({
-    body: JSON.stringify({ query: 'Example', translate: mode === 'translate' }),
+    body: JSON.stringify({ query: 'Example', translate: false }),
   }));
 });
