@@ -455,12 +455,80 @@ describe('Editor revision and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
     expect(screen.getByText('Saving...')).toBeVisible();
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nEdit while saving.' } }));
     await act(async () => complete({ success: false, code: 'busy', error: 'Studio is temporarily busy. Your edits are preserved. Please try again.' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Studio is temporarily busy.');
     expect(screen.queryByRole('button', { name: 'Review changes' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /save to github/i })).toBeEnabled();
     expect(view.state.doc.toString()).toContain('Local edit.');
-    expect(JSON.parse(localStorage.getItem(browserDraftKeys()[0])!)).toMatchObject({ baseSha: 'original', body: expect.stringContaining('Local edit.') });
+    expect(view.state.doc.toString()).toContain('Edit while saving.');
+    expect(JSON.parse(localStorage.getItem(browserDraftKeys()[0])!)).toMatchObject({ baseSha: 'original', body: expect.stringContaining('Edit while saving.') });
+  });
+
+  it.each(['rich text', 'Markdown'])('saves the clicked snapshot while keeping later %s and title edits', async mode => {
+    const save = jest.mocked(githubActions.saveMarkdownFile);
+    let complete!: (result: Awaited<ReturnType<typeof githubActions.saveMarkdownFile>>) => void;
+    save.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+    const { container } = render(<Editor initialContent={authorMarkdown} initialSha="original" filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
+
+    const richEditor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
+    if (mode === 'Markdown') fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = mode === 'Markdown' ? EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))! : null;
+    function append(text: string) {
+      act(() => {
+        if (view) {
+          view.dispatch({ changes: { from: view.state.doc.length, insert: text } });
+        } else {
+          richEditor.commands.insertContentAt(richEditor.state.doc.content.size, { type: 'paragraph', content: [{ type: 'text', text: text.trim() }] });
+        }
+      });
+    }
+
+    const title = screen.getByLabelText('Article heading');
+    fireEvent.change(title, { target: { value: 'Title at save time' } });
+    append('\nBody at save time.');
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
+    expect(title).toBeEnabled();
+    expect(view ? view.contentDOM : richEditor.view.dom).toHaveAttribute('contenteditable', 'true');
+
+    fireEvent.change(title, { target: { value: 'Newer title' } });
+    append('\nNewer body.');
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    expect(save).toHaveBeenCalledTimes(1);
+    const submitted = parseArticleDocument(save.mock.calls[0][1]);
+    expect(submitted.data.title).toBe('Title at save time');
+    expect(submitted.content).toContain('Body at save time.');
+    expect(submitted.content).not.toContain('Newer body.');
+
+    await act(async () => complete({
+      success: true,
+      sha: 'first-save',
+      content: stringifyArticleDocument(submitted.content, {
+        ...submitted.data,
+        contributor_names: { [mockCurrentUser.id]: 'Canonical contributor' },
+      }),
+    }));
+
+    expect(title).toHaveValue('Newer title');
+    expect(view ? view.state.doc.toString() : richEditor.getText()).toContain('Newer body.');
+    expect(browserDraftKeys()).toHaveLength(1);
+    const draft = JSON.parse(localStorage.getItem(browserDraftKeys()[0])!);
+    expect(draft).toMatchObject({ baseSha: 'first-save', body: expect.stringContaining('Newer body.') });
+    expect(parseArticleDocument(draft.metadata).data).toMatchObject({
+      title: 'Newer title',
+      contributor_names: { [mockCurrentUser.id]: 'Canonical contributor' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
+    const [, content, , expectedSha] = save.mock.calls[1];
+    expect(expectedSha).toBe('first-save');
+    expect(parseArticleDocument(content)).toMatchObject({
+      content: expect.stringContaining('Newer body.'),
+      data: { title: 'Newer title' },
+    });
+    expect(browserDraftKeys()).toHaveLength(0);
   });
 
   it('stops showing Saved and backs up new edits against the confirmed revision', async () => {

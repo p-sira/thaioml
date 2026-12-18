@@ -451,7 +451,9 @@ export default function Editor({
   showActiveAuthorWarning = false,
 }: EditorProps) {
   const router = useRouter();
-  const [isSaving, setIsSaving] = useState(false);
+  const [saving, setSaving] = useState<"article" | "blocking" | null>(null);
+  const isSaving = saving !== null;
+  const editingLocked = saving === "blocking";
   const [slowSaving, setSlowSaving] = useState(false);
   useEffect(() => {
     if (!isSaving) return;
@@ -568,10 +570,26 @@ export default function Editor({
     source: string,
     sha: string | null,
     mediaRevision?: string,
+    submittedMetadata?: typeof frontmatter,
   ) {
     const document = parseArticleDocument(source);
     setSaved({ source, document, sha, mediaRevision });
-    setFrontmatter(document.data);
+    setFrontmatter((current) => {
+      if (!submittedMetadata || current === submittedMetadata) return document.data;
+
+      // Keep edits made after Save alongside the server's canonical metadata.
+      const next = { ...document.data };
+      const keys = new Set([...Object.keys(submittedMetadata), ...Object.keys(current)]);
+      for (const key of keys) {
+        if (
+          current[key] === submittedMetadata[key] ||
+          JSON.stringify(current[key]) === JSON.stringify(submittedMetadata[key])
+        ) continue;
+        if (Object.hasOwn(current, key)) next[key] = current[key];
+        else delete next[key];
+      }
+      return next;
+    });
     return document;
   }
 
@@ -601,7 +619,7 @@ export default function Editor({
   }, { editor: isEditor, saved: Boolean(savedSha && isStaged), fromPublished });
   const canEditContent = workflow.editDraft || workflow.editPitch;
   const canManageFolders = canEditContent || workflow.manageAssignments;
-  const canEditBody = workflow.editDraft && !isSaving && !diffMode;
+  const canEditBody = workflow.editDraft && !editingLocked && !diffMode;
   useSnomedWarmup(workflow.editDraft && !previewMode && !diffMode);
   const editorialSections = editorialFolderValues(
     frontmatter.editorial_section,
@@ -1968,6 +1986,7 @@ export default function Editor({
     const reviewRequest = request && "kind" in request ? request : undefined;
     const transition = request && "action" in request ? request : undefined;
     const publishing = Boolean(publication);
+    const allowEdits = !request && !publishing && !commentPayload;
     if (!editor || saveInFlight.current) return;
     if (commentPayload ? !savedSha || !isStaged || isSaving || Boolean(saveConflict)
       : articleSaveBusy || ((request || publishing) && workflowBusy)
@@ -1978,7 +1997,7 @@ export default function Editor({
     let actionMs: number | undefined;
     let confirmationMs: number | undefined;
     let outcome = "validation_error";
-    setIsSaving(true);
+    setSaving(allowEdits ? "article" : "blocking");
     setSaveSuccess(false);
     setSaveError("");
     try {
@@ -1991,6 +2010,7 @@ export default function Editor({
       // The server records reviews against the already persisted document, not
       // a reserialization of it or a new version bundled with a review.
       const usesSavedContent = Boolean(commentPayload || reviewRequest || publishing || transition?.action === "override" || transition?.action === "approve" || transition?.action === "start_drafting");
+      // Serialize the clicked revision before any asynchronous work.
       const fileContent = commentPayload ?? (usesSavedContent ? savedContent : stringifyArticleDocument(body, dataToSave));
       if (!usesSavedContent && !rawMode && richBodyChanged) {
         const issues = citationErrors(
@@ -2097,11 +2117,14 @@ export default function Editor({
         result.content,
         result.sha ?? null,
         result.mediaRevision,
+        allowEdits ? frontmatter : undefined,
       );
       outcome = "confirmed";
       setSaveConflict(null);
       delete diffCache.current.latest;
-      browserDrafts.saved();
+      // For regular saves, the draft hook clears or rebases the backup from
+      // the working copy and the newly confirmed revision in the same render.
+      if (!allowEdits) browserDrafts.saved();
       notifyStudioDashboardChanged(normalizedUser.id);
       if (publishing) {
         diffCache.current.published = {
@@ -2133,15 +2156,14 @@ export default function Editor({
           delete diffCache.current.reviewed;
         }
         setIsStaged(true);
-        if (rawMode)
-          setRawMarkdown(
-            rawMarkdownBody(
-              stripArticleTitle(canonical.content, canonical.data.title),
-            ),
+        const savedBody = stripArticleTitle(canonical.content, canonical.data.title);
+        if (rawMarkdown !== null)
+          setRawMarkdown((current) =>
+            current?.text === rawMarkdown.text ? rawMarkdownBody(savedBody) : current,
           );
         else
           setBodySnapshot({
-            body: stripArticleTitle(canonical.content, canonical.data.title),
+            body: savedBody,
             editorMarkdown,
           });
         setComments(
@@ -2159,7 +2181,7 @@ export default function Editor({
       );
     } finally {
       saveInFlight.current = false;
-      setIsSaving(false);
+      setSaving(null);
       const end = studioSaveTime();
       performance.measure?.("studio.article.save", {
         start: started,
@@ -2178,7 +2200,7 @@ export default function Editor({
   async function handleRejectRevision() {
     setRejectConfirmation(false);
     if (!canRejectRevision || !savedSha || !publishedSha) return;
-    setIsSaving(true);
+    setSaving("blocking");
     setSaveError("");
     setSaveSuccess(false);
     try {
@@ -2217,14 +2239,14 @@ export default function Editor({
           : "Unable to reject the revision.",
       );
     } finally {
-      setIsSaving(false);
+      setSaving(null);
     }
   }
 
   async function uploadMedia(form: FormData) {
     if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody)
       throw new Error("Save the draft before uploading images.");
-    setIsSaving(true);
+    setSaving("blocking");
     try {
       const url = form.get("url");
       if (typeof url === "string") {
@@ -2252,14 +2274,14 @@ export default function Editor({
       acceptSavedArticle(result.content, result.sha, result.mediaRevision);
       return result.src as string;
     } finally {
-      setIsSaving(false);
+      setSaving(null);
     }
   }
 
   async function removeMedia(id: string) {
     if (!savedSha || !isStaged || hasUnsavedChanges || isSaving || !canEditBody)
       throw new Error("Save the draft before deleting images.");
-    setIsSaving(true);
+    setSaving("blocking");
     try {
       const result = await removeArticleMedia(filePath, savedSha, id).catch(
         () => {
@@ -2275,7 +2297,7 @@ export default function Editor({
       }
       acceptSavedArticle(result.content, result.sha, result.mediaRevision);
     } finally {
-      setIsSaving(false);
+      setSaving(null);
     }
   }
 
@@ -2321,7 +2343,7 @@ export default function Editor({
     handleFrontmatterChange("title", value);
   };
   const canEditTitle =
-    canEditContent && !isSaving && !isSuggesting && !diffMode;
+    canEditContent && !editingLocked && !isSuggesting && !diffMode;
 
   const addEditorialFolder = (division: string, section?: string) => {
     setFrontmatter((previous) => ({
@@ -4163,7 +4185,7 @@ export default function Editor({
         ) : (
           /* Article frontmatter metadata */
           <fieldset
-            disabled={isSaving}
+            disabled={editingLocked}
             className="p-4 divide-y divide-border overflow-y-auto overscroll-contain flex-1 min-w-0 min-h-0 text-sm"
           >
             <section className="space-y-3 py-4 first:pt-0 last:pb-0">
@@ -4294,7 +4316,7 @@ export default function Editor({
               </div>
               <SynonymEditor
                 values={articleSynonyms(frontmatter.synonyms)}
-                disabled={!canEditContent || isSaving}
+                disabled={!canEditContent || editingLocked}
                 onChange={(values) =>
                   setFrontmatter((previous) => {
                     const next = { ...previous };
@@ -4396,7 +4418,7 @@ export default function Editor({
               <div className="flex flex-wrap gap-1 empty:hidden">
                 <EditorialFolderLabels
                   labels={standaloneDivisions}
-                  disabled={isSaving}
+                  disabled={editingLocked}
                   onRemove={
                     canManageFolders
                       ? (division) =>
@@ -4411,13 +4433,13 @@ export default function Editor({
                 />
                 <EditorialFolderLabels
                   labels={editorialSections}
-                  disabled={isSaving}
+                  disabled={editingLocked}
                   onRemove={canManageFolders ? removeEditorialSection : undefined}
                 />
               </div>
               {canManageFolders && (
                 <EditorialFolderMenu
-                  disabled={isSaving}
+                  disabled={editingLocked}
                   onSelect={addEditorialFolder}
                 />
               )}
