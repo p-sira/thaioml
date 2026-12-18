@@ -325,17 +325,21 @@ describe('Editor revision and recovery', () => {
   it('keeps edited Markdown open and explains how to verify an interrupted save', async () => {
     jest.mocked(githubActions.saveMarkdownFile).mockRejectedValueOnce(new Error('opaque transport error'));
     render(<Editor initialContent={authorMarkdown} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
+    const saveButton = screen.getByRole('button', { name: /save to github/i });
+    expect(saveButton).toHaveClass('text-foreground-muted');
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nUnsaved addition.\n' } }));
-    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(saveButton).toHaveClass('bg-foreground');
+    fireEvent.click(saveButton);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Check whether your changes appear in another tab before retrying');
     expect(githubActions.confirmArticleSave).toHaveBeenCalledTimes(1);
     expect(view.state.doc.toString()).toContain('Unsaved addition.');
     expect(browserDraftKeys()).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
-    expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
+    expect(saveButton).toHaveClass('bg-foreground');
+    fireEvent.click(saveButton);
+    expect(await screen.findByRole('button', { name: 'Saved!' })).toHaveClass('text-foreground-muted');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(browserDraftKeys()).toHaveLength(0);
   });

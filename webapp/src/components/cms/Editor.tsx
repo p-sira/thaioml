@@ -3199,10 +3199,10 @@ export default function Editor({
             title={
               isSaving ? savingLabel : showSaved ? "Saved!" : "Save to GitHub (Ctrl/⌘+S)"
             }
-            className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
-              showSaved
-                ? "bg-emerald-600 text-white"
-                : "bg-foreground text-background hover:opacity-90 disabled:opacity-50"
+            className={`px-4 py-1.5 text-xs rounded-md border font-semibold transition flex items-center gap-1.5 disabled:opacity-50 ${
+              hasUnsavedChanges
+                ? "border-transparent bg-foreground text-background shadow-xs hover:opacity-90"
+                : "border-border text-foreground-muted hover:text-foreground hover:bg-background"
             }`}
           >
             {isSaving ? (
