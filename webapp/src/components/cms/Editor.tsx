@@ -179,8 +179,6 @@ import {
 } from "@/types/editorial";
 import {
   Info,
-  Zap,
-  Pill,
   Loader2,
   Sparkles,
   ExternalLink,
@@ -3028,7 +3026,7 @@ export default function Editor({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => handleArticleInfo("information")}
                 >
-                  <Info className="w-4 h-4" />
+                  <span aria-hidden="true" className="article-marker-icon" data-icon="information" />
                 </button>
                 <button
                   type="button"
@@ -3040,7 +3038,7 @@ export default function Editor({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => handleArticleInfo("mnemonic")}
                 >
-                  <Zap className="w-4 h-4" />
+                  <span aria-hidden="true" className="article-marker-icon" data-icon="mnemonic" />
                 </button>
                 <button
                   type="button"
@@ -3052,7 +3050,7 @@ export default function Editor({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={handleTreatmentDetails}
                 >
-                  <Pill className="w-4 h-4" />
+                  <span aria-hidden="true" className="article-marker-icon" data-icon="treatment" />
                 </button>
                 <button
                   type="button"

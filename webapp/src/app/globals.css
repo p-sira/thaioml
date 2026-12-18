@@ -488,30 +488,73 @@ select.article-status option:disabled {
   border: 0;
   background: transparent;
 }
+
+/* Lucide Info, Zap, and Pill, shared by Studio and inline article markers. */
+:is(.article-info-marker, .article-marker-icon[data-icon="information"]) {
+  --article-marker-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4 M12 8h.01'/%3E%3C/svg%3E");
+}
+:is(.article-info-marker[data-article-info="mnemonic"], .article-marker-icon[data-icon="mnemonic"]) {
+  --article-marker-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z'/%3E%3C/svg%3E");
+}
+:is(.article-treatment-details, .article-treatment-marker, .article-marker-icon[data-icon="treatment"]) {
+  --article-marker-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z'/%3E%3Cpath d='m8.5 8.5 7 7'/%3E%3C/svg%3E");
+}
 @media screen {
+  .article-marker-icon,
+  .article-info-marker::before,
+  .article-treatment-details::after,
+  .article-treatment-marker::after {
+    display: inline-block;
+    background-color: currentColor;
+    mask: var(--article-marker-image) center / contain no-repeat;
+    forced-color-adjust: none;
+  }
+  .article-marker-icon {
+    display: block;
+    width: 1rem;
+    height: 1rem;
+  }
+  .article-info-marker {
+    display: inline-block;
+    position: relative;
+    width: 1em;
+    height: 1em;
+    margin-inline: 0.18em;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    vertical-align: -0.12em;
+    overflow: hidden;
+    white-space: nowrap;
+    text-indent: 100%;
+  }
+  .article-info-marker::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
   .article-treatment-details::after,
   .article-treatment-marker::after {
     content: "";
-    display: inline-block;
-    width: 0.9em;
-    height: 0.9em;
+    width: 1em;
+    height: 1em;
     margin-inline-start: 0.2em;
-    vertical-align: -0.05em;
-    background-color: var(--md-accent-fg-color);
-    /* Match the Lucide Pill icon used by the Studio toolbar. */
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z'/%3E%3Cpath d='m8.5 8.5 7 7'/%3E%3C/svg%3E") center / contain no-repeat;
-    forced-color-adjust: none;
+    vertical-align: -0.12em;
+    color: var(--md-accent-fg-color);
   }
   .studio-treatment-markers .ProseMirror .article-treatment-details::after {
     content: none;
   }
   @media (forced-colors: active) {
+    .article-marker-icon,
+    .article-info-marker::before,
     .article-treatment-details::after,
     .article-treatment-marker::after {
       background-color: ButtonText;
     }
   }
 }
+.article-info-marker:focus-visible,
 .article-treatment-details:focus-visible,
 .article-treatment-marker:focus-visible,
 .article-preview-treatment a:focus-visible,
@@ -522,28 +565,8 @@ select.article-status option:disabled {
 }
 
 .article-info-marker {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1em;
-  height: 1em;
-  margin-inline: 0.18em;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  background: transparent;
   color: var(--md-accent-fg-color);
-  font: 600 0.78em/1 system-ui, sans-serif;
-  vertical-align: 0.1em;
   cursor: pointer;
-}
-.article-info-marker:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-.article-info-marker[data-article-info="mnemonic"] {
-  border: 0;
-  font-variant-emoji: text;
 }
 
 /* Native popover: no layout shift, with a centered fallback for browsers
