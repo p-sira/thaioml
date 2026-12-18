@@ -23,7 +23,7 @@ const { escapeHtml, unescapeAll } = new MarkdownIt().utils;
 
 /** A restricted inline span, shared by the Markdown renderer and Studio. */
 export function articleInfoMarkdown(kind: StoredArticleInfoKind, explanation: string) {
-  const text = escapeHtml(explanation.replace(/\s+/g, ' ').trim()).replace(/\|/g, '&#124;');
+  const text = escapeHtml(explanation.replace(/\r\n?/g, '\n').trim()).replace(/\|/g, '&#124;').replace(/\n/g, '&#10;');
   const { symbol } = articleInfoMarkers[articleInfoKind(kind) ?? 'information'];
   return `<span data-article-info="${kind}" data-info-text="${text}">${symbol}</span>`;
 }

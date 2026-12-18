@@ -90,15 +90,18 @@ describe('Article abstract previews', () => {
   });
 
   it('opens an information marker on click, with a standardized title and plain text explanation', async () => {
+    const explanation = 'Local <strong>policy</strong> may vary.\n\nCheck locally.';
     const view = render(<ArticleAbstractPreviews>
-      <button type="button" aria-label="Information" data-article-info="information" data-info-label="Information" data-info-text={'Local <strong>policy</strong> may vary.'}>i</button>
+      <button type="button" aria-label="Information" data-article-info="information" data-info-label="Information" data-info-text={explanation}>i</button>
     </ArticleAbstractPreviews>);
     const marker = screen.getByRole('button', { name: 'Information' });
     fireEvent.click(marker);
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip.querySelector('strong')).toHaveTextContent('Information');
-    expect(tooltip).toHaveTextContent('Local <strong>policy</strong> may vary.');
-    expect(tooltip.querySelector('p strong')).toBeNull();
+    const note = tooltip.querySelector('p');
+    expect(note?.textContent).toBe(explanation);
+    expect(note).toHaveClass('whitespace-pre-wrap');
+    expect(note?.querySelector('strong')).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
     view.unmount();

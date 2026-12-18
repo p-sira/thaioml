@@ -116,7 +116,7 @@ Highlight colors: `amber`, `emerald`, `sky`, `purple`, `rose`, `accent`. Text co
 
 ### Information and mnemonic markers
 
-Store each marker as an inline span in a paragraph or table cell. The opening tag contains `data-article-info` followed by `data-info-text`. The explanation is plain text. Escape HTML attribute characters and table pipes, including `&#124;` for a literal pipe.
+Store each marker as an inline span in a paragraph or table cell. The opening tag contains `data-article-info` followed by `data-info-text`. The explanation is plain text. Encode each line break as `&#10;` to keep the span on one Markdown line. Escape HTML attribute characters and table pipes, including `&#124;` for a literal pipe.
 
 | Marker | `data-article-info` | Span content |
 | --- | --- | --- |

@@ -144,7 +144,9 @@ export default function ArticleAbstractPreviews({ children, className }: {
         title.textContent = reference.getAttribute('data-info-label') ?? reference.getAttribute('data-reference-label') ?? reference.getAttribute('data-terminology-label') ?? reference.getAttribute('data-article-title') ?? '';
         const abstract = document.createElement('p');
         abstract.className = 'article-preview-abstract';
-        abstract.textContent = reference.getAttribute('data-info-text') ?? reference.getAttribute('data-reference-preview') ?? reference.getAttribute('data-article-abstract') ?? '';
+        const explanation = reference.getAttribute('data-info-text');
+        if (explanation !== null) abstract.classList.add('whitespace-pre-wrap');
+        abstract.textContent = explanation ?? reference.getAttribute('data-reference-preview') ?? reference.getAttribute('data-article-abstract') ?? '';
         content.append(title);
         if (abstract.textContent) content.append(abstract);
         return content;

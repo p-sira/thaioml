@@ -651,6 +651,7 @@ select.article-status option:disabled {
   .article-page .article-info-marker::after {
     content: " (" attr(data-info-label) ": " attr(data-info-text) ")";
     font: 9pt/1.4 system-ui, sans-serif;
+    white-space: pre-wrap;
   }
   .article-treatment-details {
     text-decoration: none;

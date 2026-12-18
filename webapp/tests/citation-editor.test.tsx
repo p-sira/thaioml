@@ -15,34 +15,38 @@ import { saveMarkdownFile } from '@/app/actions/github';
 
 describe('Citation editor integration', () => {
   it.each(['information', 'institution-dependent', 'additional-information', 'mnemonic'] as const)('preserves a %s marker across rich Markdown round trips', kind => {
-    const marker = articleInfoMarkdown(kind, 'Local "policy" & <limits> | apply.');
+    const explanation = 'Local "policy" & <limits> | apply.\n\n  Check locally.';
+    const marker = articleInfoMarkdown(kind, explanation.replace(/\n/g, '\r\n'));
+    expect(marker).toContain('apply.&#10;&#10;  Check locally.');
     const editor = new TiptapEditor({ extensions: [StarterKit, Markdown, ArticleInfo], content: `Claim ${marker}.` });
-    expect(editor.getJSON().content?.[0].content?.[1]).toMatchObject({ type: 'articleInfo', attrs: { kind, explanation: 'Local "policy" & <limits> | apply.' } });
+    expect(editor.getJSON().content?.[0].content?.[1]).toMatchObject({ type: 'articleInfo', attrs: { kind, explanation } });
     const saved = (editor.storage as unknown as { markdown: MarkdownStorage }).markdown.getMarkdown();
     expect(saved).toContain(marker);
     expect(() => validateArticleInfoRoundTrip(editor, saved)).not.toThrow();
     editor.destroy();
   });
 
-  it('inserts information and mnemonics from separate Studio controls', async () => {
+  it('saves multiline information and mnemonic markers from their Studio controls', async () => {
+    const explanation = 'Local policies may vary.\nCheck with your institution.';
+    const memoryAid = 'First line\n\nSecond paragraph';
     render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
     const informationButton = await screen.findByRole('button', { name: 'Insert / edit information marker' });
     fireEvent.click(informationButton);
     const information = screen.getByRole('dialog', { name: 'Information' });
     expect(information.querySelector('select')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Explanation'), { target: { value: 'Local policies may vary.' } });
+    fireEvent.change(screen.getByLabelText('Explanation'), { target: { value: explanation } });
     fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert / edit mnemonic' }));
     expect(screen.getByRole('dialog', { name: 'Mnemonic' })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Memory aid'), { target: { value: 'Memory aid text.' } });
+    fireEvent.change(screen.getByLabelText('Memory aid'), { target: { value: memoryAid } });
     fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
-    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
-    const saved = view.state.doc.toString();
-    expect(saved).toContain(articleInfoMarkdown('information', 'Local policies may vary.'));
-    expect(saved).toContain(articleInfoMarkdown('mnemonic', 'Memory aid text.'));
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalledTimes(1));
+    const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content;
+    expect(saved).toContain(articleInfoMarkdown('information', explanation));
+    expect(saved).toContain(articleInfoMarkdown('mnemonic', memoryAid));
   });
 
   it('edits an existing institution-dependent note through the Information control', async () => {

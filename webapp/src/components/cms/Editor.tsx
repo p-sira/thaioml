@@ -3906,9 +3906,7 @@ export default function Editor({
               className="space-y-4 p-5"
               onSubmit={(event) => {
                 event.preventDefault();
-                const explanation = infoDialog.explanation
-                  .replace(/\s+/g, " ")
-                  .trim();
+                const explanation = infoDialog.explanation.trim();
                 if (
                   !canEditBody ||
                   !editor.isEditable ||
