@@ -161,7 +161,7 @@ it('does not allow readers to edit or remove a treatment mark', () => {
   expect(screen.getByRole('button', { name: 'Add / edit treatment details' })).toBeDisabled();
   fireEvent.doubleClick(editorDom().querySelector('[data-treatment-details]')!);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'View treatment details: Drug' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Treatment details: Drug' }));
   expect(within(dialog()).getByText('First source', { exact: false })).toBeInTheDocument();
   expect(within(dialog()).queryByRole('button', { name: 'Edit details' })).not.toBeInTheDocument();
   expect(within(dialog()).queryByRole('button', { name: 'Remove details' })).not.toBeInTheDocument();
@@ -169,21 +169,19 @@ it('does not allow readers to edit or remove a treatment mark', () => {
   expect(markdown(editorDom().editor)).toBe(mark('Drug'));
 });
 
-it('opens the exact treatment marker for reading and editing without changing the article on open', () => {
+it('opens the exact treatment marker for editing without changing the article on open', () => {
   const first = { details: 'First dose', referenceIds: ['a'] };
   const second = { details: 'Second dose', referenceIds: ['b'] };
   const body = `${mark('**Drug** and dose', first)}${mark('Drug', second)}.`;
   render(<Editor isAuthor currentUser="user_writer" initialContent={article(body)} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
   const before = editor.state.doc;
-  fireEvent.click(screen.getByRole('button', { name: 'View treatment details: Drug and dose' }));
-  expect(within(dialog()).getByText('First dose')).toBeInTheDocument();
-  expect(within(dialog()).getByText('First source', { exact: false })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Treatment details: Drug and dose' }));
+  expect(within(dialog()).getByLabelText('Details')).toHaveValue('First dose');
+  expect(within(dialog()).getByRole('checkbox', { name: /a.*First source/ })).toBeChecked();
   expect(editor.state.doc).toBe(before);
-  fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
-  fireEvent.click(screen.getByRole('button', { name: 'View treatment details: Drug' }));
-  expect(within(dialog()).getByText('Second dose')).toBeInTheDocument();
-  fireEvent.click(within(dialog()).getByRole('button', { name: 'Edit details' }));
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Treatment details: Drug' }));
   expect(within(dialog()).getByLabelText('Details')).toHaveValue('Second dose');
   fireEvent.change(within(dialog()).getByLabelText('Details'), { target: { value: 'Revised dose' } });
   fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply details' }));

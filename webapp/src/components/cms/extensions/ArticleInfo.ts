@@ -28,6 +28,7 @@ export const ArticleInfo = Node.create({
     const { kind, explanation } = node.attrs;
     const marker = articleInfoMarkers[articleInfoKind(kind) ?? 'information'];
     return ['span', { class: 'article-info-marker', 'data-article-info': kind, 'data-info-text': explanation,
+      role: 'button', tabindex: '0', 'aria-label': marker.label, 'aria-haspopup': 'dialog',
       title: `${marker.label}: ${explanation}` }, marker.symbol];
   },
   addStorage() { return { markdown }; },

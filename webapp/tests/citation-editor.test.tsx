@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import { Editor as TiptapEditor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import matter from 'gray-matter';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
@@ -67,6 +67,38 @@ describe('Citation editor integration', () => {
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     expect(view.state.doc.toString()).toContain(articleInfoMarkdown('information', 'Follow the local policy.'));
     expect(view.state.doc.toString()).not.toContain(legacy);
+  });
+
+  it('opens the clicked information marker and focused mnemonic for editing', async () => {
+    const first = articleInfoMarkdown('information', 'First note.');
+    const second = articleInfoMarkdown('additional-information', 'Second note.');
+    const mnemonic = articleInfoMarkdown('mnemonic', 'Original memory aid.');
+    const original = parseArticleDocument(source);
+    const stored = stringifyArticleDocument(`Claim ${first} then **note ${second} here** and ${mnemonic}.`, original.data);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
+
+    const markers = await screen.findAllByRole('button', { name: 'Information' });
+    fireEvent.click(markers[1]);
+    const information = within(screen.getByRole('dialog', { name: 'Information' }));
+    const explanation = information.getByLabelText('Explanation');
+    expect(explanation).toHaveValue('Second note.');
+    expect(explanation).toHaveFocus();
+    fireEvent.change(explanation, { target: { value: 'Updated note.' } });
+    fireEvent.click(information.getByRole('button', { name: 'Save marker' }));
+
+    const mnemonicMarker = screen.getByRole('button', { name: 'Mnemonic' });
+    mnemonicMarker.focus();
+    fireEvent.keyDown(mnemonicMarker, { key: 'Enter' });
+    const memoryAid = within(screen.getByRole('dialog', { name: 'Mnemonic' }));
+    expect(memoryAid.getByLabelText('Memory aid')).toHaveValue('Original memory aid.');
+    fireEvent.change(memoryAid.getByLabelText('Memory aid'), { target: { value: 'Updated memory aid.' } });
+    fireEvent.click(memoryAid.getByRole('button', { name: 'Save marker' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    expect(view.state.doc.toString().trim()).toBe(
+      `Claim ${first} then **note ${articleInfoMarkdown('information', 'Updated note.')} here** and ${articleInfoMarkdown('mnemonic', 'Updated memory aid.')}.`,
+    );
   });
 
   it('previews unsaved Markdown and restores the source editor without changing its content', async () => {

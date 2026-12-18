@@ -643,6 +643,7 @@ export default function Editor({
     null,
   );
   const [infoDialog, setInfoDialog] = useState<{
+    doc: TiptapEditor["state"]["doc"];
     range: Range;
     kind: ArticleInfoKind;
     explanation: string;
@@ -899,11 +900,14 @@ export default function Editor({
       if (!target?.existing) return;
       event.preventDefault();
       setTreatmentError("");
-      setTreatmentDialog({ ...target, viewing: true });
+      setTreatmentDialog({
+        ...target,
+        viewing: !canEditTreatment || !editor.isEditable,
+      });
     };
     dom.addEventListener("click", click);
     return () => dom.removeEventListener("click", click);
-  }, [editor, richMode, treatmentDialog]);
+  }, [editor, richMode, canEditTreatment, treatmentDialog]);
 
   useEffect(() => {
     if (!editor || !canEditTreatment || treatmentDialog) return;
@@ -997,15 +1001,33 @@ export default function Editor({
     [comments],
   );
 
-  // Listen to document clicks to synchronize active comment highlight
+  // Open inline marker controls and synchronize the active comment highlight.
   useEffect(() => {
     const container = editorContainerRef.current;
-    if (!container || diffMode) return;
+    if (!container || !editor || !richMode) return;
 
     const handleClick = (e: Event) => {
-      const target = e.target as HTMLElement;
+      if (!(e.target instanceof Element)) return;
+      const target = e.target;
+      const infoEl = target.closest("[data-article-info][data-info-text]");
+      if (infoEl && editor.view.dom.contains(infoEl)) {
+        const from = editor.view.posAtDOM(infoEl, 0);
+        const doc = editor.state.doc;
+        const node = doc.nodeAt(from);
+        if (node?.type.name !== "articleInfo") return;
+        const kind = articleInfoKind(node.attrs.kind);
+        if (!kind) return;
+        e.preventDefault();
+        setInfoDialog({
+          doc,
+          range: { from, to: from + node.nodeSize },
+          kind,
+          explanation: node.attrs.explanation,
+        });
+        return;
+      }
       const citationEl = target.closest("[data-citation-ids]");
-      if (citationEl && editor) {
+      if (citationEl) {
         const pos = editor.view.posAtDOM(citationEl, 0);
         if (pos < 0) return;
         const node = editor.state.doc.nodeAt(pos);
@@ -1029,22 +1051,25 @@ export default function Editor({
     };
 
     container.addEventListener("click", handleClick);
-    const handleCitationKey = (event: KeyboardEvent) => {
+    const handleMarkerKey = (event: KeyboardEvent) => {
       if (
         (event.key === "Enter" || event.key === " ") &&
-        (event.target as HTMLElement).matches("[data-citation-ids]")
+        event.target instanceof Element &&
+        event.target.matches(
+          "[data-citation-ids], [data-article-info][data-info-text]",
+        )
       ) {
         event.preventDefault();
         event.stopPropagation();
         handleClick(event);
       }
     };
-    container.addEventListener("keydown", handleCitationKey, true);
+    container.addEventListener("keydown", handleMarkerKey, true);
     return () => {
       container.removeEventListener("click", handleClick);
-      container.removeEventListener("keydown", handleCitationKey, true);
+      container.removeEventListener("keydown", handleMarkerKey, true);
     };
-  }, [editor, setIsSidebarOpen, frontmatter.review_status, diffMode]);
+  }, [editor, setIsSidebarOpen, frontmatter.review_status, richMode]);
 
   const commentsBusy = isSaving || Boolean(saveConflict || commentSaveRetry);
 
@@ -2401,6 +2426,7 @@ export default function Editor({
         ? selection.node
         : null;
     setInfoDialog({
+      doc: editor.state.doc,
       range: existing
         ? { from: selection.from, to: selection.to }
         : { from: selection.to, to: selection.to },
@@ -3696,20 +3722,6 @@ export default function Editor({
                   })}
                 </div>
                 <div className="flex flex-wrap justify-end gap-2">
-                  {canEditTreatment && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() =>
-                        setTreatmentDialog({
-                          ...treatmentDialog,
-                          viewing: false,
-                        })
-                      }
-                    >
-                      Edit details
-                    </Button>
-                  )}
                   <Button
                     type="button"
                     onClick={() => setTreatmentDialog(null)}
@@ -3877,7 +3889,16 @@ export default function Editor({
                 const explanation = infoDialog.explanation
                   .replace(/\s+/g, " ")
                   .trim();
-                if (!canEditBody || !explanation) return;
+                if (
+                  !canEditBody ||
+                  !editor.isEditable ||
+                  !explanation ||
+                  editor.state.doc !== infoDialog.doc
+                ) return;
+                const { from, to } = infoDialog.range;
+                const marks = from < to
+                  ? infoDialog.doc.nodeAt(from)?.marks.map(mark => mark.toJSON())
+                  : undefined;
                 if (
                   editor
                     .chain()
@@ -3885,6 +3906,7 @@ export default function Editor({
                     .insertContentAt(infoDialog.range, {
                       type: "articleInfo",
                       attrs: { kind: infoDialog.kind, explanation },
+                      marks,
                     })
                     .run()
                 )
@@ -3896,6 +3918,7 @@ export default function Editor({
                 <textarea
                   data-dialog-focus
                   required
+                  readOnly={!canEditBody}
                   rows={4}
                   className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-normal"
                   value={infoDialog.explanation}
@@ -3907,16 +3930,26 @@ export default function Editor({
                   }
                 />
               </label>
+              {editor.state.doc !== infoDialog.doc && (
+                <p role="alert">
+                  The article changed. Close this dialog and reopen the marker.
+                </p>
+              )}
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" onClick={() => setInfoDialog(null)}>
-                  Cancel
+                  {canEditBody ? "Cancel" : "Close"}
                 </Button>
-                <Button
-                  type="submit"
-                  disabled={!infoDialog.explanation.trim() || !canEditBody}
-                >
-                  Save marker
-                </Button>
+                {canEditBody && (
+                  <Button
+                    type="submit"
+                    disabled={
+                      !infoDialog.explanation.trim() ||
+                      editor.state.doc !== infoDialog.doc
+                    }
+                  >
+                    Save marker
+                  </Button>
+                )}
               </div>
             </form>
           </Modal>

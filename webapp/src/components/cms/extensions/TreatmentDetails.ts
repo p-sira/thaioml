@@ -51,7 +51,7 @@ export const TreatmentDetailsMark = Mark.create({
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'article-treatment-marker';
-        button.setAttribute('aria-label', `View treatment details: ${text}`);
+        button.setAttribute('aria-label', `Treatment details: ${text}`);
         button.setAttribute('aria-haspopup', 'dialog');
         return button;
       }, { side: -1, marks: [], stopEvent: () => true, ignoreSelection: true })));
