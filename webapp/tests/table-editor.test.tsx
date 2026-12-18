@@ -63,7 +63,10 @@ describe('Studio Markdown tables', () => {
     Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [] });
     Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => new DOMRect() });
   });
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    localStorage.clear();
+  });
 
   it('round-trips alignment, rich text, links, literal pipes, code, empty cells, line breaks and citation-only cells', () => {
     const editor = makeEditor(source);
