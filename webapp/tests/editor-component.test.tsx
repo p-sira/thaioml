@@ -80,7 +80,7 @@ describe('Editor content and interface', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove mapping' }));
     expect(occurrences()).toHaveLength(0);
     expect(container.querySelectorAll('.ProseMirror [data-snomed-mapping]')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    expect(fireEvent.keyDown(container.querySelector('.ProseMirror')!, { key: 's', metaKey: true })).toBe(false);
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1));
     const saved = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
     expect(saved.content).toBe(body);
@@ -132,8 +132,11 @@ describe('Editor content and interface', () => {
     expect(Array.from(mappings.querySelectorAll('dt'), term => term.textContent)).toEqual(['drug', 'hypertension']);
     expect(mappings.querySelectorAll('dl')).toHaveLength(1);
     fireEvent.click(toggle);
-    expect(EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!.state.doc.toString()).toBe(edited);
-    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    const reopenedRaw = screen.getByLabelText('Article Markdown');
+    expect(EditorView.findFromDOM(reopenedRaw)!.state.doc.toString()).toBe(edited);
+    expect(fireEvent.keyDown(reopenedRaw, { key: 's', ctrlKey: true, repeat: true })).toBe(false);
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(reopenedRaw, { key: 's', ctrlKey: true })).toBe(false);
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1));
     const saved = parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]);
     expect(saved.content).toBe(separator + edited);
@@ -159,6 +162,8 @@ describe('Editor content and interface', () => {
     expect(raw).toHaveAttribute('contenteditable', 'false');
     expect(EditorView.findFromDOM(raw)!.state.facet(EditorState.readOnly)).toBe(true);
     expect(screen.getByRole('button', { name: 'Advanced Markdown' })).toBeDisabled();
+    fireEvent.keyDown(raw, { key: 's', ctrlKey: true });
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
   });
 
   it('applies editor YAML to the working article and restores the sidebar and body editor', async () => {

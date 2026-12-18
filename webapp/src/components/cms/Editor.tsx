@@ -42,6 +42,7 @@ import {
   useState,
   useRef,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useCallback,
@@ -1138,6 +1139,31 @@ export default function Editor({
     comments,
     Boolean(editor) && hasUnsavedChanges,
   );
+
+  const saveFromShortcut = useEffectEvent(() => {
+    void handleSave();
+  });
+
+  useEffect(() => {
+    if (!editor) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        !(event.ctrlKey || event.metaKey) ||
+        event.altKey ||
+        event.shiftKey ||
+        event.key.toLowerCase() !== "s"
+      ) return;
+
+      event.preventDefault();
+      if (!event.repeat) saveFromShortcut();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [editor]);
 
   if (!editor)
     return (
@@ -3143,8 +3169,9 @@ export default function Editor({
             type="button"
             onClick={() => handleSave()}
             disabled={!canSave || articleSaveBusy}
+            aria-keyshortcuts="Control+S Meta+S"
             title={
-              isSaving ? savingLabel : showSaved ? "Saved!" : "Save to GitHub"
+              isSaving ? savingLabel : showSaved ? "Saved!" : "Save to GitHub (Ctrl/⌘+S)"
             }
             className={`px-4 py-1.5 text-xs rounded-md font-semibold transition flex items-center gap-1.5 shadow-xs ${
               showSaved
