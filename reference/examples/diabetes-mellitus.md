@@ -142,7 +142,7 @@ Diagnostic thresholds for **nonpregnant adults**: [@niddk-diagnosis]
 ## Complications
 
 - Chronic hyperglycemia increases risk of **eye, kidney, nerve and cardiovascular disease**. [@niddk-overview; @niddk-management]
-  - The major microvascular targets are the eyes, kidneys and nerves. <span data-article-info="additional-information" data-info-text="Microvascular refers to small blood vessels.">i</span>
+  - The major microvascular targets are the eyes, kidneys and nerves. <span data-article-info="information" data-info-text="Microvascular refers to small blood vessels.">i</span>
   - Thai mnemonic: <mark data-comment-id="comment_example_resolved" data-resolved="true" class="comment-highlight comment-highlight-resolved">ตา–ไต–ประสาท</mark> recalls the major microvascular targets.
   - Coordinate **glucose management, blood-pressure control, lipid management and complication surveillance**. [@niddk-management]
 

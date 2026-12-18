@@ -109,16 +109,17 @@ it('renders only recognized information markers and decodes explanations as plai
   const explanation = 'Local "policy" & <limits> | apply.';
   const body = 'Claim ' + articleInfoMarkdown('institution-dependent', explanation) + ' [@source].\n\n' +
     '| Context |\n| --- |\n| ' + articleInfoMarkdown('additional-information', 'More context.') + ' ' +
-    articleInfoMarkdown('mnemonic', 'ตา–ไต–ประสาท') + ' |\n\n' +
+    articleInfoMarkdown('information', 'New context.') + ' ' + articleInfoMarkdown('mnemonic', 'ตา–ไต–ประสาท') + ' |\n\n' +
     '<span data-article-info="unknown" data-info-text="Invalid">i</span> ' +
     '<span data-article-info="institution-dependent" data-info-text="Invalid" onclick="alert(1)">i</span>';
   const { container } = render(<ArticlePreview body={body} metadata={{ references: [{ id: 'source', text: 'Evidence.' }] }} filePath="articles/test.md" />);
-  expect(screen.getByRole('button', { name: 'Institution dependent' })).toHaveAttribute('data-info-text', explanation);
-  expect(screen.getByRole('button', { name: 'Additional information' })).toHaveTextContent('i');
+  const information = screen.getAllByRole('button', { name: 'Information' });
+  expect(information.map(marker => marker.getAttribute('data-info-text'))).toEqual([explanation, 'More context.', 'New context.']);
+  expect(information.every(marker => marker.textContent === 'i')).toBe(true);
   const mnemonic = screen.getByRole('button', { name: 'Mnemonic' });
   expect(mnemonic).toHaveTextContent('⚡');
   expect(mnemonic).toHaveAttribute('data-info-text', 'ตา–ไต–ประสาท');
-  expect(container.querySelectorAll('button[data-article-info]')).toHaveLength(3);
+  expect(container.querySelectorAll('button[data-article-info]')).toHaveLength(4);
   expect(container.querySelector('[onclick]')).toBeNull();
   expect(screen.getByRole('link', { name: 'Reference 1' })).toBeInTheDocument();
 });

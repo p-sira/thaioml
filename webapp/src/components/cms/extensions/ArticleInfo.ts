@@ -1,7 +1,7 @@
 import { Node, createDocument, type Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { MarkdownNodeSpec, MarkdownStorage } from 'tiptap-markdown';
-import { articleInfoMarkers, articleInfoMarkdown, isArticleInfoKind } from '@/lib/article-info';
+import { articleInfoKind, articleInfoMarkers, articleInfoMarkdown } from '@/lib/article-info';
 
 const markdown: MarkdownNodeSpec = {
   serialize(state, node) { state.write(articleInfoMarkdown(node.attrs.kind, node.attrs.explanation)); },
@@ -15,17 +15,18 @@ export const ArticleInfo = Node.create({
   atom: true,
   addAttributes() {
     return {
-      kind: { default: 'institution-dependent', parseHTML: element => element.getAttribute('data-article-info') },
+      // Retain the stored kind so round trips preserve existing draft revisions.
+      kind: { default: 'information', parseHTML: element => element.getAttribute('data-article-info') },
       explanation: { default: '', parseHTML: element => element.getAttribute('data-info-text')?.trim() },
     };
   },
   parseHTML() {
     return [{ tag: 'span[data-article-info][data-info-text]', getAttrs: element =>
-      typeof element !== 'string' && isArticleInfoKind(element.getAttribute('data-article-info')) && element.getAttribute('data-info-text')?.trim() ? null : false }];
+      typeof element !== 'string' && articleInfoKind(element.getAttribute('data-article-info')) && element.getAttribute('data-info-text')?.trim() ? null : false }];
   },
   renderHTML({ node }) {
     const { kind, explanation } = node.attrs;
-    const marker = isArticleInfoKind(kind) ? articleInfoMarkers[kind] : { label: 'Information', symbol: 'i' };
+    const marker = articleInfoMarkers[articleInfoKind(kind) ?? 'information'];
     return ['span', { class: 'article-info-marker', 'data-article-info': kind, 'data-info-text': explanation,
       title: `${marker.label}: ${explanation}` }, marker.symbol];
   },

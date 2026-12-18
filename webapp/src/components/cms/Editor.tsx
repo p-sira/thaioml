@@ -103,7 +103,7 @@ import {
   type TreatmentDetailsTarget,
 } from "./extensions/TreatmentDetails";
 import { normalizeTreatmentDetails } from "@/lib/treatment-details";
-import { articleInfoMarkers, type ArticleInfoKind } from "@/lib/article-info";
+import { articleInfoKind, articleInfoMarkers, type ArticleInfoKind } from "@/lib/article-info";
 import ReferencesPanel from "./ReferencesPanel";
 import TermSearchDialog from "./TermSearchDialog";
 import SynonymEditor from "./SynonymEditor";
@@ -178,6 +178,7 @@ import {
 } from "@/types/editorial";
 import {
   Info,
+  Zap,
   Pill,
   Loader2,
   Sparkles,
@@ -2365,18 +2366,19 @@ export default function Editor({
     });
   };
 
-  const handleArticleInfo = () => {
+  const handleArticleInfo = (kind: ArticleInfoKind) => {
     const selection = editor.state.selection;
     const existing =
       selection instanceof NodeSelection &&
-      selection.node.type.name === "articleInfo"
+      selection.node.type.name === "articleInfo" &&
+      articleInfoKind(selection.node.attrs.kind) === kind
         ? selection.node
         : null;
     setInfoDialog({
       range: existing
         ? { from: selection.from, to: selection.to }
         : { from: selection.to, to: selection.to },
-      kind: existing?.attrs.kind ?? "institution-dependent",
+      kind,
       explanation: existing?.attrs.explanation ?? "",
     });
   };
@@ -2946,11 +2948,25 @@ export default function Editor({
                   type="button"
                   title="Insert / edit information marker"
                   aria-label="Insert / edit information marker"
+                  aria-haspopup="dialog"
                   className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
                   disabled={editor.isActive("link") || editor.isActive("code")}
-                  onClick={handleArticleInfo}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => handleArticleInfo("information")}
                 >
                   <Info className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  title="Insert / edit mnemonic"
+                  aria-label="Insert / edit mnemonic"
+                  aria-haspopup="dialog"
+                  className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
+                  disabled={editor.isActive("link") || editor.isActive("code")}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => handleArticleInfo("mnemonic")}
+                >
+                  <Zap className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
@@ -3826,7 +3842,7 @@ export default function Editor({
           </Modal>
         )}
         {infoDialog && (
-          <Modal title="Information marker" onClose={() => setInfoDialog(null)}>
+          <Modal title={articleInfoMarkers[infoDialog.kind].label} onClose={() => setInfoDialog(null)}>
             <form
               className="space-y-4 p-5"
               onSubmit={(event) => {
@@ -3849,26 +3865,7 @@ export default function Editor({
               }}
             >
               <label className="block font-medium">
-                Category
-                <select
-                  className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2"
-                  value={infoDialog.kind}
-                  onChange={(event) =>
-                    setInfoDialog({
-                      ...infoDialog,
-                      kind: event.target.value as ArticleInfoKind,
-                    })
-                  }
-                >
-                  {Object.entries(articleInfoMarkers).map(([kind, { label }]) => (
-                    <option key={kind} value={kind}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block font-medium">
-                Explanation
+                {infoDialog.kind === "mnemonic" ? "Memory aid" : "Explanation"}
                 <textarea
                   data-dialog-focus
                   required

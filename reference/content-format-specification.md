@@ -100,7 +100,8 @@ Published articles and Studio Preview automatically render section headings (lev
 | --- | --- |
 | Highlight | `<mark data-highlight="emerald">text</mark>` |
 | Text color | `<span data-text-color="red">text</span>` |
-| Information marker | `<span data-article-info="additional-information" data-info-text="Explanation.">i</span>` |
+| Information marker | `<span data-article-info="information" data-info-text="Explanation.">i</span>` |
+| Mnemonic | `<span data-article-info="mnemonic" data-info-text="Memory aid.">⚡</span>` |
 | Treatment details | `<span data-treatment-details="Administration details" data-treatment-refs="guideline">drug or regimen</span>` |
 | Open comment | `<mark data-comment-id="comment_example">text</mark>` |
 | Resolved comment | `<mark data-comment-id="comment_example" data-resolved="true">text</mark>` |
@@ -113,17 +114,18 @@ Published articles and Studio Preview automatically render section headings (lev
 
 Highlight colors: `amber`, `emerald`, `sky`, `purple`, `rose`, `accent`. Text colors: `default`, `muted`, `accent`, `blue`, `green`, `amber`, `red`, `purple`; `default` removes the color mark. Studio serializes corresponding theme classes as well as the data attributes. Escape comparison signs in inline HTML (`&lt;`, `&gt;`).
 
-### Information markers
+### Information and mnemonic markers
 
 Store each marker as an inline span in a paragraph or table cell. The opening tag contains `data-article-info` followed by `data-info-text`. The explanation is plain text. Escape HTML attribute characters and table pipes, including `&#124;` for a literal pipe.
 
-| Category | `data-article-info` | Span content |
+| Marker | `data-article-info` | Span content |
 | --- | --- | --- |
-| Institution dependent | `institution-dependent` | `i` |
-| Additional information | `additional-information` | `i` |
+| Information | `information` | `i` |
 | Mnemonic | `mnemonic` | `⚡` |
 
-Select the category in Studio’s **Insert / edit information marker** dialog. In Preview and published articles, activating the marker opens its labeled explanation. Printed articles display the category and explanation inline.
+Use Studio’s **Insert / edit information marker** and **Insert / edit mnemonic** buttons. In Preview and published articles, activating either marker opens its labeled note. Printed articles display the label and note inline.
+
+Existing `institution-dependent` and `additional-information` spans appear as **Information**. Studio preserves their stored values on Markdown round trips and writes `information` when an author saves the marker from its dialog.
 
 ### Treatment details
 

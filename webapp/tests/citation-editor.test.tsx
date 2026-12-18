@@ -14,7 +14,7 @@ import Editor from '@/components/cms/Editor';
 import { saveMarkdownFile } from '@/app/actions/github';
 
 describe('Citation editor integration', () => {
-  it.each(['institution-dependent', 'additional-information', 'mnemonic'] as const)('preserves a %s marker across rich Markdown round trips', kind => {
+  it.each(['information', 'institution-dependent', 'additional-information', 'mnemonic'] as const)('preserves a %s marker across rich Markdown round trips', kind => {
     const marker = articleInfoMarkdown(kind, 'Local "policy" & <limits> | apply.');
     const editor = new TiptapEditor({ extensions: [StarterKit, Markdown, ArticleInfo], content: `Claim ${marker}.` });
     expect(editor.getJSON().content?.[0].content?.[1]).toMatchObject({ type: 'articleInfo', attrs: { kind, explanation: 'Local "policy" & <limits> | apply.' } });
@@ -22,6 +22,51 @@ describe('Citation editor integration', () => {
     expect(saved).toContain(marker);
     expect(() => validateArticleInfoRoundTrip(editor, saved)).not.toThrow();
     editor.destroy();
+  });
+
+  it('inserts information and mnemonics from separate Studio controls', async () => {
+    render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
+    const informationButton = await screen.findByRole('button', { name: 'Insert / edit information marker' });
+    fireEvent.click(informationButton);
+    const information = screen.getByRole('dialog', { name: 'Information' });
+    expect(information.querySelector('select')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Explanation'), { target: { value: 'Local policies may vary.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Insert / edit mnemonic' }));
+    expect(screen.getByRole('dialog', { name: 'Mnemonic' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Memory aid'), { target: { value: 'Memory aid text.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    const saved = view.state.doc.toString();
+    expect(saved).toContain(articleInfoMarkdown('information', 'Local policies may vary.'));
+    expect(saved).toContain(articleInfoMarkdown('mnemonic', 'Memory aid text.'));
+  });
+
+  it('edits an existing institution-dependent note through the Information control', async () => {
+    const legacy = articleInfoMarkdown('institution-dependent', 'Local policies may vary.');
+    const original = parseArticleDocument(source);
+    const stored = stringifyArticleDocument(`${original.content.trimEnd()}\n\nClaim ${legacy}.`, original.data);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
+    const button = await screen.findByRole('button', { name: 'Insert / edit information marker' });
+    const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
+    act(() => {
+      dom.editor.state.doc.descendants((node, position) => {
+        if (node.type.name === 'articleInfo') dom.editor.commands.setNodeSelection(position);
+      });
+    });
+    fireEvent.click(button);
+    const explanation = screen.getByLabelText('Explanation');
+    expect(explanation).toHaveValue('Local policies may vary.');
+    fireEvent.change(explanation, { target: { value: 'Follow the local policy.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    expect(view.state.doc.toString()).toContain(articleInfoMarkdown('information', 'Follow the local policy.'));
+    expect(view.state.doc.toString()).not.toContain(legacy);
   });
 
   it('previews unsaved Markdown and restores the source editor without changing its content', async () => {
