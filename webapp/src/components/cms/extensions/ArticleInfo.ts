@@ -1,7 +1,7 @@
 import { Node, createDocument, type Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { MarkdownNodeSpec, MarkdownStorage } from 'tiptap-markdown';
-import { articleInfoLabels, articleInfoMarkdown, isArticleInfoKind } from '@/lib/article-info';
+import { articleInfoMarkers, articleInfoMarkdown, isArticleInfoKind } from '@/lib/article-info';
 
 const markdown: MarkdownNodeSpec = {
   serialize(state, node) { state.write(articleInfoMarkdown(node.attrs.kind, node.attrs.explanation)); },
@@ -25,8 +25,9 @@ export const ArticleInfo = Node.create({
   },
   renderHTML({ node }) {
     const { kind, explanation } = node.attrs;
+    const marker = isArticleInfoKind(kind) ? articleInfoMarkers[kind] : { label: 'Information', symbol: 'i' };
     return ['span', { class: 'article-info-marker', 'data-article-info': kind, 'data-info-text': explanation,
-      title: `${isArticleInfoKind(kind) ? articleInfoLabels[kind] : 'Information'}: ${explanation}` }, 'i'];
+      title: `${marker.label}: ${explanation}` }, marker.symbol];
   },
   addStorage() { return { markdown }; },
 });

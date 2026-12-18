@@ -103,7 +103,7 @@ import {
   type TreatmentDetailsTarget,
 } from "./extensions/TreatmentDetails";
 import { normalizeTreatmentDetails } from "@/lib/treatment-details";
-import { articleInfoLabels, type ArticleInfoKind } from "@/lib/article-info";
+import { articleInfoMarkers, type ArticleInfoKind } from "@/lib/article-info";
 import ReferencesPanel from "./ReferencesPanel";
 import TermSearchDialog from "./TermSearchDialog";
 import SynonymEditor from "./SynonymEditor";
@@ -3860,7 +3860,7 @@ export default function Editor({
                     })
                   }
                 >
-                  {Object.entries(articleInfoLabels).map(([kind, label]) => (
+                  {Object.entries(articleInfoMarkers).map(([kind, { label }]) => (
                     <option key={kind} value={kind}>
                       {label}
                     </option>

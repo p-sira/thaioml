@@ -136,12 +136,13 @@ Diagnostic thresholds for **nonpregnant adults**: [@niddk-diagnosis]
   - **Type 1 requires insulin**; type 2 therapy depends on the patient's needs. [@niddk-overview; @niddk-management]
   - Consult the [Thai national diabetes guideline](https://dmthai.org/new/index.php/activities-and-news/news-pr/naewthang-wech-ptibati-sahrab-rokh-bea-hwan-2566-chbab-prabprung-kph-67) for local treatment pathways.
   - Review <span data-treatment-details="Administration: individualize the regimen to kidney function and tolerability.&#10;Consult the Thai guideline for dose adjustment and follow-up." data-treatment-refs="thai-cpg-2023">**Metformin**</span> eligibility and alternatives using that guideline; a terminology link is not a prescribing recommendation.
-- Follow the **ABCs**: <span data-text-color="accent" class="theme-text theme-text-accent">A1c, blood pressure and cholesterol</span>, plus smoking cessation. [@niddk-management]
+- Follow the **ABCs**: <span data-text-color="accent" class="theme-text theme-text-accent">A1c, blood pressure and cholesterol</span>, plus smoking cessation. <span data-article-info="mnemonic" data-info-text="A for A1c, B for blood pressure, C for cholesterol.">⚡</span> [@niddk-management]
   - **HbA1c &lt; 7%** is a common goal; <span data-text-color="red" class="theme-text theme-text-red">individualize the target</span> according to patient circumstances. [@niddk-management]
 
 ## Complications
 
 - Chronic hyperglycemia increases risk of **eye, kidney, nerve and cardiovascular disease**. [@niddk-overview; @niddk-management]
+  - The major microvascular targets are the eyes, kidneys and nerves. <span data-article-info="additional-information" data-info-text="Microvascular refers to small blood vessels.">i</span>
   - Thai mnemonic: <mark data-comment-id="comment_example_resolved" data-resolved="true" class="comment-highlight comment-highlight-resolved">ตา–ไต–ประสาท</mark> recalls the major microvascular targets.
   - Coordinate **glucose management, blood-pressure control, lipid management and complication surveillance**. [@niddk-management]
 

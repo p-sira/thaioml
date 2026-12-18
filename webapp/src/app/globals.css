@@ -541,6 +541,11 @@ select.article-status option:disabled {
   outline-offset: 2px;
 }
 
+.article-info-marker[data-article-info="mnemonic"] {
+  border: 0;
+  font-variant-emoji: text;
+}
+
 /* Native popover: no layout shift, with a centered fallback for browsers
    that support popovers but not CSS anchor positioning. */
 .article-details-popover {

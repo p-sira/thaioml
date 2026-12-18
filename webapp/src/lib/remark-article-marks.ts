@@ -1,7 +1,7 @@
 import type { Emphasis, PhrasingContent, Root } from 'mdast';
 import type { Plugin } from 'unified';
 import { SKIP, visit } from 'unist-util-visit';
-import { articleInfoLabels, parseArticleInfoOpening } from './article-info';
+import { articleInfoMarkers, parseArticleInfoOpening } from './article-info';
 import { parseTreatmentDetailsOpening } from './treatment-details';
 
 const highlightColors = new Set(['amber', 'emerald', 'sky', 'purple', 'rose', 'accent']);
@@ -65,16 +65,17 @@ export const remarkArticleMarks: Plugin<[], Root> = () => tree => {
       const child = children[i];
       if (child.type !== 'html') continue;
       const info = parseArticleInfoOpening(child.value);
-      const label = children[i + 1];
+      const marker = info && articleInfoMarkers[info.kind];
+      const symbol = children[i + 1];
       const end = children[i + 2];
-      if (info && label?.type === 'text' && label.value === 'i' && end?.type === 'html' && end.value === '</span>' && ['paragraph', 'tableCell'].includes(node.type)) {
+      if (info && marker && symbol?.type === 'text' && symbol.value === marker.symbol && end?.type === 'html' && end.value === '</span>' && ['paragraph', 'tableCell'].includes(node.type)) {
         children.splice(i, 3, {
           type: 'inlineCode',
           data: { hName: 'button', hProperties: {
-            type: 'button', className: ['article-info-marker'], 'aria-label': articleInfoLabels[info.kind],
-            'data-article-info': info.kind, 'data-info-label': articleInfoLabels[info.kind], 'data-info-text': info.explanation,
+            type: 'button', className: ['article-info-marker'], 'aria-label': marker.label,
+            'data-article-info': info.kind, 'data-info-label': marker.label, 'data-info-text': info.explanation,
           } },
-          value: 'i',
+          value: marker.symbol,
         });
         continue;
       }

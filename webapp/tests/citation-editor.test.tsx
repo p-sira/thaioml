@@ -14,10 +14,10 @@ import Editor from '@/components/cms/Editor';
 import { saveMarkdownFile } from '@/app/actions/github';
 
 describe('Citation editor integration', () => {
-  it('preserves an information marker across rich Markdown round trips', () => {
-    const marker = articleInfoMarkdown('institution-dependent', 'Local "policy" & <limits> | apply.');
+  it.each(['institution-dependent', 'additional-information', 'mnemonic'] as const)('preserves a %s marker across rich Markdown round trips', kind => {
+    const marker = articleInfoMarkdown(kind, 'Local "policy" & <limits> | apply.');
     const editor = new TiptapEditor({ extensions: [StarterKit, Markdown, ArticleInfo], content: `Claim ${marker}.` });
-    expect(editor.getJSON().content?.[0].content?.[1]).toMatchObject({ type: 'articleInfo', attrs: { kind: 'institution-dependent', explanation: 'Local "policy" & <limits> | apply.' } });
+    expect(editor.getJSON().content?.[0].content?.[1]).toMatchObject({ type: 'articleInfo', attrs: { kind, explanation: 'Local "policy" & <limits> | apply.' } });
     const saved = (editor.storage as unknown as { markdown: MarkdownStorage }).markdown.getMarkdown();
     expect(saved).toContain(marker);
     expect(() => validateArticleInfoRoundTrip(editor, saved)).not.toThrow();
