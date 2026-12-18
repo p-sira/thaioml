@@ -339,9 +339,10 @@ describe('Editor revision and recovery', () => {
     expect(browserDraftKeys()).toHaveLength(1);
     expect(saveButton).toHaveClass('bg-foreground');
     fireEvent.click(saveButton);
-    expect(await screen.findByRole('button', { name: 'Saved!' })).toHaveClass('text-foreground-muted');
+    expect(await screen.findByRole('button', { name: 'Saved!' })).toHaveClass('bg-green-100', 'dark:bg-green-950');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(browserDraftKeys()).toHaveLength(0);
+    await waitFor(() => expect(saveButton).toHaveClass('text-foreground-muted'), { timeout: 4500 });
   });
 
   it.each(['transport failure', 'unconfirmed result'])('recognizes a committed save after a %s without writing again', async failure => {
