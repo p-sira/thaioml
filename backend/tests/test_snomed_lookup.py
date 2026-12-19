@@ -42,6 +42,7 @@ def terminology():
                 (5, True),
                 (6, True),
                 (7, True),
+                (123456789012345678, True),
             ]
         )
         rows = [
@@ -58,6 +59,9 @@ def terminology():
             (5, "Inactive synonym (disorder)", True, True),
             (6, "DM (not a tag) extra (disorder)", True, True),
             (7, "D_M (disorder)", True, True),
+            (123456789012345678, "Exact concept (disorder)", True, True),
+            (2, "123456789012345678", True, False),
+            (2, "12345678901234567", True, False),
         ]
         session.add_all(
             SnomedDescription(
@@ -108,6 +112,21 @@ def test_picker_prefers_exact_then_literal_prefix_without_translation(terminolog
         ]
         assert not _search_snomed_term("DM%", terminology, "prefix")
     model.assert_not_called()
+
+
+def test_picker_matches_exact_active_concept_id_with_active_fsn(terminology):
+    assert search_snomed_picker(" 123456789012345678 ", terminology) == [
+        SnomedCandidate(
+            "123456789012345678", "Exact concept", "Exact concept (disorder)"
+        )
+    ]
+    for query in (
+        "12345678901234567",  # A numeric synonym is not an ID match.
+        "3",  # Inactive concept.
+        "4",  # Inactive FSN.
+        "9223372036854775808",  # Outside the database ID range.
+    ):
+        assert search_snomed_picker(query, terminology) == []
 
 
 def test_direct_ambiguous_search_does_not_use_llm(terminology):

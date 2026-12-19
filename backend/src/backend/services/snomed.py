@@ -30,7 +30,7 @@ def _strip_semantic_tag(text: str) -> str:
 def _search_snomed_term(
     term: str,
     db: Session,
-    match: Literal["exact", "prefix", "fuzzy", "translated"] = "exact",
+    match: Literal["id", "exact", "prefix", "fuzzy", "translated"] = "exact",
     *,
     limit: int | None = None,
 ) -> list[SnomedCandidate]:
@@ -48,7 +48,15 @@ def _search_snomed_term(
         escaped = (
             lowercase.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         )
-    if match == "exact":
+    if match == "id":
+        # Bound conversion to the canonical positive bigint IDs used by RF2 ingestion.
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", term):
+            return []
+        concept_id = int(term)
+        if concept_id > 2**63 - 1:
+            return []
+        matches = matches.where(description.concept_id == concept_id)
+    elif match == "exact":
         # Both branches can seek into the same index. Check the semantic tag
         # only for FSNs whose prefix matches literally.
         matches = matches.where(normalized == lowercase).union_all(
@@ -115,8 +123,10 @@ def search_snomed_picker(query: str, db: Session) -> list[SnomedCandidate]:
     started = perf_counter()
     db.connection()
     logger.info("SNOMED connection checkout ms=%.1f", (perf_counter() - started) * 1000)
-    stages: tuple[Literal["exact", "prefix", "fuzzy"], ...] = ("exact",)
-    if sum(char.isalnum() for char in query) >= 3:
+    stages: tuple[Literal["id", "exact", "prefix", "fuzzy"], ...] = ("exact",)
+    if query.isascii() and query.isdecimal():
+        stages = ("id",)
+    elif sum(char.isalnum() for char in query) >= 3:
         stages = ("exact", "prefix", "fuzzy")
     for stage in stages:
         started = perf_counter()

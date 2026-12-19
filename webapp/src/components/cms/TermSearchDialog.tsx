@@ -6,7 +6,7 @@ import { ChevronDown } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
-import SnomedCandidateList from './SnomedCandidateList';
+import SnomedCandidateList, { SnomedCandidateLabel } from './SnomedCandidateList';
 import { markSnomedRequest } from './useSnomedWarmup';
 
 export interface TermMappingFields {
@@ -112,7 +112,7 @@ export function TermSearchForm({
         event.stopPropagation();
         void search();
       }} className="space-y-2">
-        <label htmlFor="term-search-input" className="block text-xs font-medium">Medical term</label>
+        <label htmlFor="term-search-input" className="block text-xs font-medium">Medical term or SNOMED CT ID</label>
         <div className="flex gap-2">
           <input id="term-search-input" data-dialog-focus={autoFocus && !focusPhrase ? true : undefined} value={query} disabled={busy}
             onChange={event => changeQuery(event.target.value)}
@@ -125,10 +125,7 @@ export function TermSearchForm({
       {candidates.length > 0 && (candidateDropdown ? (
         <Popover open={dropdownOpen} onOpenChange={setDropdownOpen}>
           <PopoverTrigger className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-background p-2 text-left hover:border-accent">
-            <span className="min-w-0 wrap-anywhere">
-              {selected ? <>{selected.fsn}<span className="block text-xs text-foreground-muted">SNOMED CT {selected.id}</span></>
-                : 'Select a SNOMED CT concept'}
-            </span>
+            {selected ? <SnomedCandidateLabel candidate={selected} /> : 'Select a SNOMED CT concept'}
             <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-foreground-muted" />
           </PopoverTrigger>
           <PopoverContent align="start" aria-label="SNOMED CT concepts"

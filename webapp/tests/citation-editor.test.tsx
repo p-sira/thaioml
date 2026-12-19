@@ -108,7 +108,7 @@ describe('Citation editor integration', () => {
     });
     fireEvent.click(marker.getByRole('button', { name: 'Insert / Edit Link' }));
     const terminology = within(await screen.findByRole('dialog', { name: 'Insert Link' }));
-    fireEvent.change(terminology.getByLabelText('Medical term'), { target: { value: 'Diabetes' } });
+    fireEvent.change(terminology.getByLabelText('Medical term or SNOMED CT ID'), { target: { value: 'Diabetes' } });
     fireEvent.click(terminology.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(terminology.getByRole('button', { name: 'Insert link' })).toBeEnabled());
     fireEvent.click(terminology.getByRole('button', { name: 'Insert link' }));
@@ -143,9 +143,9 @@ describe('Citation editor integration', () => {
     const linkButton = marker.getByRole('button', { name: 'Insert / Edit Link' });
     fireEvent.click(linkButton);
     const insert = within(screen.getByRole('dialog', { name: 'Insert Link' }));
-    expect(insert.getByLabelText('Medical term')).toHaveValue('diabetes');
+    expect(insert.getByLabelText('Medical term or SNOMED CT ID')).toHaveValue('diabetes');
     fireEvent.click(insert.getByRole('button', { name: 'Search' }));
-    await waitFor(() => expect(insert.getByRole('button', { name: 'Insert link' })).toBeEnabled());
+    await insert.findByRole('button', { name: 'Diabetes mellitus Diabetes mellitus (disorder) SNOMED CT 73211009' });
     fireEvent.click(insert.getByRole('button', { name: 'Insert link' }));
     expect(note.querySelector('a')).toHaveTextContent('diabetes');
     expect(note.querySelector('a')).toHaveAttribute('href', 'snomed:73211009');
@@ -154,7 +154,7 @@ describe('Citation editor integration', () => {
     fireEvent.click(linkButton);
     const edit = within(screen.getByRole('dialog', { name: 'Edit Link' }));
     expect(edit.getByText(/Current concept/)).toHaveTextContent('73211009');
-    fireEvent.change(edit.getByLabelText('Medical term'), { target: { value: 'Type 2 diabetes' } });
+    fireEvent.change(edit.getByLabelText('Medical term or SNOMED CT ID'), { target: { value: 'Type 2 diabetes' } });
     fireEvent.click(edit.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(edit.getByRole('button', { name: 'Save link' })).toBeEnabled());
     fireEvent.click(edit.getByRole('button', { name: 'Save link' }));

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { getSnomedSuggestion } from '@/app/actions/medical';
 import TermSearchDialog from '@/components/cms/TermSearchDialog';
 
@@ -16,9 +16,10 @@ it('requires explicit selection when a term resolves to several distinct concept
     ],
   });
   render(<TermSearchDialog onInsert={onInsert} onClose={jest.fn()} />);
-  fireEvent.change(screen.getByLabelText('Medical term'), { target: { value: 'DM' } });
+  fireEvent.change(screen.getByLabelText('Medical term or SNOMED CT ID'), { target: { value: 'DM' } });
   fireEvent.click(screen.getByRole('button', { name: 'Search' }));
   const second = await screen.findByRole('button', { name: /DM \(procedure\)/ });
+  expect(within(second).getByText('DM', { exact: true })).toBeVisible();
   expect(getSnomedSuggestion).toHaveBeenLastCalledWith('DM', 'database');
   const insert = screen.getByRole('button', { name: 'Insert term' });
   expect(insert).toBeDisabled();
@@ -27,14 +28,14 @@ it('requires explicit selection when a term resolves to several distinct concept
   expect(insert).toBeEnabled();
   fireEvent.click(insert);
   expect(onInsert).toHaveBeenCalledWith('2', 'DM');
-  fireEvent.change(screen.getByLabelText('Medical term'), { target: { value: 'Other' } });
+  fireEvent.change(screen.getByLabelText('Medical term or SNOMED CT ID'), { target: { value: 'Other' } });
   expect(insert).toBeDisabled();
 });
 
 it('does not offer translation after a database search returns no matches', async () => {
   jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [] });
   render(<TermSearchDialog onInsert={jest.fn()} onClose={jest.fn()} />);
-  fireEvent.change(screen.getByLabelText('Medical term'), { target: { value: 'เบาหวาน' } });
+  fireEvent.change(screen.getByLabelText('Medical term or SNOMED CT ID'), { target: { value: 'เบาหวาน' } });
   fireEvent.click(screen.getByRole('button', { name: 'Search' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('No matching SNOMED CT concept found.');
   expect(screen.queryByRole('button', { name: 'Translate and search' })).not.toBeInTheDocument();

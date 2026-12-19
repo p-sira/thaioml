@@ -20,7 +20,7 @@ describe('Terminology editor integration', () => {
     const dom = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
     act(() => { dom.editor.commands.focus('end'); dom.editor.commands.insertContent(' /term'); });
     fireEvent.click(await screen.findByRole('button', { name: 'Term Search' }));
-    const input = screen.getByLabelText('Medical term');
+    const input = screen.getByLabelText('Medical term or SNOMED CT ID');
     fireEvent.change(input, { target: { value: 'hypertension' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await screen.findByText('SNOMED CT 38341003');
@@ -90,7 +90,7 @@ describe('Terminology editor integration', () => {
     fireEvent.click(screen.getByText('Medical term links (2)'));
     fireEvent.click(screen.getByRole('button', { name: 'Remove mapping Repeat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Correct mapping Claim' }));
-    fireEvent.change(screen.getByLabelText('Medical term'), { target: { value: 'Correct term' } });
+    fireEvent.change(screen.getByLabelText('Medical term or SNOMED CT ID'), { target: { value: 'Correct term' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save link' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Save link' }));
@@ -112,7 +112,7 @@ describe('Terminology editor integration', () => {
     fireEvent.click(screen.getByText('Medical term links (1)'));
     fireEvent.click(screen.getByRole('button', { name: 'Add link to all occurrences' }));
     fireEvent.change(screen.getByLabelText('Text to link'), { target: { value: 'MS' } });
-    expect(screen.getByLabelText('Medical term')).toHaveValue('MS');
+    expect(screen.getByLabelText('Medical term or SNOMED CT ID')).toHaveValue('MS');
     expect(screen.getByRole('checkbox', { name: 'Match case' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save link' })).toBeEnabled());
@@ -134,7 +134,7 @@ describe('Terminology editor integration', () => {
     expect(screen.getByRole('tab', { name: 'SNOMED CT', selected: true })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Link all occurrences' })).toBeChecked();
     expect(screen.getByLabelText('Text to link')).toHaveValue('drug');
-    expect(screen.getByLabelText('Medical term')).toHaveValue('drug');
+    expect(screen.getByLabelText('Medical term or SNOMED CT ID')).toHaveValue('drug');
     expect(screen.getByRole('checkbox', { name: 'Match case' })).not.toBeChecked();
     jest.mocked(getSnomedSuggestion).mockResolvedValue({ candidates: [{ id: '789', term: 'Drug', fsn: 'Drug (substance)' }] });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
@@ -159,8 +159,9 @@ describe('Terminology editor integration', () => {
 
   it('keeps tab inputs and applies links to the original selection', async () => {
     const stored = stringifyArticleDocument('Claim drug drug.', parseArticleDocument(source).data);
+    const conceptId = '123456789012345678';
     jest.mocked(getSnomedSuggestion).mockResolvedValue({
-      candidates: [{ id: '789', term: 'Drug', fsn: 'Drug (substance)' }],
+      candidates: [{ id: conceptId, term: 'Drug', fsn: 'Drug (substance)' }],
     });
     render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
     const dom = await waitFor(() => {
@@ -171,7 +172,7 @@ describe('Terminology editor integration', () => {
     act(() => { dom.editor.commands.setTextSelection({ from: 1, to: 6 }); });
     fireEvent.click(screen.getByRole('button', { name: 'Insert / Edit Link' }));
     const dialog = screen.getByRole('dialog', { name: 'Insert Link' });
-    fireEvent.change(within(dialog).getByLabelText('Medical term'), { target: { value: 'Hypertension' } });
+    fireEvent.change(within(dialog).getByLabelText('Medical term or SNOMED CT ID'), { target: { value: 'Hypertension' } });
 
     const externalTab = within(dialog).getByRole('tab', { name: 'External link' });
     const snomedTab = within(dialog).getByRole('tab', { name: 'SNOMED CT' });
@@ -182,7 +183,7 @@ describe('Terminology editor integration', () => {
     fireEvent.change(url, { target: { value: 'example.com' } });
 
     fireEvent.mouseDown(snomedTab, { button: 0 });
-    expect(within(dialog).getByLabelText('Medical term')).toHaveValue('Hypertension');
+    expect(within(dialog).getByLabelText('Medical term or SNOMED CT ID')).toHaveValue('Hypertension');
     fireEvent.mouseDown(externalTab, { button: 0 });
     expect(url).toHaveValue('example.com');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Insert link' }));
@@ -192,11 +193,16 @@ describe('Terminology editor integration', () => {
     act(() => { dom.editor.commands.setTextSelection({ from: 7, to: 11 }); });
     fireEvent.click(screen.getByTitle('Insert / Edit Link'));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Link all occurrences' }));
-    expect(screen.getByLabelText('Medical term')).toHaveValue('drug');
+    const termInput = screen.getByLabelText('Medical term or SNOMED CT ID');
+    expect(termInput).toHaveValue('drug');
+    fireEvent.change(termInput, { target: { value: conceptId } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    await screen.findByText('SNOMED CT 789');
+    await screen.findByText(`SNOMED CT ${conceptId}`);
+    expect(getSnomedSuggestion).toHaveBeenLastCalledWith(conceptId, 'database');
     fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
-    expect(dom.querySelectorAll('a[href="snomed:789"]')).toHaveLength(1);
+    const links = dom.querySelectorAll(`a[href="snomed:${conceptId}"]`);
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveTextContent('drug');
     expect(dom.querySelector('[data-snomed-mapping]')).toBeNull();
   });
 });
