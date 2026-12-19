@@ -51,6 +51,36 @@ describe('Citation editor integration', () => {
   });
 
   it.each([
+    ['treatment', 'Insert / edit treatment marker', 'Treatment details', '[Drug](snomed:12345)', 4, ' ', true],
+    ['mnemonic', 'Insert / edit mnemonic', 'Mnemonic', '`dose`', 4, ' ', true],
+    ['information', 'Insert / edit information marker', 'Information', '**Drug**', 4, ' ', false],
+    ['information', 'Insert / edit information marker', 'Information', 'Use ', 4, '', false],
+    ['information', 'Insert / edit information marker', 'Information', '', 0, '', false],
+  ] as const)('inserts a %s marker at the cursor with appropriate spacing (%#)', async (kind, action, label, before, offset, space, protectedText) => {
+    const original = parseArticleDocument(source);
+    const after = before && !before.endsWith(' ') ? ' as indicated.' : 'as indicated.';
+    const stored = stringifyArticleDocument(`${before}${after}`, original.data);
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
+    const { editor } = document.querySelector('.tiptap') as HTMLElement & { editor: TiptapEditor };
+    const button = screen.getByRole('button', { name: action });
+
+    if (protectedText) {
+      act(() => { editor.commands.setTextSelection(2); });
+      expect(button).toBeDisabled();
+    }
+    act(() => { editor.commands.setTextSelection(1 + offset); });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    const dialog = within(screen.getByRole('dialog', { name: label }));
+    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'Check locally.' } });
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Save marker' })); });
+
+    const saved = (editor.storage as unknown as { markdown: MarkdownStorage }).markdown.getMarkdown();
+    expect(saved).toBe(`${before}${space}${articleInfoMarkdown(kind, 'Check locally.')}${after}`);
+    expect(() => validateArticleInfoRoundTrip(editor, saved)).not.toThrow();
+  });
+
+  it.each([
     ['information', 'Insert / edit information marker', 'Information'],
     ['mnemonic', 'Insert / edit mnemonic', 'Mnemonic'],
     ['treatment', 'Insert / edit treatment marker', 'Treatment details'],

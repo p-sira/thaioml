@@ -79,6 +79,25 @@ it('upgrades one legacy occurrence, preserving its selected formatting and citat
   expect(markdown(editor)).toBe(`${mark('**Drug**')} then **Drug**.`);
 });
 
+it('inserts a new treatment marker at the end of a legacy annotation', async () => {
+  const legacy = mark('Drug', { details: 'Original note.', referenceIds: ['a'] });
+  render(<Editor isAuthor currentUser="user_writer" initialContent={article(`${legacy}.`)} filePath="editorial/test.md" />);
+  const editor = editorDom().editor;
+  const button = screen.getByRole('button', { name: 'Insert / edit treatment marker' });
+  act(() => { editor.commands.setTextSelection(2); });
+  fireEvent.click(button);
+  expect(within(dialog()).getByLabelText('Note')).toHaveValue('Original note.\n[@a]');
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+
+  act(() => { editor.commands.setTextSelection(5); });
+  fireEvent.click(button);
+  const note = within(dialog()).getByLabelText('Note');
+  expect(note).toHaveValue('');
+  fireEvent.change(note, { target: { value: 'Additional details.' } });
+  await act(async () => { fireEvent.click(within(dialog()).getByRole('button', { name: 'Save marker' })); });
+  expect(markdown(editor)).toBe(`${legacy} ${articleInfoMarkdown('treatment', 'Additional details.')}.`);
+});
+
 it('imports complete raw Markdown with treatment details and its new reference', async () => {
   render(<Editor isAuthor currentUser="user_writer" initialContent={article('Original article.')} filePath="editorial/test.md" />);
   const imported = { details: 'Imported dose\nFollow up', referenceIds: ['new-guideline'] };

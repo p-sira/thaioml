@@ -1,6 +1,6 @@
 "use client";
 
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import type { Editor as TiptapEditor, Range } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { BubbleMenu } from "@tiptap/react/menus";
@@ -846,6 +846,20 @@ export default function Editor({
     },
     [initialBody],
   );
+  const canInsertMarker = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      if (!editor) return false;
+      const { empty, $to } = editor.state.selection;
+      const index = $to.index();
+      if ($to.parent.type.name === "heading" || !$to.parent.canReplaceWith(index, index, editor.schema.nodes.articleInfo)) return false;
+      if (!empty) return !editor.isActive("link") && !editor.isActive("code");
+      const marksAfter = $to.nodeAfter?.marks ?? [];
+      return !$to.nodeBefore?.marks.some(mark =>
+        (mark.type.name === "link" || mark.type.name === "code") && mark.isInSet(marksAfter),
+      );
+    },
+  });
 
   useLayoutEffect(() => {
     const scroller = editorScrollRef.current;
@@ -2457,7 +2471,7 @@ export default function Editor({
     setMarkerError("");
     if (kind === "treatment" && !existing) {
       const target = treatmentDetailsTarget(editor, selection);
-      if (target?.existing) {
+      if (target?.existing && (!selection.empty || (selection.from > target.range.from && selection.to < target.range.to))) {
         setInfoDialog(legacyTreatmentNote(target));
         return;
       }
@@ -2504,7 +2518,9 @@ export default function Editor({
     } else {
       const marks = !legacyTreatment && from < to ? infoDialog.doc.nodeAt(from)?.marks : undefined;
       const marker = editor.schema.nodes.articleInfo.create({ kind, explanation, format: format ?? null }, null, marks);
-      tr.replaceWith(legacyTreatment ? to : from, to, marker);
+      const previousText = from === to ? infoDialog.doc.resolve(from).nodeBefore?.text : undefined;
+      const content = previousText && /\S$/.test(previousText) ? [editor.schema.text(" "), marker] : marker;
+      tr.replaceWith(legacyTreatment ? to : from, to, content);
     }
     if (tr.docChanged) editor.view.dispatch(tr);
     setInfoDialog(null);
@@ -3000,7 +3016,7 @@ export default function Editor({
                     aria-label={label}
                     aria-haspopup="dialog"
                     className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
-                    disabled={editor.isActive("link") || editor.isActive("code") || editor.isActive("heading")}
+                    disabled={!canInsertMarker}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => handleArticleInfo(kind)}
                   >
