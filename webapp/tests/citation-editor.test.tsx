@@ -106,12 +106,12 @@ describe('Citation editor integration', () => {
       editor.commands.setTextSelection(9);
       editor.commands.insertContent({ type: 'hardBreak' });
     });
-    fireEvent.click(marker.getByRole('button', { name: 'Insert SNOMED link' }));
-    const terminology = within(await screen.findByRole('dialog', { name: 'SNOMED CT search' }));
+    fireEvent.click(marker.getByRole('button', { name: 'Insert / Edit Link' }));
+    const terminology = within(await screen.findByRole('dialog', { name: 'Insert Link' }));
     fireEvent.change(terminology.getByLabelText('Medical term'), { target: { value: 'Diabetes' } });
     fireEvent.click(terminology.getByRole('button', { name: 'Search' }));
-    await waitFor(() => expect(terminology.getByRole('button', { name: 'Insert term' })).toBeEnabled());
-    fireEvent.click(terminology.getByRole('button', { name: 'Insert term' }));
+    await waitFor(() => expect(terminology.getByRole('button', { name: 'Insert link' })).toBeEnabled());
+    fireEvent.click(terminology.getByRole('button', { name: 'Insert link' }));
     expect(within(note).getByText('Diabetes mellitus')).toHaveAttribute('href', 'snomed:73211009');
     fireEvent.change(marker.getByRole('combobox', { name: 'Insert citation' }), { target: { value: 'b' } });
     expect(await within(note).findByText('[1]')).toBeInTheDocument();
@@ -127,6 +127,44 @@ describe('Citation editor integration', () => {
     expect(reopened.querySelector('em')).toHaveTextContent('term');
     expect(within(reopened).getByText('Diabetes mellitus')).toHaveAttribute('href', 'snomed:73211009');
     expect(await within(reopened).findByText('[1]')).toBeInTheDocument();
+  });
+
+  it('prefills the SNOMED link dialog from note text and edits or removes the existing link', async () => {
+    jest.mocked(getSnomedSuggestion)
+      .mockResolvedValueOnce({ candidates: [{ id: '73211009', term: 'Diabetes mellitus', fsn: 'Diabetes mellitus (disorder)' }] })
+      .mockResolvedValueOnce({ candidates: [{ id: '44054006', term: 'Type 2 diabetes mellitus', fsn: 'Type 2 diabetes mellitus (disorder)' }] });
+    render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Insert / edit information marker' }));
+    const marker = within(screen.getByRole('dialog', { name: 'Information' }));
+    const note = marker.getByRole('textbox', { name: 'Note' });
+    const editor = noteEditor(note);
+    setNoteText(note, 'Check diabetes.');
+    act(() => { editor.commands.setTextSelection({ from: 7, to: 15 }); });
+    const linkButton = marker.getByRole('button', { name: 'Insert / Edit Link' });
+    fireEvent.click(linkButton);
+    const insert = within(screen.getByRole('dialog', { name: 'Insert Link' }));
+    expect(insert.getByLabelText('Medical term')).toHaveValue('diabetes');
+    fireEvent.click(insert.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(insert.getByRole('button', { name: 'Insert link' })).toBeEnabled());
+    fireEvent.click(insert.getByRole('button', { name: 'Insert link' }));
+    expect(note.querySelector('a')).toHaveTextContent('diabetes');
+    expect(note.querySelector('a')).toHaveAttribute('href', 'snomed:73211009');
+
+    act(() => { editor.commands.setTextSelection(9); });
+    fireEvent.click(linkButton);
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Link' }));
+    expect(edit.getByText(/Current concept/)).toHaveTextContent('73211009');
+    fireEvent.change(edit.getByLabelText('Medical term'), { target: { value: 'Type 2 diabetes' } });
+    fireEvent.click(edit.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(edit.getByRole('button', { name: 'Save link' })).toBeEnabled());
+    fireEvent.click(edit.getByRole('button', { name: 'Save link' }));
+    expect(note.querySelector('a')).toHaveAttribute('href', 'snomed:44054006');
+
+    act(() => { editor.commands.setTextSelection(9); });
+    fireEvent.click(linkButton);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Edit Link' })).getByRole('button', { name: 'Remove link' }));
+    expect(note).toHaveTextContent('Check diabetes.');
+    expect(note.querySelector('a')).toBeNull();
   });
 
   it('edits an existing institution-dependent note through the Information control', async () => {

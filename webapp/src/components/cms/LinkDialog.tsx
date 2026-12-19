@@ -11,7 +11,7 @@ interface LinkDialogProps {
   inline?: {
     initialUrl: string;
     selectedText?: string;
-    onSave: (url: string) => boolean | void;
+    onSave?: (url: string) => boolean | void;
     onInsertConcept: (id: string, term: string) => void;
     onRemove?: () => void;
   };
@@ -28,7 +28,7 @@ export default function LinkDialog({ inline, mapping, onClose }: LinkDialogProps
   const initialUrl = inline?.initialUrl ?? '';
   const isSnomedLink = /^snomed:/i.test(initialUrl);
   const currentId = snomedLinkId(initialUrl);
-  const [tab, setTab] = useState(initialUrl && !isSnomedLink ? 'external' : 'snomed');
+  const [tab, setTab] = useState(inline?.onSave && initialUrl && !isSnomedLink ? 'external' : 'snomed');
   const [url, setUrl] = useState(isSnomedLink ? '' : initialUrl);
   const [urlError, setUrlError] = useState('');
   const [allOccurrences, setAllOccurrences] = useState(Boolean(mapping));
@@ -41,7 +41,7 @@ export default function LinkDialog({ inline, mapping, onClose }: LinkDialogProps
   function saveExternalLink(event: FormEvent) {
     event.preventDefault();
     const trimmed = url.trim();
-    if (!inline || !trimmed) return;
+    if (!inline?.onSave || !trimmed) return;
 
     const destination = /^[a-z][a-z\d+.-]*:/i.test(trimmed) || /^[/#]/.test(trimmed)
       ? trimmed
@@ -79,7 +79,7 @@ export default function LinkDialog({ inline, mapping, onClose }: LinkDialogProps
 
   return (
     <Modal title={title} onClose={onClose}>
-      {inline ? (
+      {inline?.onSave ? (
         <Tabs value={tab} onValueChange={setTab} className="space-y-4 p-5">
           <TabsList aria-label="Link type" className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-background p-1">
             <TabsTrigger value="snomed" className={tabClass}>SNOMED CT</TabsTrigger>

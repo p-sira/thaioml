@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type NodeViewProps } from '@tiptap/react';
-import type { JSONContent } from '@tiptap/core';
+import { getMarkRange, type JSONContent, type Range } from '@tiptap/core';
 import { Slice } from '@tiptap/pm/model';
 import type { MarkdownStorage } from 'tiptap-markdown';
 import { Link as LinkIcon } from 'lucide-react';
@@ -11,7 +11,7 @@ import { citationSyntax, type ArticleReference } from '@/lib/citations';
 import { markerNoteContent, type MarkerNoteFormat } from '@/lib/marker-note';
 import { snomedLinkId } from '@/lib/terminology';
 import InlineFormatButtons from './InlineFormatButtons';
-import TermSearchDialog from './TermSearchDialog';
+import LinkDialog from './LinkDialog';
 import { Citation } from './extensions/Citation';
 import { markerNoteDocument, markerNoteExtensions } from './extensions/MarkerNote';
 
@@ -70,7 +70,7 @@ export default function MarkerNoteEditor({ label, text, format, onChange, refere
 }) {
   const id = useId();
   const [initialContent] = useState(() => markerNoteDocument(text, format));
-  const [searchTerm, setSearchTerm] = useState(false);
+  const [linkDialog, setLinkDialog] = useState<{ initialUrl: string; selectedText?: string; range: Range } | null>(null);
   const editor = useEditor({
     extensions: [...markerNoteExtensions, NoteCitation],
     content: initialContent,
@@ -97,7 +97,7 @@ export default function MarkerNoteEditor({ label, text, format, onChange, refere
   });
   const active = useEditorState({
     editor,
-    selector: ({ editor }) => ({ bold: editor?.isActive('bold'), italic: editor?.isActive('italic') }),
+    selector: ({ editor }) => ({ bold: editor?.isActive('bold'), italic: editor?.isActive('italic'), link: editor?.isActive('link') }),
   });
 
   function insertCitation(id: string) {
@@ -108,18 +108,40 @@ export default function MarkerNoteEditor({ label, text, format, onChange, refere
     editor.chain().insertContentAt(to, content).focus().run();
   }
 
+  function openLinkDialog() {
+    if (!editor) return;
+    const { from, to, $from, $to } = editor.state.selection;
+    const href: string | undefined = editor.getAttributes('link').href;
+    const mark = href ? getMarkRange($from, editor.schema.marks.link, { href }) : undefined;
+    const existing = mark && to <= mark.to ? mark : undefined;
+    const range = existing ?? { from, to };
+    const text = editor.state.doc.textBetween(range.from, range.to);
+    const selectedText = $from.sameParent($to) && text.length === range.to - range.from ? text : undefined;
+    const initialUrl = existing ? href ?? '' : '';
+    setLinkDialog({ initialUrl, selectedText, range });
+  }
+
+  function closeLinkDialog() {
+    setLinkDialog(null);
+    editor?.commands.focus();
+  }
+
   function insertLink(id: string, term: string) {
-    if (!editor || !/^\d+$/.test(id)) return;
+    if (!editor || !linkDialog || !/^\d+$/.test(id)) return;
     const href = `snomed:${id}`;
-    const { from, to, $from, $to, empty } = editor.state.selection;
-    const selectedText = editor.state.doc.textBetween(from, to);
-    if (!empty && $from.sameParent($to) && selectedText.length === to - from) {
-      editor.commands.setLink({ href });
+    const { range, selectedText } = linkDialog;
+    if (selectedText) {
+      editor.chain().setTextSelection(range).setLink({ href }).run();
     } else {
-      editor.commands.insertContentAt(to, { type: 'text', text: term, marks: [{ type: 'link', attrs: { href } }] });
+      editor.commands.insertContentAt(range.to, { type: 'text', text: term, marks: [{ type: 'link', attrs: { href } }] });
     }
-    setSearchTerm(false);
-    editor.commands.focus();
+    closeLinkDialog();
+  }
+
+  function removeLink() {
+    if (!editor || !linkDialog) return;
+    editor.chain().setTextSelection(linkDialog.range).unsetLink().run();
+    closeLinkDialog();
   }
 
   return (
@@ -128,9 +150,9 @@ export default function MarkerNoteEditor({ label, text, format, onChange, refere
       <div className="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label="Marker formatting">
         <InlineFormatButtons onBold={() => editor?.chain().focus().toggleBold().run()}
           onItalic={() => editor?.chain().focus().toggleItalic().run()} bold={active?.bold ?? false} italic={active?.italic ?? false} />
-        <button type="button" title="Insert SNOMED link" aria-label="Insert SNOMED link" aria-haspopup="dialog"
-          className="rounded p-1.5 text-foreground-muted hover:bg-border/60 hover:text-foreground"
-          onMouseDown={event => event.preventDefault()} onClick={() => setSearchTerm(true)}>
+        <button type="button" title="Insert / Edit Link" aria-label="Insert / Edit Link" aria-haspopup="dialog" aria-pressed={active?.link ?? false}
+          className="rounded p-1.5 text-foreground-muted hover:bg-border/60 hover:text-foreground aria-pressed:bg-border aria-pressed:text-foreground-strong"
+          onMouseDown={event => event.preventDefault()} onClick={openLinkDialog}>
           <LinkIcon className="h-4 w-4" />
         </button>
         <select aria-label="Insert citation" value="" disabled={!references.length}
@@ -143,7 +165,12 @@ export default function MarkerNoteEditor({ label, text, format, onChange, refere
       <CitationNumbers.Provider value={numbers}>
         <EditorContent className="mt-1" editor={editor} />
       </CitationNumbers.Provider>
-      {searchTerm && <TermSearchDialog onClose={() => setSearchTerm(false)} onInsert={insertLink} />}
+      {linkDialog && <LinkDialog inline={{
+        initialUrl: linkDialog.initialUrl,
+        selectedText: linkDialog.selectedText,
+        onInsertConcept: insertLink,
+        onRemove: removeLink,
+      }} onClose={closeLinkDialog} />}
     </div>
   );
 }
