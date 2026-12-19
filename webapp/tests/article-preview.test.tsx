@@ -113,9 +113,9 @@ describe('Article abstract previews', () => {
   it('renders formatted notes with resolved terminology links and article-wide citations', async () => {
     const note = '**Key** *tip* [Diabetes](snomed:73211009) [@note]\n<img src=x> [Unsafe](javascript:alert(1))';
     const mark = articleInfoMarkdown('treatment', note, 'markdown');
-    const body = `| Note |\n| --- |\n| Teaching ${mark} |\n\nAn ordinary citation [@other].`;
-    const references = [{ id: 'other', text: 'Second in article' }, { id: 'note', text: 'First in article' }];
-    expect(citationGroups(body)).toEqual([['note'], ['other']]);
+    const body = `| Note |\n| --- |\n| Teaching ${mark} |\n\nAn ordinary citation [@other] and a repeat [@note].`;
+    const references = [{ id: 'other', text: 'Second in article' }, { id: 'note', text: 'First in article', url: 'https://example.org/study' }];
+    expect(citationGroups(body)).toEqual([['note'], ['other'], ['note']]);
     expect(explicitSnomedLinks(body)).toEqual([{ id: '73211009', label: 'Diabetes' }]);
     const view = render(<ArticlePreview body={body} metadata={{ references }} filePath="articles/test.md" />);
     const marker = screen.getByRole('button', { name: 'Treatment details' });
@@ -131,7 +131,15 @@ describe('Article abstract previews', () => {
     expect(dialog.queryByRole('img')).toBeNull();
     expect(dialog.queryByRole('link', { name: 'Unsafe' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Reference 2' })).toHaveAttribute('href', '#reference-other');
-    expect(view.container.querySelector('#reference-note a')).toHaveAttribute('href', '#marker-note-1');
+    const noteReference = view.container.querySelector('#reference-note')!;
+    expect(noteReference).toHaveTextContent(/^\^a b First in article$/);
+    const noteLinks = within(noteReference as HTMLElement);
+    const firstBacklink = noteLinks.getByRole('link', { name: 'Back to citation 1 of reference 1' });
+    expect(firstBacklink).toHaveAttribute('href', '#marker-note-1');
+    expect(firstBacklink.closest('sup')).toHaveTextContent('a b');
+    expect(noteLinks.getByRole('link', { name: 'Back to citation 2 of reference 1' })).toHaveAttribute('href', '#citation-2');
+    expect(noteLinks.getByRole('link', { name: 'Source for reference 1' })).toHaveAttribute('href', 'https://example.org/study');
+    expect(screen.getByRole('link', { name: 'Back to citation 1 of reference 2' })).toHaveTextContent('^');
     await waitFor(() => expect(snomed).toHaveFocus());
     fireEvent.keyDown(snomed, { key: 'Escape' });
     await waitFor(() => expect(marker).toHaveFocus());

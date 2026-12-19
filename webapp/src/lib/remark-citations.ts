@@ -4,6 +4,14 @@ import type { Root, Text, PhrasingContent, RootContent, Paragraph, Link } from '
 import type { Parent } from 'unist';
 import { citationMarkdown, citationErrors, markerReferenceGroups, treatmentDetailsOccurrences, numberReferences, sortCitationIds, type ArticleReference } from './citations';
 
+function backlinkLabel(index: number) {
+  let label = '';
+  for (let number = index + 1; number > 0; number = Math.floor((number - 1) / 26)) {
+    label = String.fromCharCode(97 + (number - 1) % 26) + label;
+  }
+  return label;
+}
+
 /** Produce ordinary static HTML through the MDX AST; reference text is never HTML. */
 export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
   const source = String(file.value);
@@ -118,13 +126,29 @@ export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
   const sorted = [...references].sort((a, b) => numbers.get(a.id)! - numbers.get(b.id)!);
   tree.children.push(
     { type: 'heading', depth: 2, data: { hProperties: { id: 'article-references' } }, children: [{ type: 'text', value: 'References' }] },
-    { type: 'list', ordered: true, start: 1, spread: false, data: { citationGenerated: true }, children: sorted.map(reference => {
-      const children: PhrasingContent[] = [{ type: 'text', value: reference.text }];
-      if (reference.url) children.push({ type: 'text', value: ' ' }, { type: 'link', url: reference.url, children: [{ type: 'text', value: 'Source' }] });
-      (occurrences.get(reference.id) ?? []).forEach((anchor, index) => children.push(
-        { type: 'text', value: ' ' },
-        { type: 'link', url: `#${anchor}`, data: { hProperties: { 'aria-label': `Back to citation ${index + 1} of reference ${numbers.get(reference.id)}` } }, children: [{ type: 'text', value: `↩${index + 1}` }] },
-      ));
+    { type: 'list', ordered: true, start: 1, spread: false, data: { citationGenerated: true, hProperties: { className: ['article-reference-list'] } }, children: sorted.map(reference => {
+      const anchors = occurrences.get(reference.id) ?? [];
+      const number = numbers.get(reference.id);
+      const children: PhrasingContent[] = [];
+      const backlinks = anchors.map((anchor, index): Link => ({
+        type: 'link', url: `#${anchor}`,
+        data: { hProperties: { 'aria-label': `Back to citation ${index + 1} of reference ${number}` } },
+        children: [{ type: 'text', value: anchors.length === 1 ? '^' : backlinkLabel(index) }],
+      }));
+      if (backlinks.length === 1) children.push(backlinks[0]);
+      if (backlinks.length > 1) {
+        children.push({ type: 'text', value: '^' }, {
+          type: 'mdxJsxTextElement', name: 'sup', attributes: [],
+          children: backlinks.flatMap((link, index): PhrasingContent[] => index ? [{ type: 'text', value: ' ' }, link] : [link]),
+        });
+      }
+      if (backlinks.length) children.push({ type: 'text', value: ' ' });
+      children.push({ type: 'text', value: reference.text });
+      if (reference.url) children.push({ type: 'text', value: ' ' }, {
+        type: 'link', url: reference.url,
+        data: { hProperties: { className: ['article-reference-source'], 'aria-label': `Source for reference ${number}` } },
+        children: [],
+      });
       return { type: 'listItem', spread: false, data: { hProperties: { id: `reference-${reference.id}` } }, children: [{ type: 'paragraph', children } as Paragraph] };
     }) } as RootContent,
   );
