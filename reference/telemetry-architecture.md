@@ -44,3 +44,7 @@ Keep event meanings and property types stable. Prefer counts, booleans, identifi
 ## Verification
 
 For client changes, test first visit, acceptance, refusal, and later revocation. For server changes, test configured and disabled clients plus success and failure paths. Confirm that event producers use the same name and compatible properties.
+
+## Certificate links
+
+Public certificate verification serves a standalone page without analytics scripts. Browser analytics drops events on certificate routes and events containing a certificate link, including sign-in return links and referrers.

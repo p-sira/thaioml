@@ -72,3 +72,7 @@ Use `require_role(...)` on protected routes. Do not decode tokens without signat
 ## Verification
 
 Exercise missing, expired, malformed, insufficient-role, and permitted-role tokens. Confirm frontend redirects and API status codes without logging bearer tokens or complete JWT payloads.
+
+## Certificate authority
+
+ThaiOML Studio checks current Clerk roles and editorial scopes for certificate approvals and revocation. The certificate-specific `chief_executive` role grants access to Studio certificates. See the [certificate runbook](certificate-runbook.md) for the signing key and deployment contract.

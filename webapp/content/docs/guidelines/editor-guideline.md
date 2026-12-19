@@ -20,3 +20,7 @@ Editors (often medical students) manage the operational flow and act as the fina
 * **Subsequent Changes:** Substantive changes, including references and clinically significant terminology links, invalidate current review credit and require renewed approval before publication. Preserve earlier confirmations in review history; do not infer review credit from past assignments, legacy dates, or status labels.
 * **Rejecting a Revision:** For a previously published article, use **Article details → Metadata → Review and publication → Reject revision** to remove the saved proposed revision and its private image uploads. The published article and its credits remain unchanged, and the rejected draft remains in Git history. Use **Request changes** from In review or Ready for editorial check when the author should revise the proposal.
 * **Copyright & Licensing:** Editing, formatting, or merging alone does not establish copyright ownership. Authors retain copyright to their original contributions, subject to the [ThaiOML CLA](/guidelines/license-and-cla). All published content falls under the **CC-BY-NC 4.0** license.
+
+## Certificates
+
+When publishing, confirm the article’s significant contribution weight. Studio shows the word-count default. Adjust the weight to reflect the scope and coverage delivered, and record a brief rationale for a weight of 2 or 3. The [Certificate Guideline](/guidelines/certificate-guideline) defines the rubric, signer authority, cosigning, and revocation.

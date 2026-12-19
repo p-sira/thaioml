@@ -121,18 +121,30 @@ jobs:
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           THAIOML_EDITORIAL_REPOSITORY: ${{ vars.THAIOML_EDITORIAL_REPOSITORY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          THAIOML_CERTIFICATE_PUBLIC_KEYS: ${{ vars.THAIOML_CERTIFICATE_PUBLIC_KEYS }}
+          THAIOML_CERTIFICATE_SIGNING_KEY: ${{ secrets.THAIOML_CERTIFICATE_SIGNING_KEY }}
         run: |
           : "${CF_PREVIEW_DOMAIN:?Set the CF_PREVIEW_DOMAIN repository variable}"
           secrets_file=$(mktemp)
           upload_output=$(mktemp)
           promotion_log=$(mktemp)
           trap 'rm -f "$secrets_file" "$upload_output" "$promotion_log"' EXIT
-          node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY}))' "$secrets_file"
+          node -e '
+            const { CLERK_SECRET_KEY, THAIOML_CERTIFICATE_SIGNING_KEY } = process.env;
+            const secrets = {
+              CLERK_SECRET_KEY,
+              THAIOML_CERTIFICATE_SIGNING_KEY: THAIOML_CERTIFICATE_SIGNING_KEY || "{}",
+            };
+            require("node:fs").writeFileSync(process.argv[1], JSON.stringify(secrets));
+          ' "$secrets_file"
+          certificate_keys=$THAIOML_CERTIFICATE_PUBLIC_KEYS
+          if [[ -z "$certificate_keys" ]]; then certificate_keys='{"keys":[]}'; fi
           args=(
             -c wrangler.jsonc
             --var "CF_PREVIEW_DOMAIN:$CF_PREVIEW_DOMAIN"
             --var "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"
             --var "THAIOML_EDITORIAL_REPOSITORY:$THAIOML_EDITORIAL_REPOSITORY"
+            --var "THAIOML_CERTIFICATE_PUBLIC_KEYS:$certificate_keys"
             --secrets-file "$secrets_file"
           )
           if [[ -n "$BACKEND_URL" ]]; then

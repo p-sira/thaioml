@@ -71,6 +71,10 @@ test('accepting the banner starts analytics and revoking consent stops capture',
     $session_entry_url: 'https://example.invalid/search/',
   });
   expect(event.$set_once.$initial_current_url).toBe('https://example.invalid/search/');
+  expect(filterEvent({ ...event, properties: { $current_url: 'https://example.invalid/certificates/sensitive-id' } })).toBeNull();
+  expect(filterEvent({ ...event, properties: { $current_url: 'https://example.invalid/sign-in?redirect_url=%2Fstudio%2Fcertificates%2Fsensitive-id' } })).toBeNull();
+  expect(filterEvent({ ...event, $set_once: { $initial_referrer: 'https://example.invalid/studio/certificates/sensitive-id' } })).toBeNull();
+
   clearBrowserCookie(analyticsConsentCookie);
   expect(filterEvent(event)).toBeNull();
   document.cookie = 'cookie_consent=granted; path=/';

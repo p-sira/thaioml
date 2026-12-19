@@ -2,14 +2,15 @@ import 'server-only';
 import { ArticleInputError, ArticleRevisionChangedError } from './article-input-error';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { Octokit } from 'octokit';
+import type { Octokit } from 'octokit';
+import { getOctokit, getEditorialStore, readFile } from './studio-git-store';
 import { clerkClient, currentUser } from '@clerk/nextjs/server';
 import { type ArticleDocument, parseArticleDocument, parseHistoricalArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { readArticleFrontmatter } from '@/lib/article-frontmatter';
 import { validateCitationDocument } from '@/lib/citations';
 import { articleSlug, removeUnusedMedia, mediaInventory, mediaPath, privateMediaFile, publicMediaFile, publicationMedia, referencedMedia, validateArticleMedia, type MediaInventory } from '@/lib/article-media';
 import { attachmentImage } from '@/lib/image-bytes';
-import { branchHead, EditorialBranchChangedError, gitBlobSha, listGitImages, readGitBlob, readGitImage, type GitChange } from '@/lib/github-media';
+import { EditorialBranchChangedError, gitBlobSha, listGitImages, readGitBlob, readGitImage, type GitChange } from '@/lib/github-media';
 import { blobText, githubQuery, isRateLimited, upstreamStatus, type GitHubTextBlob } from '@/lib/github-query';
 import { commitEditorialFiles } from '@/lib/github-editorial-index';
 import { editorialDirectory, gitOid, manifestPath, parseManifest } from '@/lib/editorial-index';
@@ -27,23 +28,7 @@ import type { ArticleComparison, ArticleComparisonBase, ArticleRevisionPage } fr
 import type { PublishedVersion } from '@/lib/article-publication-index';
 import articleVersions from '../../.source/article-versions.json';
 import { stripArticleTitle } from '@/lib/article-title';
-
-const getOctokit = () => new Octokit({
-  auth: githubToken(),
-  // Writes are already sequential. Avoid Octokit's cross-request timer queue
-  // in Workers and surface rate limits and ambiguous branch writes directly.
-  retry: { enabled: false },
-  throttle: { enabled: false },
-});
-
-async function getEditorialStore(octokit: Octokit, repository = getEditorialRepository()) {
-  const [{ data }, sha] = await Promise.all([
-    octokit.rest.repos.get(repository),
-    branchHead(octokit, repository, editorialBranch),
-  ]);
-  if (!data.private || data.visibility !== 'private') throw new Error('The editorial repository must be private.');
-  return { repository, sha };
-}
+import { authorContributionAssessment, type ArticlePublicationOptions } from '@/lib/author-contribution';
 
 const draftSnapshotQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$path:String!){
   repository(owner:$owner,name:$repo){
@@ -151,20 +136,6 @@ async function withContributorNames(previous: ArticleDocument | null, { data, co
   return stringifyArticleDocument(body, data);
 }
 
-async function readFile(octokit: Octokit, repository: Repository, path: string, ref: string) {
-  const file = await octokit.rest.repos.getContent({
-    ...repository, path, ref, headers: { accept: 'application/vnd.github.object+json' },
-  }).catch(error => {
-    if (upstreamStatus(error) === 404) return null;
-    throw error;
-  });
-  if (!file) return null;
-  const { data } = file;
-  if (Array.isArray(data) || data.type !== 'file') throw new Error('The article path does not point to a file.');
-  const bytes = data.encoding === 'none' ? await readGitBlob(octokit, repository, data.sha) : Buffer.from(data.content, 'base64');
-  return { content: bytes.toString('utf8'), sha: data.sha };
-}
-
 async function readEditorialSource(octokit: Octokit, repository: Repository, filePath: string, ref: string, pinnedDraft?: Awaited<ReturnType<typeof readFile>>) {
   const draft = pinnedDraft === undefined ? await readFile(octokit, repository, filePath, ref) : pinnedDraft;
   if (draft) return { ...draft, draftSha: draft.sha };
@@ -210,13 +181,13 @@ type EditorialWriteContext = Awaited<ReturnType<typeof editorialUser>> & {
 
 // Refresh authorization, source data and the index on each attempt. Only a
 // confirmed branch collision is replayable; timeouts and rate limits are not.
-async function retryEditorialWrite<T>(operation: string, write: (context: EditorialWriteContext) => Promise<T>, report?: (stage: string) => void, draftPath?: string): Promise<T> {
+export async function retryEditorialWrite<T>(operation: string, write: (context: EditorialWriteContext) => Promise<T>, report?: (stage: string) => void, draftPath?: string, authorize = editorialUser): Promise<T> {
   const delays = [[150, 300], [350, 700], [800, 1200]];
   const started = Date.now();
   let octokit: Octokit | undefined;
   for (let attempt = 0; ; attempt++) {
     report?.('verify your Studio session');
-    const account = await editorialUser();
+    const account = await authorize();
     octokit ??= getOctokit();
     report?.('open the private content repository');
     const repository = getEditorialRepository();
@@ -237,7 +208,7 @@ async function retryEditorialWrite<T>(operation: string, write: (context: Editor
         throw error;
       }
       console.info('Studio write conflict', { operation, attempt: attempt + 1 });
-    report?.('wait to retry the branch update');
+      report?.('wait to retry the branch update');
       await new Promise(resolve => setTimeout(resolve, delay[0] + Math.random() * (delay[1] - delay[0])));
     }
   }
@@ -264,8 +235,9 @@ function saveReceipt(context: EditorialWriteContext, filePath: string, content: 
     ...(action ? [action.action, 'status' in action ? action.status : undefined] : [])]);
 }
 
-function publicationReceipt(context: EditorialWriteContext, oldPath: string, newPath: string, content: string, expectedSha: string | null, expectedPublishedSha: string | null, override = false) {
-  return writeReceipt(context, ['publish', oldPath, newPath, expectedSha, expectedPublishedSha, content, ...(override ? [true] : [])]);
+function publicationReceipt(context: EditorialWriteContext, oldPath: string, newPath: string, content: string, expectedSha: string | null, expectedPublishedSha: string | null, options: ArticlePublicationOptions) {
+  return writeReceipt(context, ['publish', oldPath, newPath, expectedSha, expectedPublishedSha, content,
+    options.override === true, options.authorContribution]);
 }
 
 // Recover only when the result is still the current revision. If another
@@ -289,7 +261,7 @@ async function recoverWrite(context: EditorialWriteContext, path: string, curren
 }
 
 /** Verify an interrupted save without ever replaying a mutation. */
-export async function confirmArticleSave(filePath: string, content: string, expectedSha: string | null, reviewRequest?: ArticleWriteRequest, publication?: { expectedSha: string | null; override?: boolean }): Promise<SavedArticle | null> {
+export async function confirmArticleSave(filePath: string, content: string, expectedSha: string | null, reviewRequest?: ArticleWriteRequest, publication?: ArticlePublicationOptions & { expectedSha: string | null }): Promise<SavedArticle | null> {
   assertArticlePath(filePath);
   const account = await editorialUser();
   const octokit = getOctokit();
@@ -297,17 +269,19 @@ export async function confirmArticleSave(filePath: string, content: string, expe
   const context = { ...account, octokit, repository, head };
   const draft = await readFile(octokit, repository, filePath, head);
   if (publication) {
-    if (draft || !editorialRoleFlags(account.actor.roles)?.isEditor) return null;
+    const assessment = authorContributionAssessment.safeParse(publication.authorContribution);
+    if (!assessment.success || draft || !editorialRoleFlags(account.actor.roles)?.isEditor) return null;
     const path = filePath.replace(/^editorial\//, 'articles/');
     const published = await readFile(octokit, repository, path, head);
     if (!published || !canEditEditorialMetadata(readArticleFrontmatter(published.content).data, account.actor)) return null;
-    return recoverWrite(context, path, published, publicationReceipt(context, filePath, path, content, expectedSha, publication.expectedSha, publication.override));
+    return recoverWrite(context, path, published, publicationReceipt(context, filePath, path, content, expectedSha,
+      publication.expectedSha, { override: publication.override, authorContribution: assessment.data }));
   }
   if (!draft || !canAccessEditorialMetadata(readArticleFrontmatter(draft.content).data, account.actor)) return null;
   return recoverWrite(context, filePath, draft, saveReceipt(context, filePath, content, expectedSha, reviewRequest));
 }
 
-function commitIdentity(user: NonNullable<Awaited<ReturnType<typeof currentUser>>>) {
+export function commitIdentity(user: NonNullable<Awaited<ReturnType<typeof currentUser>>>) {
   return {
     name: user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'ThaiOML Studio',
     email: user.emailAddresses[0]?.emailAddress || 'studio@thaioml.org',
@@ -630,7 +604,7 @@ export async function getArticleComparison(filePath: string, base: ArticleCompar
   throw new ArticleInputError('The exact reviewed revision could not be located near its recorded review date.');
 }
 
-export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha: string | null, expectedPublishedSha: string | null, report: (stage: string) => void = () => {}, override = false): Promise<SavedArticle & { success: boolean }> {
+export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha: string | null, expectedPublishedSha: string | null, report: (stage: string) => void = () => {}, options?: ArticlePublicationOptions): Promise<SavedArticle & { success: boolean }> {
   const proposed = validateCitationDocument(content);
   assertArticlePath(oldPath);
   assertArticlePath(newPath, 'articles');
@@ -638,12 +612,15 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
   return retryEditorialWrite('publish', async context => {
     const { user, actor, octokit, repository, head } = context;
     if (!editorialRoleFlags(actor.roles)?.isEditor) throw new ArticleInputError('Only editors may publish articles.');
-    const receipt = publicationReceipt(context, oldPath, newPath, content, expectedSha, expectedPublishedSha, override);
+    const assessment = authorContributionAssessment.safeParse(options?.authorContribution);
+    const override = options?.override === true;
+    const receipt = assessment.success ? publicationReceipt(context, oldPath, newPath, content, expectedSha,
+      expectedPublishedSha, { override, authorContribution: assessment.data }) : null;
     report('read the saved article');
     const source = await readEditorialSource(octokit, repository, oldPath, head);
     const published = source.draftSha ? await readFile(octokit, repository, newPath, head)
       : source.sha ? await readFile(octokit, repository, newPath, head) : null;
-    if (!source.draftSha && published && canEditEditorialMetadata(readArticleFrontmatter(published.content).data, actor)) {
+    if (receipt && !source.draftSha && published && canEditEditorialMetadata(readArticleFrontmatter(published.content).data, actor)) {
       const recovered = await recoverWrite(context, newPath, published, receipt);
       if (recovered) return { success: true, ...recovered };
     }
@@ -657,6 +634,12 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
     const inventory = mediaInventory(previous?.data.media_inventory);
     const publishedInventory = publicationMedia(proposed.content, slug, inventory, previous?.content ?? '');
     const prepared = await prepareEditorialDocument({ previous, proposed, actor, publishing: true, overridePublication: override, contributorAccount: readContributorAccount });
+    if (!assessment.success || !receipt) {
+      const rationale = assessment.error?.issues.some(issue => issue.path[0] === 'rationale');
+      throw new ArticleInputError(rationale ? 'Enter a rationale of up to 500 characters. It is required for a weight of 2 or 3.'
+        : 'Choose a valid author contribution weight before publishing.');
+    }
+    prepared.data.author_contribution = assessment.data;
     const canonical = await withContributorNames(previous, withMediaInventory(prepared, publishedInventory));
     const identity = commitIdentity(user);
 

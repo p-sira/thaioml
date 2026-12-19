@@ -12,6 +12,7 @@ import {
 } from '@/lib/studio-github';
 import { ArticleInputError, ArticleRevisionChangedError } from '@/lib/article-input-error';
 import type { ArticleWriteRequest } from '@/lib/editorial-review';
+import type { ArticlePublicationOptions } from '@/lib/author-contribution';
 import type { ArticleComparisonBase } from '@/lib/article-comparison';
 import { EditorialBranchChangedError, EditorialWriteUnconfirmedError } from '@/lib/github-media';
 import { isRateLimited, upstreamStatus } from '@/lib/github-query';
@@ -101,11 +102,11 @@ export async function saveMarkdownFile(filePath: string, content: string, messag
     reviewRequest && 'kind' in reviewRequest ? 'review' : 'save');
 }
 
-export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha: string | null, expectedPublishedSha: string | null, override = false) {
-  return runMutation('validate the proposed article', report => publishDraft(oldPath, newPath, content, message, expectedSha, expectedPublishedSha, report, override), 'publish');
+export async function moveMarkdownFile(oldPath: string, newPath: string, content: string, message: string, expectedSha: string | null, expectedPublishedSha: string | null, options?: ArticlePublicationOptions) {
+  return runMutation('validate the proposed article', report => publishDraft(oldPath, newPath, content, message, expectedSha, expectedPublishedSha, report, options), 'publish');
 }
 
-export async function confirmArticleSave(filePath: string, content: string, expectedSha: string | null, reviewRequest?: ArticleWriteRequest, publication?: { expectedSha: string | null; override?: boolean }) {
+export async function confirmArticleSave(filePath: string, content: string, expectedSha: string | null, reviewRequest?: ArticleWriteRequest, publication?: ArticlePublicationOptions & { expectedSha: string | null }) {
   try {
     const result = await confirmSave(filePath, content, expectedSha, reviewRequest, publication);
     return result ? { ...result, success: true as const } : null;

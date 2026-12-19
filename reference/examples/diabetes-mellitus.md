@@ -24,6 +24,10 @@ active_author: user_ExampleAuthor
 assigned_editor: user_ExampleEditor
 authors:
   - user_ExampleAuthor
+# The publishing editor would confirm an assessment such as:
+# author_contribution:
+#   weight: 2
+#   rationale: Covers disease mechanisms, evaluation, management, and complications.
 editors:
   - user_ExampleEditor
 assigned_student_reviewers:

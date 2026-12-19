@@ -86,6 +86,8 @@ import ReviewConfirmation from "./ReviewConfirmation";
 import CommentsSidebar from "./comments/CommentsSidebar";
 import LinkDialog from "./LinkDialog";
 import { MessageDialog, Modal } from "@/components/ui/Modal";
+import { PublishArticleDialog } from "./PublishArticleDialog";
+import type { ArticlePublicationOptions } from "@/lib/author-contribution";
 import { Button } from "@/components/ui/Button";
 import LinkHoverPopup from "./LinkHoverPopup";
 import { HighlightMark, HighlightColor } from "./extensions/HighlightMark";
@@ -559,6 +561,7 @@ export default function Editor({
     parseArticleDocument(initialContent),
   );
   const [publishedSha] = useState(initialPublishedSha);
+  const [publicationOverride, setPublicationOverride] = useState<boolean | null>(null);
   const initialBody = stripArticleTitle(
     initialDocument.content,
     initialDocument.data.title,
@@ -2003,7 +2006,7 @@ export default function Editor({
   };
 
   // Save to GitHub
-  async function handleSave(request?: EditorialSaveRequest, publication?: "standard" | "override", commentPayload?: string) {
+  async function handleSave(request?: EditorialSaveRequest, publication?: ArticlePublicationOptions, commentPayload?: string) {
     const reviewRequest = request && "kind" in request ? request : undefined;
     const transition = request && "action" in request ? request : undefined;
     const publishing = Boolean(publication);
@@ -2060,7 +2063,7 @@ export default function Editor({
         `Publish ${filePath} to articles`,
         savedSha,
         publishedSha,
-        publication === "override",
+        publication,
       ] as const;
       const saveArgs = [
         filePath,
@@ -2100,7 +2103,7 @@ export default function Editor({
           fileContent,
           savedSha,
           saveArgs[4],
-          publishing ? { expectedSha: publishedSha, override: publication === "override" } : undefined,
+          publication ? { ...publication, expectedSha: publishedSha } : undefined,
         ).catch(() => null);
         confirmationMs = Math.round(studioSaveTime() - actionEnded);
         if (confirmed) result = confirmed;
@@ -2661,7 +2664,7 @@ export default function Editor({
             ))}
             {workflow.publish && (
               <button type="button" className="rounded-md bg-foreground px-2 py-1 font-medium text-background disabled:opacity-50"
-                onClick={() => handleSave(undefined, "standard")}
+                onClick={() => setPublicationOverride(false)}
                 disabled={workflowBusy || hasUnsavedChanges || !declarationComplete || !activeAuthorCredited}>
                 Publish
               </button>
@@ -2686,7 +2689,7 @@ export default function Editor({
                   disabled={workflowBusy || hasUnsavedChanges || !overrideStatus ||
                     (!declarationComplete && ["in_review", "approved", "published"].includes(overrideStatus))}
                   onClick={() => {
-                    if (overrideStatus === "published") return handleSave(undefined, "override");
+                    if (overrideStatus === "published") return setPublicationOverride(true);
                     if (overrideStatus) return handleSave({ action: "override", status: overrideStatus });
                   }}>
                   Apply override
@@ -4381,6 +4384,16 @@ export default function Editor({
           </fieldset>
         )}
       </aside>
+      {publicationOverride !== null && (
+        <PublishArticleDialog
+          article={savedDocument}
+          onClose={() => setPublicationOverride(null)}
+          onConfirm={authorContribution => {
+            setPublicationOverride(null);
+            void handleSave(undefined, { override: publicationOverride, authorContribution });
+          }}
+        />
+      )}
       {rejectConfirmation && (
         <MessageDialog
           title="Reject revision?"

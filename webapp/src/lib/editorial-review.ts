@@ -30,7 +30,7 @@ const statuses = new Set<unknown>(ARTICLE_STATUSES.map(([status]) => status));
 const pitchFields = ['title', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance'] as const;
 const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review', 'reviewer_qualifications'];
 const folderKeys = ['editorial_division', 'editorial_section'];
-const nonContentKeys = new Set([...editorialAssignmentFields, ...editorialCreditFields, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory', 'contributor_names']);
+const nonContentKeys = new Set([...editorialAssignmentFields, ...editorialCreditFields, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory', 'contributor_names', 'author_contribution']);
 const aiDeclarationKeys = new Set(['ai_assistance', 'ai_assisted']);
 
 function canonical(value: unknown): unknown {
@@ -242,6 +242,9 @@ export async function prepareEditorialDocument({
   const before = old?.data ?? {};
   const { content: body } = proposed;
   const data = { ...proposed.data };
+  if (!same(data.author_contribution, before.author_contribution)) {
+    throw new ArticleInputError('Set the author contribution weight when publishing.', 403);
+  }
   normalizeArticleSnomedId(data);
   if (data.snomed_id !== undefined && typeof data.snomed_id !== 'string') {
     throw new ArticleInputError('Enter the SNOMED CT concept ID as a quoted string of digits.');

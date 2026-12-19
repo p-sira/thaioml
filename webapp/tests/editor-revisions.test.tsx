@@ -415,14 +415,17 @@ describe('Editor revision and recovery', () => {
     render(<Editor initialContent={source} initialSha="draft-sha" initialPublishedSha="previous-publication" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and publish' }));
     expect(await screen.findByText('Studio is temporarily busy.')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and publish' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }));
     expect(screen.getByRole('alert')).toHaveTextContent('The published article has changed');
     expect(screen.getByLabelText('Compare with')).toHaveValue('published');
     expect(githubActions.loadArticleComparison).toHaveBeenCalledWith('editorial/test.md', 'published');
     expect(jest.mocked(githubActions.moveMarkdownFile).mock.calls.map(call => call.slice(4))).toEqual([
-      ['draft-sha', 'previous-publication', false], ['draft-sha', 'previous-publication', false],
+      ['draft-sha', 'previous-publication', { override: false, authorContribution: { weight: 0 } }],
+      ['draft-sha', 'previous-publication', { override: false, authorContribution: { weight: 0 } }],
     ]);
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Published title'));
   });

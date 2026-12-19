@@ -403,7 +403,17 @@ describe('Editor editorial workflow', () => {
     try {
       render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
       fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Publish article' }));
+      const weight = dialog.getByRole('combobox', { name: 'Significant contributions' });
+      expect(weight).toHaveValue('0');
+      fireEvent.change(weight, { target: { value: '3' } });
+      const confirm = dialog.getByRole('button', { name: 'Confirm and publish' });
+      expect(confirm).toBeDisabled();
+      fireEvent.change(dialog.getByRole('textbox', { name: 'Rationale' }), { target: { value: 'Substantial teaching across multiple areas.' } });
+      fireEvent.click(confirm);
       expect(await screen.findByRole('alertdialog', { name: 'Article published' })).toBeInTheDocument();
+      expect(githubActions.moveMarkdownFile).toHaveBeenCalledWith('editorial/test.md', 'articles/test.md', source,
+        expect.any(String), 'draft-sha', null, { override: false, authorContribution: { weight: 3, rationale: 'Substantial teaching across multiple areas.' } });
       expect(close).not.toHaveBeenCalled();
       expect(localStorage.getItem(`thaioml.studio.changed.${mockCurrentUser.id}`)).not.toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'OK' }));

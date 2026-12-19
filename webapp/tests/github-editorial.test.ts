@@ -29,6 +29,8 @@ const versionManifest = articleVersions as Record<string, PublishedVersion[]>;
 
 const draftPath = 'editorial/bacteria.md';
 const articlePath = 'articles/bacteria.md';
+const publication = { authorContribution: { weight: 1 } } as const;
+const overridePublication = { ...publication, override: true };
 const headCommit = '1'.repeat(40);
 const nextCommit = '2'.repeat(40);
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=', 'base64');
@@ -1159,7 +1161,7 @@ describe('Editorial server actions', () => {
       publicMetadata: { roles: ['reviewer'] },
       privateMetadata: { thaiomlCredentials: { verifiedMD: true, specialties: ['Cardiology'] } },
     });
-    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(result.content, 'published'), 'Publish', 'next-sha', 'next-sha');
+    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(result.content, 'published'), 'Publish', 'next-sha', 'next-sha', undefined, publication);
     expect(matter(published.content).data).toMatchObject({
       review_status: 'published', reviewers: ['user_prof'], reviewer_qualifications: { user_prof: qualifications },
     });
@@ -1209,7 +1211,7 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     createTree.mockRejectedValueOnce(new Error('GitHub unavailable'));
-    await expect(moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha', 'next-sha')).rejects.toThrow('GitHub unavailable');
+    await expect(moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha', 'next-sha', undefined, publication)).rejects.toThrow('GitHub unavailable');
     expect(updateRef.mock.calls.filter(([params]) => params.repo === 'private-drafts')).toHaveLength(1);
   });
 
@@ -1232,7 +1234,7 @@ describe('Editorial server actions', () => {
       head = 'advanced';
       throw { status: 409 };
     });
-    const publish = () => publishAction(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', loaded.sha, loaded.publishedSha ?? null, true);
+    const publish = () => publishAction(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', loaded.sha, loaded.publishedSha ?? null, overridePublication);
     await expect(publish()).resolves.toMatchObject({ success: false, code: 'publication_changed' });
     await expect(publish()).resolves.toMatchObject({ success: false, code: 'publication_changed' });
     expect(updateRef).toHaveBeenCalledTimes(1);
@@ -1241,7 +1243,7 @@ describe('Editorial server actions', () => {
   it('recovers an identical publication after the draft is removed', async () => {
     signIn('sira', ['admin']);
     const content = proposedStatus(draft, 'published');
-    const result = await moveMarkdownFile(draftPath, articlePath, content, 'Publish', 'saved-sha', null, undefined, true);
+    const result = await moveMarkdownFile(draftPath, articlePath, content, 'Publish', 'saved-sha', null, undefined, overridePublication);
     const message = createCommit.mock.calls[0][0].message;
     getRef.mockResolvedValue({ data: { object: { sha: nextCommit } } });
     getContent.mockImplementation(async ({ path }) => {
@@ -1249,8 +1251,11 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     listCommits.mockResolvedValue({ data: [{ sha: nextCommit, commit: { message } }] });
-    await expect(confirmArticleSave(draftPath, content, 'saved-sha', undefined, { expectedSha: null, override: true })).resolves.toMatchObject({ success: true, content: result.content, sha: result.sha });
-    await expect(publishAction(draftPath, articlePath, content, 'Publish', 'saved-sha', null, true)).resolves.toMatchObject({
+    await expect(confirmArticleSave(draftPath, content, 'saved-sha', undefined, { expectedSha: null, ...overridePublication })).resolves.toMatchObject({ success: true, content: result.content, sha: result.sha });
+    await expect(confirmArticleSave(draftPath, content, 'saved-sha', undefined, {
+      ...overridePublication, expectedSha: null, authorContribution: { weight: 0.5 },
+    })).resolves.toBeNull();
+    await expect(publishAction(draftPath, articlePath, content, 'Publish', 'saved-sha', null, overridePublication)).resolves.toMatchObject({
       success: true, content: result.content, sha: result.sha,
     });
     expect(updateRef).toHaveBeenCalledTimes(1);
@@ -1266,7 +1271,7 @@ describe('Editorial server actions', () => {
   it('returns actionable validation and upstream failures through the publication action', async () => {
     signIn('sira', ['editor', 'author']);
     const proposed = proposedStatus(draft, 'published');
-    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null)).resolves.toEqual({
+    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null, publication)).resolves.toEqual({
       success: false, error: 'Publish only a saved approved revision.',
     });
 
@@ -1278,7 +1283,7 @@ describe('Editorial server actions', () => {
     updateRef.mockRejectedValueOnce(Object.assign(new Error('private upstream details'), { status: 422 }));
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const result = await publishAction(draftPath, articlePath, proposedStatus(approved, 'published'), 'Publish', 'saved-sha', 'saved-sha');
+      const result = await publishAction(draftPath, articlePath, proposedStatus(approved, 'published'), 'Publish', 'saved-sha', 'saved-sha', publication);
       expect(result).toMatchObject({ success: false, error: expect.stringContaining('check the editorial branch rules') });
       expect(result).not.toHaveProperty('content');
       expect(JSON.stringify(result)).not.toContain('private upstream details');
@@ -1310,8 +1315,19 @@ describe('Editorial server actions', () => {
       if (path.endsWith('.md')) return stored(approved.content, 'next-sha');
       throw { status: 404 };
     });
-    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha', 'next-sha');
-    expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: [], student_reviewers: [], review_history: [] });
+    const authorContribution = { weight: 3, rationale: '  Substantial coverage across several distinct areas.  ' } as const;
+    const content = proposedStatus(approved.content, 'published');
+    await expect(moveMarkdownFile(draftPath, articlePath, content, 'Publish', 'next-sha', 'next-sha')).rejects.toThrow('contribution weight');
+    await expect(moveMarkdownFile(draftPath, articlePath, content, 'Publish', 'next-sha', 'next-sha',
+      undefined, { authorContribution: { weight: 3 } })).rejects.toThrow('rationale');
+    const injected = matter.stringify(matter(content).content, { ...matter(content).data, author_contribution: authorContribution });
+    await expect(moveMarkdownFile(draftPath, articlePath, injected, 'Publish', 'next-sha', 'next-sha',
+      undefined, publication)).rejects.toThrow('Set the author contribution weight when publishing.');
+    const published = await moveMarkdownFile(draftPath, articlePath, content, 'Publish', 'next-sha', 'next-sha',
+      undefined, { authorContribution });
+    expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: [], student_reviewers: [], review_history: [],
+      author_contribution: { weight: 3, rationale: authorContribution.rationale.trim() },
+    });
     expect(matter(published.content).data.last_medical_review).toBeUndefined();
     expect(create).not.toHaveBeenCalled();
     expect(updateRef).toHaveBeenLastCalledWith(expect.objectContaining({ repo: 'private-drafts', ref: 'heads/editorial', force: false }));
@@ -1334,7 +1350,7 @@ describe('Editorial server actions', () => {
       if (path === draftPath) return stored(proposedStatus(proposed, 'approved'));
       throw { status: 404 };
     });
-    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null)).resolves.toMatchObject({
+    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null, publication)).resolves.toMatchObject({
       success: false, error: expect.stringMatching(/195967001.*articles\/asthma\.md.*Revise the existing article/),
     });
     expect(getCommit).toHaveBeenCalledWith(expect.objectContaining({ commit_sha: headCommit }));
@@ -1353,7 +1369,7 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     const proposed = matter.stringify(matter(draft).content, { ...matter(draft).data, review_status: 'published', id: 195967001 });
-    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', 'published-sha')).resolves.toMatchObject({ success: true });
+    await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', 'published-sha', publication)).resolves.toMatchObject({ success: true });
     expect(fetchGitHub).not.toHaveBeenCalled();
     expect(updateRef).toHaveBeenCalledWith(expect.objectContaining({ force: false }));
   });
@@ -1370,7 +1386,7 @@ describe('Editorial server actions', () => {
     });
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null)).resolves.toMatchObject({
+      await expect(publishAction(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null, publication)).resolves.toMatchObject({
         success: false, error: expect.stringContaining('Could not check the published SNOMED CT concepts'),
       });
       expect(getBlob).toHaveBeenCalledWith(expect.objectContaining({ file_sha: 'b'.repeat(40) }));
@@ -1386,7 +1402,7 @@ describe('Editorial server actions', () => {
     const proposed = proposedStatus(draft, 'published');
     await expect(moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'stale-sha', null)).rejects.toThrow('Reload');
     expect(updateRef).not.toHaveBeenCalled();
-    const published = await moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null, undefined, true);
+    const published = await moveMarkdownFile(draftPath, articlePath, proposed, 'Publish', 'saved-sha', null, undefined, overridePublication);
     expect(matter(published.content).data).toMatchObject({ review_status: 'published', reviewers: [], review_history: [] });
     expect(updateRef).toHaveBeenCalledTimes(1);
   });
@@ -1479,7 +1495,7 @@ describe('Editorial server actions', () => {
       throw { status: 404 };
     });
     signIn('sira', ['editor']);
-    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha', null);
+    const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha', null, undefined, publication);
     expect(matter(published.content).data.media_inventory).toEqual({ [imageId]: 'retained' });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
       { path: articlePath, mode: '100644', type: 'blob', content: published.content },
@@ -1560,7 +1576,7 @@ describe('Editorial server actions', () => {
     updateRef.mockRejectedValueOnce({ status: 409 });
     const result = operation === 'upload' ? await uploadArticleMedia(draftPath, 'saved-sha', form)
       : operation === 'remove' ? await removeArticleMedia(draftPath, 'saved-sha', imageId)
-        : await moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha', null, undefined, true);
+        : await moveMarkdownFile(draftPath, articlePath, proposedStatus(draft, 'published'), 'Publish', 'saved-sha', null, undefined, overridePublication);
     const expected = operation === 'upload' ? { path: imageFile, sha: gitBlobSha(imageBytes) }
       : { path: operation === 'remove' ? imageFile : draftPath, sha: null };
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ tree: expect.arrayContaining([expect.objectContaining(expected)]) }));

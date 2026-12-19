@@ -145,3 +145,7 @@ The following abbreviated Markdown excerpts illustrate short group labels, separ
   - Malpresentation: OR 17.96 (95% CI 12.19–26.47; three studies). [@outcomes]
   - Fetal growth restriction/SGA: OR 2.75 (95% CI 1.96–3.86; four studies). [@outcomes]
 ```
+
+## Author certificates
+
+See the [Certificate Guideline](/guidelines/certificate-guideline) for published authorship awards and certificate verification.

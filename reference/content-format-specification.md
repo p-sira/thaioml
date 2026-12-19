@@ -30,6 +30,7 @@ Workflow states are `pitch → accepted → drafting → in_review → approved 
 | `ai_assistance` | AI declaration: `none` (explicitly declared no substantive AI assistance), `assisted` (AI contributed, extent of drafting not established), `ai_drafted` (AI contributed to drafting or evidence synthesis), or `unknown` (not documented). Only the active author or editor may change it. |
 | `active_author`, `assigned_editor` | Clerk user ID strings identifying current workflow assignments. |
 | `authors`, `editors` | Cumulative arrays of credited contributors’ Clerk user IDs, independent of current assignments. |
+| `author_contribution` | Optional publication assessment `{ weight, rationale? }`. Valid weights are 0, 0.5, 1, 2, and 3. A rationale of up to 500 characters is required at 2 and 3. Only the publication action can set it. Legacy publications may omit it. |
 | `assigned_student_reviewers`, `assigned_reviewers` | Clerk user ID arrays for current student and qualified reviewer assignments, respectively. |
 | `student_reviewers`, `reviewers` | Server-derived Clerk user ID arrays for valid completed student and qualified reviews of the current revision, respectively. |
 | `contributor_names` | Server-maintained display labels keyed by Clerk user ID. Public credits link to the ID and show the saved display label. |
@@ -67,6 +68,8 @@ Division and section editor access uses explicit labels. Section scopes match th
 ### Credit and review history
 
 Authors receive cumulative credit for original content or substantial revisions; editors receive cumulative credit for editorial contributions. The same person can be an author and editor. The current assignments identify who is responsible for a workflow step. They do not establish completed contribution or review credit.
+
+The publication editor confirms the article’s weight for [author awards](../webapp/content/docs/guidelines/certificate-guideline.md#author-awards). Studio stores that assessment with the published revision and carries it into later drafts for reference. A weight or rationale change alone leaves the medical review fingerprint and the public article version unchanged. The published catalog carries the numeric weight, and the rationale stays in the editorial repository.
 
 A student reviewer must hold the Clerk role `student_reviewer` and be assigned to the article in `assigned_student_reviewers`. A qualified reviewer must hold the role `reviewer` and be assigned in `assigned_reviewers`. Both must be independent of the credited authors. A qualified reviewer may also be an editor if independent of the authors. Studio filters reviewer selection by role; the server validates new assignments and removes reviewer assignments when a reviewer becomes an author. The server authenticates the acting user and validates the assignment, role, independence, and current revision again when recording a review. Student reviewers confirm their own reviews. An editor or administrator may explicitly record confirmation received from an assigned qualified reviewer for that revision; the actual reviewer receives the review credit.
 

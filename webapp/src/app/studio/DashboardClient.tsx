@@ -11,6 +11,7 @@ import { buttonStyles } from '@/components/ui/Button';
 import { classNames } from '@/lib/classNames';
 import { ALL_ARTICLES, buildEditorialFolders, editorialFolderValues, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
 import { canEditEditorialMetadata, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from '@/lib/editorial-access';
+import { canUseCertificates } from '@/lib/certificate-policy';
 import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { useRecentArticlePaths } from './studio-history';
 import { useDashboardView, useDashboardScroll } from './dashboard-view';
@@ -263,6 +264,9 @@ export default function DashboardClient({ articles, publishedArticles, published
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+          {actor && canUseCertificates(actor.roles) && <Link href="/studio/certificates" prefetch={false} className={buttonStyles({ variant: 'secondary' })}>
+            Certificates
+          </Link>}
           {canManageUsers && <Link href="/studio/users" prefetch={false} className={buttonStyles({ variant: 'secondary' })}>
             <Users className="w-4 h-4" aria-hidden="true" /> Manage Users
           </Link>}

@@ -29,6 +29,13 @@ function redactSearchQuery(properties?: Record<string, unknown>) {
   }
 }
 
+function containsCertificateLink(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return /(?:\/|%2f)certificates(?:\/|%2f|%3f|%23|[?#]|$)/i.test(value);
+  }
+  return Boolean(value && typeof value === 'object' && Object.values(value).some(containsCertificateLink));
+}
+
 export function initializeAnalytics() {
   const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN || process.env.NEXT_PUBLIC_POSTHOG_KEY
   if (initialized || !projectToken || getAnalyticsConsent() !== 'granted') return
@@ -42,7 +49,8 @@ export function initializeAnalytics() {
       if (getAnalyticsConsent() === 'granted') posthog.opt_in_capturing({ captureEventName: false })
     },
     before_send: event => {
-      if (!event || getAnalyticsConsent() !== 'granted') return null
+      if (!event || getAnalyticsConsent() !== 'granted' ||
+          containsCertificateLink(window.location.pathname) || containsCertificateLink(event)) return null
       redactSearchQuery(event.properties)
       redactSearchQuery(event.$set)
       redactSearchQuery(event.$set_once)
