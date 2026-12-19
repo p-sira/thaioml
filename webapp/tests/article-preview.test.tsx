@@ -247,7 +247,7 @@ describe('Article abstract previews', () => {
     const second = screen.getByRole('link', { name: 'Second drug' });
     const plain = screen.getByRole('link', { name: 'Unmarked' });
     for (const link of [first, second, plain, screen.getByRole('link', { name: 'and' }), screen.getByRole('link', { name: 'tail' })]) {
-      expect(link).toHaveAttribute('href', destination);
+      expect(link).toHaveAttribute('href', '/studio/editorial/target?linked=1');
     }
     expect(first.querySelector('strong')).toHaveTextContent('First drug');
     expect(second.querySelector('strong')).toHaveTextContent('Second drug');

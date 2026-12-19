@@ -1,4 +1,4 @@
-const libraryOrigin = 'https://thaioml.org';
+export const libraryOrigin = 'https://thaioml.org';
 
 /** Only genuine library article destinations can have an abstract preview. */
 export function articlePreviewPath(href: string | undefined, currentPath: string): string | undefined {

@@ -16,7 +16,8 @@ import { remarkArticleTitle } from '@/lib/remark-article-title';
 import { rehypeArticleSections } from '@/lib/rehype-article-sections';
 import { flexiTableHandlers } from '@motolab/remark-flexi-table';
 import { remarkThaiOMLLinker } from '@/lib/remark-thaioml-linker';
-import { articlePreviewAttributes } from '@/lib/article-preview';
+import { articlePreviewAttributes, libraryOrigin } from '@/lib/article-preview';
+import { studioLinkedArticleHref } from '@/lib/studio-article-route';
 import { articleSlug, parseArticleImagePath } from '@/lib/article-media';
 import { figureTimeoutMs } from '@/lib/figure-loading';
 import type { TerminologyIndex } from '@/lib/terminology';
@@ -26,7 +27,6 @@ import ManagedArticleImage from '@/components/ArticleImage';
 import terminology from '../../../.source/terminology.json';
 import catalog from '../../../public/studio-articles.json';
 
-const origin = 'https://thaioml.org';
 const publishedArticles: readonly { path: string; data: { title: string; abstract?: string } }[] = catalog;
 const articles = new Map(publishedArticles.map(({ path, data: { title, abstract } }) => [`/${path.replace(/\.mdx?$/, '')}`, { title, abstract }]));
 
@@ -48,9 +48,9 @@ function safeUrl(value: string | undefined, path: string, image = false) {
   if (!value) return;
   if (!image && value.startsWith('#')) return value;
   try {
-    const url = new URL(value, origin + path);
+    const url = new URL(value, libraryOrigin + path);
     if (!['http:', 'https:', ...(image ? [] : ['mailto:', 'tel:'])].includes(url.protocol) || url.username || url.password) return;
-    return url.origin === origin ? `${url.pathname}${url.search}${url.hash}` : url.href;
+    return url.origin === libraryOrigin ? `${url.pathname}${url.search}${url.hash}` : url.href;
   } catch { return; }
 }
 
@@ -105,7 +105,8 @@ export default function ArticlePreview({ body, metadata, filePath, onPrintComple
       const data = articles.get(target);
       return data?.title ? { title: data.title, abstract: data.abstract } : undefined;
     });
-    return <a {...props} {...attributes} href={destination} target={destination?.startsWith('#') ? undefined : '_blank'} rel="noopener noreferrer" />;
+    const hrefInStudio = onPrintComplete ? destination : studioLinkedArticleHref(destination) ?? destination;
+    return <a {...props} {...attributes} href={hrefInStudio} target={destination?.startsWith('#') ? undefined : '_blank'} rel="noopener noreferrer" />;
   }
   function Image({ src, alt, title }: ComponentPropsWithoutRef<'img'>) {
     const destination = safeUrl(typeof src === 'string' ? src : undefined, path, true);

@@ -7,7 +7,7 @@ import { requireEditorialUser } from '@/lib/auth';
 import { ArticleInputError } from '@/lib/article-input-error';
 import { readArticleFrontmatter } from '@/lib/article-frontmatter';
 import { stringifyArticleDocument } from '@/lib/article-document';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { isArticleAssignedTo } from '@/lib/editorial';
 import { canEditEditorialMetadata, canOverrideEditorialStage, editorialActor, newEditorialArticleLabels } from '@/lib/editorial-access';
 import publications from '../../../../.source/article-publications.json';
@@ -56,11 +56,20 @@ export default async function EditorRoute({
   if (!filePath) notFound();
 
   const actor = editorialActor(user.id, user.publicMetadata);
-  const revising = resolvedSearchParams.revise === '1';
+  const followingLink = resolvedSearchParams.linked === '1';
+  const revising = !followingLink && resolvedSearchParams.revise === '1';
   const publishedPath = filePath.replace(/^editorial\//, 'articles/');
   const published = revising && hasEditorRole && publishedCatalog
     .find(article => article.path === publishedPath && canEditEditorialMetadata(article.data, actor));
   const unavailable = () => {
+    if (followingLink) {
+      const query = new URLSearchParams();
+      for (const [key, value] of Object.entries(resolvedSearchParams)) {
+        if (key === 'linked' || value === undefined) continue;
+        for (const item of Array.isArray(value) ? value : [value]) query.append(key, item);
+      }
+      redirect(`/${publishedPath.replace(/\.md$/, '')}${query.size ? `?${query}` : ''}`);
+    }
     if (!published) notFound();
     return (
       <main className="mx-auto max-w-xl space-y-4 p-8 text-foreground">
@@ -78,7 +87,7 @@ export default async function EditorRoute({
     if (!published || (error instanceof ArticleInputError && (error.httpStatus === 401 || error.httpStatus === 403))) throw error;
     return null;
   });
-  if (!source || source.forbidden) return unavailable();
+  if (!source || source.forbidden || (followingLink && (!source.isStaged || source.content === null))) return unavailable();
   const { sha, isStaged } = source;
   let content = source.content;
   

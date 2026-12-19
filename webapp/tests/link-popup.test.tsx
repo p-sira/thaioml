@@ -69,6 +69,8 @@ describe('Custom Link Popup and Dialog Components', () => {
 
   it.each([
     ['https://thaioml.org/test', 'https://thaioml.org/test', 'https://thaioml.org/test'],
+    ['/articles/helminths?view=summary#diagnosis', '/articles/helminths?view=summary#diagnosis', '/studio/editorial/helminths?view=summary&linked=1#diagnosis'],
+    ['https://example.org/articles/helminths', 'https://example.org/articles/helminths', 'https://example.org/articles/helminths'],
     ['snomed:38341003', '38341003', '/studio/concept/38341003'],
     ['snomed://38341003', '38341003', '/studio/concept/38341003'],
   ])('detects link hover for %s and allows editing or removing', (href, label, destination) => {

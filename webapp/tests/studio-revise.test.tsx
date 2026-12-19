@@ -13,7 +13,10 @@ jest.mock('@/lib/studio-github', () => ({ getMarkdownFile: jest.fn() }));
 jest.mock('@/components/cms/Editor', () => ({
   __esModule: true, default: ({ initialContent }: { initialContent: string }) => <div>{initialContent}</div>,
 }));
-jest.mock('next/navigation', () => ({ notFound: () => { throw new Error('Not found'); } }));
+jest.mock('next/navigation', () => ({
+  notFound: () => { throw new Error('Not found'); },
+  redirect: (url: string) => { throw new Error(`Redirect to ${url}`); },
+}));
 jest.mock('../public/studio-articles.json', () => [
   { path: 'articles/asthma.md', data: { title: 'Asthma', review_status: 'published', editorial_division: ['Medicine'] } },
 ]);
@@ -63,6 +66,26 @@ it('opens a revision when the private draft is accessible', async () => {
   render(await openArticle(revise));
   expect(screen.getByText(/Authorized draft/)).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Revision unavailable' })).not.toBeInTheDocument();
+});
+
+it('opens a linked draft by slug without a SNOMED ID', async () => {
+  jest.mocked(getMarkdownFile).mockResolvedValue({
+    content: '---\neditorial_division: [Medicine]\nreview_status: drafting\n---\nAuthorized draft',
+    sha: 'saved', isStaged: true, forbidden: false,
+  });
+  render(await openArticle({ linked: '1' }, 'helminths'));
+  expect(getMarkdownFile).toHaveBeenCalledWith('editorial/helminths.md');
+  expect(screen.getByText(/Authorized draft/)).toBeInTheDocument();
+});
+
+it.each([
+  unavailable,
+  { ...unavailable, forbidden: false },
+  { ...unavailable, forbidden: false, content: 'Published article', sha: 'published' },
+])('returns a linked article to the public URL when the draft is unavailable', async source => {
+  jest.mocked(getMarkdownFile).mockResolvedValue(source);
+  await expect(openArticle({ linked: '1', view: 'summary' }, 'helminths'))
+    .rejects.toThrow('Redirect to /articles/helminths?view=summary');
 });
 
 it.each([

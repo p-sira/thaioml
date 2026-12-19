@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Editor } from '@tiptap/react';
 import { snomedLinkId } from '@/lib/terminology';
+import { studioLinkedArticleHref } from '@/lib/studio-article-route';
 import {
   Link as LinkIcon,
   ExternalLink,
@@ -243,14 +244,16 @@ export default function LinkHoverPopup({
 
   const isSnomed = activeLink.href.toLowerCase().startsWith('snomed:');
   const snomedId = snomedLinkId(activeLink.href);
+  const linkedArticle = studioLinkedArticleHref(activeLink.href);
   const isWebUrl =
+    Boolean(linkedArticle) ||
     activeLink.href.startsWith('http://') ||
     activeLink.href.startsWith('https://') ||
     activeLink.href.startsWith('/');
 
   const externalUrl = isSnomed
     ? snomedId ? `/studio/concept/${snomedId}` : undefined
-    : activeLink.href;
+    : linkedArticle ?? activeLink.href;
 
   const handleCopy = async () => {
     try {
