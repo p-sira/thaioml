@@ -102,6 +102,7 @@ export function TermSearchForm({
       </div>}
       <form onSubmit={event => {
         event.preventDefault();
+        event.stopPropagation();
         void search();
       }} className="space-y-2">
         <label htmlFor="term-search-input" className="block text-xs font-medium">Medical term</label>

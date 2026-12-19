@@ -3,6 +3,9 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
 import ArticlePreview from '@/components/cms/ArticlePreview';
+import { articleInfoMarkdown } from '@/lib/article-info';
+import { citationGroups } from '@/lib/citations';
+import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { articlePreviewAttributes, articlePreviewPath } from '@/lib/article-preview';
 
 // The published corpus is not present in a clean CI checkout.
@@ -104,6 +107,34 @@ describe('Article abstract previews', () => {
     expect(note?.querySelector('strong')).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    view.unmount();
+  });
+
+  it('renders formatted notes with resolved terminology links and article-wide citations', async () => {
+    const note = '**Key** *tip* [Diabetes](snomed:73211009) [@note]\n<img src=x> [Unsafe](javascript:alert(1))';
+    const mark = articleInfoMarkdown('treatment', note, 'markdown');
+    const body = `| Note |\n| --- |\n| Teaching ${mark} |\n\nAn ordinary citation [@other].`;
+    const references = [{ id: 'other', text: 'Second in article' }, { id: 'note', text: 'First in article' }];
+    expect(citationGroups(body)).toEqual([['note'], ['other']]);
+    expect(explicitSnomedLinks(body)).toEqual([{ id: '73211009', label: 'Diabetes' }]);
+    const view = render(<ArticlePreview body={body} metadata={{ references }} filePath="articles/test.md" />);
+    const marker = screen.getByRole('button', { name: 'Treatment details' });
+    expect(marker).toHaveAttribute('aria-haspopup', 'dialog');
+    act(() => marker.focus());
+    fireEvent.click(marker);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Treatment details' }));
+    expect(dialog.getByText('Key').tagName).toBe('STRONG');
+    expect(dialog.getByText('tip').tagName).toBe('EM');
+    const snomed = dialog.getByRole('link', { name: 'Diabetes' });
+    expect(snomed.getAttribute('href')).toMatch(/^\/(?:stub\/73211009|articles\/)/);
+    expect(dialog.getByRole('link', { name: 'Reference 1' })).toHaveAttribute('href', '#reference-note');
+    expect(dialog.queryByRole('img')).toBeNull();
+    expect(dialog.queryByRole('link', { name: 'Unsafe' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Reference 2' })).toHaveAttribute('href', '#reference-other');
+    expect(view.container.querySelector('#reference-note a')).toHaveAttribute('href', '#marker-note-1');
+    await waitFor(() => expect(snomed).toHaveFocus());
+    fireEvent.keyDown(snomed, { key: 'Escape' });
+    await waitFor(() => expect(marker).toHaveFocus());
     view.unmount();
   });
 

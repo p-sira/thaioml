@@ -103,7 +103,9 @@ import {
   validateTreatmentDetailsRoundTrip,
   type TreatmentDetailsTarget,
 } from "./extensions/TreatmentDetails";
-import { normalizeTreatmentDetails } from "@/lib/treatment-details";
+import { escapeMarkerMarkdown, markerNoteCitationGroups, type MarkerNoteFormat } from "@/lib/marker-note";
+import MarkerNoteEditor, { MarkerNotePreview } from "./MarkerNoteEditor";
+import InlineFormatButtons from "./InlineFormatButtons";
 import { articleInfoKind, articleInfoMarkers, type ArticleInfoKind } from "@/lib/article-info";
 import ReferencesPanel from "./ReferencesPanel";
 import TermSearchDialog from "./TermSearchDialog";
@@ -183,8 +185,6 @@ import {
   Sparkles,
   ExternalLink,
   MessageSquare,
-  Bold,
-  Italic,
   Strikethrough,
   Code,
   FileInput,
@@ -212,6 +212,26 @@ import {
   Menu,
   Printer,
 } from "lucide-react";
+
+type MarkerDialog = {
+  doc: TiptapEditor["state"]["doc"];
+  range: Range;
+  kind: ArticleInfoKind;
+  explanation: string;
+  format?: MarkerNoteFormat;
+  legacyTreatment?: boolean;
+};
+
+function legacyTreatmentNote(target: TreatmentDetailsTarget): MarkerDialog {
+  return {
+    doc: target.doc,
+    range: target.range,
+    kind: "treatment",
+    explanation: escapeMarkerMarkdown(target.value.details) + "\n" + citationSyntax(target.value.referenceIds),
+    format: "markdown",
+    legacyTreatment: true,
+  };
+}
 
 const ArticlePreview = lazy(() => import("./ArticlePreview"));
 
@@ -658,16 +678,8 @@ export default function Editor({
   const [editingCitationIds, setEditingCitationIds] = useState<string[] | null>(
     null,
   );
-  const [infoDialog, setInfoDialog] = useState<{
-    doc: TiptapEditor["state"]["doc"];
-    range: Range;
-    kind: ArticleInfoKind;
-    explanation: string;
-  } | null>(null);
-  const [treatmentDialog, setTreatmentDialog] = useState<
-    (TreatmentDetailsTarget & { viewing?: boolean }) | null
-  >(null);
-  const [treatmentError, setTreatmentError] = useState("");
+  const [infoDialog, setInfoDialog] = useState<MarkerDialog | null>(null);
+  const [markerError, setMarkerError] = useState("");
   const [referenceFocusRequest, setReferenceFocusRequest] = useState(0);
   const referenceIdInput = useRef<HTMLInputElement>(null);
   const [termSearchOpen, setTermSearchOpen] = useState(false);
@@ -752,6 +764,7 @@ export default function Editor({
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorScrollRef = useRef<HTMLDivElement>(null);
   const markdownViewRef = useRef<MarkdownEditorView | null>(null);
+
   const onMarkdownViewChange = useCallback(
     (view: MarkdownEditorView | null) => {
       markdownViewRef.current = view;
@@ -897,10 +910,8 @@ export default function Editor({
     editor?.setEditable(canEditBody && richMode, false);
   }, [editor, canEditBody, richMode]);
 
-  const canEditTreatment =
-    canEditBody && richMode && !isLinking && !isSuggesting;
   useEffect(() => {
-    if (!editor || !richMode || treatmentDialog) return;
+    if (!editor || !richMode || infoDialog) return;
     const dom = editor.view.dom;
     const click = (event: MouseEvent) => {
       const marker =
@@ -915,18 +926,15 @@ export default function Editor({
       const target = treatmentDetailsTarget(editor, { from: to - 1, to });
       if (!target?.existing) return;
       event.preventDefault();
-      setTreatmentError("");
-      setTreatmentDialog({
-        ...target,
-        viewing: !canEditTreatment || !editor.isEditable,
-      });
+      setMarkerError("");
+      setInfoDialog(legacyTreatmentNote(target));
     };
     dom.addEventListener("click", click);
     return () => dom.removeEventListener("click", click);
-  }, [editor, richMode, canEditTreatment, treatmentDialog]);
+  }, [editor, richMode, infoDialog]);
 
   useEffect(() => {
-    if (!editor || !canEditTreatment || treatmentDialog) return;
+    if (!editor || !canEditBody || !richMode || infoDialog) return;
     const dom = editor.view.dom;
     const treatmentElement = (event: Event) =>
       event.target instanceof Element
@@ -940,8 +948,8 @@ export default function Editor({
       const to = editor!.view.posAtDOM(element, element.childNodes.length);
       const target = treatmentDetailsTarget(editor!, { from, to });
       if (!target?.existing) return false;
-      setTreatmentError("");
-      setTreatmentDialog(target);
+      setMarkerError("");
+      setInfoDialog(legacyTreatmentNote(target));
       return true;
     }
     function doubleClick(event: MouseEvent) {
@@ -1009,7 +1017,7 @@ export default function Editor({
       dom.removeEventListener("pointerup", pointerUp);
       dom.removeEventListener("pointercancel", cancelTap);
     };
-  }, [editor, canEditTreatment, treatmentDialog]);
+  }, [editor, canEditBody, richMode, infoDialog]);
 
   // Count open comments
   const openCommentsCount = useMemo(
@@ -1034,11 +1042,13 @@ export default function Editor({
         const kind = articleInfoKind(node.attrs.kind);
         if (!kind) return;
         e.preventDefault();
+        setMarkerError("");
         setInfoDialog({
           doc,
           range: { from, to: from + node.nodeSize },
           kind,
           explanation: node.attrs.explanation,
+          format: node.attrs.format ?? undefined,
         });
         return;
       }
@@ -1251,7 +1261,7 @@ export default function Editor({
     setActiveCommentId(null);
     citationRange.current = null;
     setEditingCitationIds(null);
-    setTreatmentDialog(null);
+    setInfoDialog(null);
     setSaveSuccess(false);
     setSaveError("");
   }
@@ -1297,8 +1307,7 @@ export default function Editor({
     !pendingComment &&
     !linkDialog &&
     !termSearchOpen &&
-    !infoDialog &&
-    !treatmentDialog;
+    !infoDialog;
 
   function importMarkdown({ data, content }: ArticleDocument) {
     if (!canImportMarkdown)
@@ -2445,6 +2454,14 @@ export default function Editor({
       articleInfoKind(selection.node.attrs.kind) === kind
         ? selection.node
         : null;
+    setMarkerError("");
+    if (kind === "treatment" && !existing) {
+      const target = treatmentDetailsTarget(editor, selection);
+      if (target?.existing) {
+        setInfoDialog(legacyTreatmentNote(target));
+        return;
+      }
+    }
     setInfoDialog({
       doc: editor.state.doc,
       range: existing
@@ -2452,74 +2469,46 @@ export default function Editor({
         : { from: selection.to, to: selection.to },
       kind,
       explanation: existing?.attrs.explanation ?? "",
+      format: existing?.attrs.format ?? undefined,
     });
   };
 
-  const handleTreatmentDetails = () => {
-    if (!canEditTreatment || !editor.isEditable) return;
-    const { from, to } = editor.state.selection;
-    const target = treatmentDetailsTarget(editor, { from, to });
-    if (!target) {
-      setMessageDialog({
-        title: "Select treatment text",
-        message:
-          "Select treatment text within one paragraph, or place the cursor inside existing treatment details.",
-      });
-      return;
-    }
-    setTreatmentError("");
-    setTreatmentDialog(target);
-  };
-
-  const treatmentReferences: ArticleReference[] = Array.isArray(
-    frontmatter.references,
-  )
-    ? frontmatter.references.filter(
-        (reference: ArticleReference) =>
-          reference && typeof reference.id === "string",
-      )
+  const markerReferences: ArticleReference[] = Array.isArray(frontmatter.references)
+    ? frontmatter.references.filter((reference: ArticleReference) => reference && typeof reference.id === "string")
     : [];
-  const treatmentReferenceNumbers = treatmentDialog?.viewing
-    ? numberReferences(treatmentReferences, citationGroups)
-    : undefined;
-  const applyTreatmentDetails = (remove = false) => {
-    if (
-      !treatmentDialog ||
-      treatmentDialog.viewing ||
-      !canEditTreatment ||
-      !editor.isEditable
-    )
-      return;
-    if (editor.state.doc !== treatmentDialog.doc) {
-      setTreatmentError(
-        "The article changed while this dialog was open. Close it and select the text again.",
-      );
-      return;
+  const markerGroups = infoDialog?.format ? markerNoteCitationGroups(infoDialog.explanation) : [];
+  const markerNumbers = infoDialog && canEditBody
+    ? numberReferences(markerReferences, editorEvidenceGroups(infoDialog.doc, {
+        ...infoDialog.range,
+        position: infoDialog.legacyTreatment ? infoDialog.range.to : infoDialog.range.from,
+        groups: markerGroups,
+      }))
+    : numberReferences(markerReferences, citationGroups);
+  const saveMarker = (remove = false) => {
+    if (!infoDialog || !canEditBody || !editor.isEditable || editor.state.doc !== infoDialog.doc) return;
+    const { range: { from, to }, kind, format, legacyTreatment } = infoDialog;
+    const explanation = infoDialog.explanation.trim();
+    if (!remove && !explanation) return;
+    if (!remove && format) {
+      const missing = [...new Set(markerGroups.flat())]
+        .filter(id => !markerReferences.some(reference => reference.id === id));
+      if (missing.length) {
+        setMarkerError(missing.map(id => `Missing reference: ${id}.`).join(" "));
+        return;
+      }
     }
-    try {
-      const type = editor.schema.marks.treatmentDetails;
-      const { from, to } = treatmentDialog.range;
-      const value = remove
-        ? null
-        : normalizeTreatmentDetails(treatmentDialog.value);
-      if (
-        value &&
-        value.referenceIds.some(
-          (id) => !treatmentReferences.some((reference) => reference.id === id),
-        )
-      )
-        throw new Error("Select existing article references.");
-      const tr = editor.state.tr.removeMark(from, to, type);
-      if (value) tr.addMark(from, to, type.create(value));
-      if (tr.docChanged) editor.view.dispatch(tr);
-      setTreatmentDialog(null);
-    } catch (error) {
-      setTreatmentError(
-        error instanceof Error
-          ? error.message
-          : "Unable to save treatment details.",
-      );
+    const tr = editor.state.tr;
+    if (legacyTreatment) tr.removeMark(from, to, editor.schema.marks.treatmentDetails);
+    if (remove) {
+      if (!legacyTreatment) tr.delete(from, to);
+    } else {
+      const marks = !legacyTreatment && from < to ? infoDialog.doc.nodeAt(from)?.marks : undefined;
+      const marker = editor.schema.nodes.articleInfo.create({ kind, explanation, format: format ?? null }, null, marks);
+      tr.replaceWith(legacyTreatment ? to : from, to, marker);
     }
+    if (tr.docChanged) editor.view.dispatch(tr);
+    setInfoDialog(null);
+    editor.commands.focus();
   };
 
   const handleEditLinkFromHover = (href: string, pos: number) => {
@@ -2877,30 +2866,13 @@ export default function Editor({
                   aria-label="Text formatting"
                   className="mr-1 flex flex-wrap items-center gap-1 border-r border-border pr-1"
                 >
-                  <button
-                    type="button"
-                    onClick={() => editor.chain().focus().toggleBold().run()}
-                    className={`p-1.5 rounded text-xs font-semibold transition ${
-                      editor.isActive("bold")
-                        ? "bg-border text-foreground-strong"
-                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                    }`}
-                    title="Bold (Ctrl+B)"
-                  >
-                    <Bold className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => editor.chain().focus().toggleItalic().run()}
-                    className={`p-1.5 rounded text-xs transition ${
-                      editor.isActive("italic")
-                        ? "bg-border text-foreground-strong"
-                        : "text-foreground-muted hover:text-foreground hover:bg-border/60"
-                    }`}
-                    title="Italic (Ctrl+I)"
-                  >
-                    <Italic className="w-4 h-4" />
-                  </button>
+                  <InlineFormatButtons
+                    showShortcuts
+                    bold={editor.isActive("bold")}
+                    italic={editor.isActive("italic")}
+                    onBold={() => editor.chain().focus().toggleBold().run()}
+                    onItalic={() => editor.chain().focus().toggleItalic().run()}
+                  />
                   <button
                     type="button"
                     onClick={() => editor.chain().focus().toggleStrike().run()}
@@ -3016,42 +2988,25 @@ export default function Editor({
                 </div>
 
                 <TableToolbar editor={editor} />
-                <button
-                  type="button"
-                  title="Insert / edit information marker"
-                  aria-label="Insert / edit information marker"
-                  aria-haspopup="dialog"
-                  className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
-                  disabled={editor.isActive("link") || editor.isActive("code")}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => handleArticleInfo("information")}
-                >
-                  <span aria-hidden="true" className="article-marker-icon" data-icon="information" />
-                </button>
-                <button
-                  type="button"
-                  title="Insert / edit mnemonic"
-                  aria-label="Insert / edit mnemonic"
-                  aria-haspopup="dialog"
-                  className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
-                  disabled={editor.isActive("link") || editor.isActive("code")}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => handleArticleInfo("mnemonic")}
-                >
-                  <span aria-hidden="true" className="article-marker-icon" data-icon="mnemonic" />
-                </button>
-                <button
-                  type="button"
-                  title="Add / edit treatment details"
-                  aria-label="Add / edit treatment details"
-                  aria-haspopup="dialog"
-                  className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
-                  disabled={!canEditTreatment}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={handleTreatmentDetails}
-                >
-                  <span aria-hidden="true" className="article-marker-icon" data-icon="treatment" />
-                </button>
+                {([
+                  ["information", "Insert / edit information marker"],
+                  ["mnemonic", "Insert / edit mnemonic"],
+                  ["treatment", "Insert / edit treatment marker"],
+                ] as const).map(([kind, label]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    aria-haspopup="dialog"
+                    className="p-1.5 rounded text-foreground-muted hover:bg-border/60 disabled:opacity-40"
+                    disabled={editor.isActive("link") || editor.isActive("code") || editor.isActive("heading")}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => handleArticleInfo(kind)}
+                  >
+                    <span aria-hidden="true" className="article-marker-icon" data-icon={kind} />
+                  </button>
+                ))}
                 <button
                   type="button"
                   title="Insert image"
@@ -3379,30 +3334,12 @@ export default function Editor({
                 disabled={!canEditBody}
                 className="flex items-center gap-1 disabled:opacity-50"
               >
-                <button
-                  type="button"
-                  onClick={() => editor.chain().focus().toggleBold().run()}
-                  className={`p-1.5 rounded transition ${
-                    editor.isActive("bold")
-                      ? "bg-border text-foreground-strong"
-                      : "hover:bg-border/60 text-foreground-muted hover:text-foreground"
-                  }`}
-                  title="Bold"
-                >
-                  <Bold className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => editor.chain().focus().toggleItalic().run()}
-                  className={`p-1.5 rounded transition ${
-                    editor.isActive("italic")
-                      ? "bg-border text-foreground-strong"
-                      : "hover:bg-border/60 text-foreground-muted hover:text-foreground"
-                  }`}
-                  title="Italic"
-                >
-                  <Italic className="w-3.5 h-3.5" />
-                </button>
+                <InlineFormatButtons
+                  bold={editor.isActive("bold")}
+                  italic={editor.isActive("italic")}
+                  onBold={() => editor.chain().focus().toggleBold().run()}
+                  onItalic={() => editor.chain().focus().toggleItalic().run()}
+                />
                 <button
                   type="button"
                   onClick={() => editor.chain().focus().toggleStrike().run()}
@@ -3703,270 +3640,40 @@ export default function Editor({
         )}
 
         {/* Custom Link Dialog replacing window.prompt */}
-        {treatmentDialog && (
-          <Modal
-            title="Treatment details"
-            onClose={() => setTreatmentDialog(null)}
-            closeOnOutside={false}
-          >
-            {treatmentDialog.viewing ? (
-              <div className="space-y-4 p-5">
-                <p className="break-words font-medium">
-                  {treatmentDialog.doc.textBetween(
-                    treatmentDialog.range.from,
-                    treatmentDialog.range.to,
-                  )}
-                </p>
-                <p className="whitespace-pre-wrap break-words">
-                  {treatmentDialog.value.details}
-                </p>
-                <div className="space-y-2">
-                  <p className="font-medium">References</p>
-                  {treatmentDialog.value.referenceIds.map((id) => {
-                    const reference = treatmentReferences.find(
-                      (reference) => reference.id === id,
-                    );
-                    const number = treatmentReferenceNumbers?.get(id);
-                    return (
-                      <p
-                        key={id}
-                        className="break-words text-sm text-foreground-muted"
-                      >
-                        {reference ? (
-                          <>
-                            <strong>[{number}]</strong> {reference.text}
-                          </>
-                        ) : (
-                          `Missing reference: ${id}`
-                        )}
-                      </p>
-                    );
-                  })}
-                </div>
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button
-                    type="button"
-                    onClick={() => setTreatmentDialog(null)}
-                  >
-                    Close
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <form
-                className="space-y-4 p-5"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  applyTreatmentDetails();
-                }}
-              >
-                <p className="break-words text-foreground-muted">
-                  {treatmentDialog.doc.textBetween(
-                    treatmentDialog.range.from,
-                    treatmentDialog.range.to,
-                  )}
-                </p>
-                <fieldset disabled={!canEditTreatment} className="space-y-4">
-                  <label className="block font-medium">
-                    Details
-                    <textarea
-                      data-dialog-focus
-                      required
-                      rows={6}
-                      maxLength={4000}
-                      className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-normal"
-                      value={treatmentDialog.value.details}
-                      onChange={(event) => {
-                        setTreatmentError("");
-                        setTreatmentDialog({
-                          ...treatmentDialog,
-                          value: {
-                            ...treatmentDialog.value,
-                            details: event.target.value,
-                          },
-                        });
-                      }}
-                    />
-                  </label>
-                  <fieldset className="space-y-2">
-                    <legend className="font-medium">
-                      References (required)
-                    </legend>
-                    {!treatmentReferences.length && (
-                      <p className="text-foreground-muted">
-                        Add references in the article&apos;s References panel
-                        first.
-                      </p>
-                    )}
-                    {treatmentReferences.map((reference) => (
-                      <label
-                        className="flex items-start gap-2"
-                        key={reference.id}
-                      >
-                        <input
-                          className="mt-1"
-                          type="checkbox"
-                          checked={treatmentDialog.value.referenceIds.includes(
-                            reference.id,
-                          )}
-                          onChange={(event) => {
-                            const ids = treatmentDialog.value.referenceIds;
-                            setTreatmentError("");
-                            setTreatmentDialog({
-                              ...treatmentDialog,
-                              value: {
-                                ...treatmentDialog.value,
-                                referenceIds: event.target.checked
-                                  ? [...ids, reference.id]
-                                  : ids.filter((id) => id !== reference.id),
-                              },
-                            });
-                          }}
-                        />
-                        <span className="min-w-0 break-words">
-                          <strong>{reference.id}</strong> — {reference.text}
-                        </span>
-                      </label>
-                    ))}
-                    {treatmentDialog.value.referenceIds
-                      .filter(
-                        (id) =>
-                          !treatmentReferences.some(
-                            (reference) => reference.id === id,
-                          ),
-                      )
-                      .map((id) => (
-                        <label className="flex items-center gap-2" key={id}>
-                          <input
-                            type="checkbox"
-                            checked
-                            onChange={() =>
-                              setTreatmentDialog({
-                                ...treatmentDialog,
-                                value: {
-                                  ...treatmentDialog.value,
-                                  referenceIds:
-                                    treatmentDialog.value.referenceIds.filter(
-                                      (value) => value !== id,
-                                    ),
-                                },
-                              })
-                            }
-                          />
-                          Missing reference: {id}
-                        </label>
-                      ))}
-                  </fieldset>
-                </fieldset>
-                {treatmentError && (
-                  <p role="alert" className="text-red-600">
-                    {treatmentError}
-                  </p>
-                )}
-                <div className="flex flex-wrap justify-end gap-2">
-                  {treatmentDialog.existing && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      disabled={!canEditTreatment}
-                      onClick={() => applyTreatmentDetails(true)}
-                    >
-                      Remove details
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setTreatmentDialog(null)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={
-                      !canEditTreatment ||
-                      !treatmentDialog.value.details.trim() ||
-                      !treatmentDialog.value.referenceIds.length ||
-                      treatmentDialog.value.referenceIds.some(
-                        (id) =>
-                          !treatmentReferences.some(
-                            (reference) => reference.id === id,
-                          ),
-                      )
-                    }
-                  >
-                    Apply details
-                  </Button>
-                </div>
-              </form>
-            )}
-          </Modal>
-        )}
         {infoDialog && (
           <Modal title={articleInfoMarkers[infoDialog.kind].label} onClose={() => setInfoDialog(null)}>
-            <form
-              className="space-y-4 p-5"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const explanation = infoDialog.explanation.trim();
-                if (
-                  !canEditBody ||
-                  !editor.isEditable ||
-                  !explanation ||
-                  editor.state.doc !== infoDialog.doc
-                ) return;
-                const { from, to } = infoDialog.range;
-                const marks = from < to
-                  ? infoDialog.doc.nodeAt(from)?.marks.map(mark => mark.toJSON())
-                  : undefined;
-                if (
-                  editor
-                    .chain()
-                    .focus()
-                    .insertContentAt(infoDialog.range, {
-                      type: "articleInfo",
-                      attrs: { kind: infoDialog.kind, explanation },
-                      marks,
-                    })
-                    .run()
-                )
-                  setInfoDialog(null);
-              }}
-            >
-              <label className="block font-medium">
-                {infoDialog.kind === "mnemonic" ? "Memory aid" : "Explanation"}
-                <textarea
-                  data-dialog-focus
-                  required
-                  readOnly={!canEditBody}
-                  rows={4}
-                  className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 font-normal"
-                  value={infoDialog.explanation}
-                  onChange={(event) =>
-                    setInfoDialog({
-                      ...infoDialog,
-                      explanation: event.target.value,
-                    })
-                  }
+            <form className="space-y-4 p-5" onSubmit={(event) => {
+              event.preventDefault();
+              saveMarker();
+            }}>
+              {canEditBody ? (
+                <MarkerNoteEditor
+                  label="Note"
+                  text={infoDialog.explanation}
+                  format={infoDialog.format}
+                  references={markerReferences}
+                  numbers={markerNumbers}
+                  onChange={(explanation, format) => {
+                    setMarkerError("");
+                    setInfoDialog({ ...infoDialog, explanation, format });
+                  }}
                 />
-              </label>
-              {editor.state.doc !== infoDialog.doc && (
-                <p role="alert">
-                  The article changed. Close this dialog and reopen the marker.
-                </p>
+              ) : (
+                <MarkerNotePreview text={infoDialog.explanation} format={infoDialog.format} numbers={markerNumbers} />
+              )}
+              {(markerError || editor.state.doc !== infoDialog.doc) && (
+                <p role="alert">{markerError || "The article changed. Close this dialog and reopen the marker."}</p>
               )}
               <div className="flex justify-end gap-2">
-                <Button variant="ghost" onClick={() => setInfoDialog(null)}>
+                {canEditBody && infoDialog.range.from < infoDialog.range.to && (
+                  <Button type="button" variant="ghost" disabled={editor.state.doc !== infoDialog.doc}
+                    onClick={() => saveMarker(true)}>Remove marker</Button>
+                )}
+                <Button type="button" variant="ghost" onClick={() => setInfoDialog(null)}>
                   {canEditBody ? "Cancel" : "Close"}
                 </Button>
                 {canEditBody && (
-                  <Button
-                    type="submit"
-                    disabled={
-                      !infoDialog.explanation.trim() ||
-                      editor.state.doc !== infoDialog.doc
-                    }
-                  >
+                  <Button type="submit" disabled={!infoDialog.explanation.trim() || editor.state.doc !== infoDialog.doc}>
                     Save marker
                   </Button>
                 )}

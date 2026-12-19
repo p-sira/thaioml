@@ -29,6 +29,20 @@ def test_media_exclusion_preserves_teaching_and_source_links():
     assert article_ai_text("Plain **medical** text.") == "Plain **medical** text."
 
 
+def test_shared_treatment_marker_keeps_teaching_text_and_optional_citations():
+    marker = (
+        '<span data-article-info="treatment" '
+        'data-info-text="**Review** [term](snomed:73211009) [@guide]&#10;After follow-up" '
+        'data-note-format="markdown">💊</span>'
+    )
+    assert article_ai_text(f"- Regimen{marker}.") == (
+        "- Regimen (Treatment details: Review term [@guide] After follow-up)."
+    )
+    assert article_ai_text(f"- Regimen{marker}.", include_treatment_details=False) == "- Regimen."
+    plain = '<span data-article-info="treatment" data-info-text="Check locally">💊</span>'
+    assert article_ai_text(f"Regimen{plain}.") == "Regimen (Treatment details: Check locally)."
+
+
 def test_media_exclusion_not_dependent_on_license_or_caption_spelling():
     body = (
         f'![Diagram \\] example]({IMAGE_PATH} "A \\"quoted\\" caption; CC BY 4.0")\n'

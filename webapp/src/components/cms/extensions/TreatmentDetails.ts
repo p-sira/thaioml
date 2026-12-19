@@ -4,6 +4,7 @@ import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { MarkdownMarkSpec, MarkdownStorage } from 'tiptap-markdown';
 import { normalizeTreatmentDetails, treatmentDetailsMarkdownOpening, type TreatmentDetails } from '@/lib/treatment-details';
+import { markerNoteCitationGroups } from '@/lib/marker-note';
 import { treatmentDetailsOccurrences } from '@/lib/citations';
 
 const markdown: MarkdownMarkSpec = {
@@ -123,10 +124,17 @@ export function treatmentDetailsSnapshot(doc: ProseMirrorNode) {
   return result;
 }
 
-export function editorEvidenceGroups(doc: ProseMirrorNode): string[][] {
-  const groups = treatmentDetailsSnapshot(doc).map(({ from, value }) => ({ from, ids: value.referenceIds }));
+export function editorEvidenceGroups(doc: ProseMirrorNode, replacement?: Range & { position: number; groups: string[][] }): string[][] {
+  const groups = replacement?.groups.map(ids => ({ from: replacement.position, ids })) ?? [];
+  const add = (from: number, ids: string[]) => {
+    if (!replacement || from < replacement.from || from >= replacement.to) groups.push({ from, ids });
+  };
+  for (const { from, value } of treatmentDetailsSnapshot(doc)) add(from, value.referenceIds);
   doc.descendants((node, from) => {
-    if (node.type.name === 'citation') groups.push({ from, ids: node.attrs.ids });
+    if (node.type.name === 'citation') add(from, node.attrs.ids);
+    if (node.type.name === 'articleInfo' && node.attrs.format === 'markdown') {
+      for (const ids of markerNoteCitationGroups(node.attrs.explanation)) add(from, ids);
+    }
   });
   return groups.sort((a, b) => a.from - b.from).map(({ ids }) => ids);
 }

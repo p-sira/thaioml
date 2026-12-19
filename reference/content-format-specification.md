@@ -102,7 +102,7 @@ Published articles and Studio Preview automatically render section headings (lev
 | Text color | `<span data-text-color="red">text</span>` |
 | Information marker | `<span data-article-info="information" data-info-text="Explanation.">i</span>` |
 | Mnemonic | `<span data-article-info="mnemonic" data-info-text="Memory aid.">⚡</span>` |
-| Treatment details | `<span data-treatment-details="Administration details" data-treatment-refs="guideline">drug or regimen</span>` |
+| Treatment marker | `<span data-article-info="treatment" data-info-text="Administration details.">💊</span>` |
 | Open comment | `<mark data-comment-id="comment_example">text</mark>` |
 | Resolved comment | `<mark data-comment-id="comment_example" data-resolved="true">text</mark>` |
 | Manual terminology link | `[Diabetes mellitus](snomed:73211009)` |
@@ -114,28 +114,23 @@ Published articles and Studio Preview automatically render section headings (lev
 
 Highlight colors: `amber`, `emerald`, `sky`, `purple`, `rose`, `accent`. Text colors: `default`, `muted`, `accent`, `blue`, `green`, `amber`, `red`, `purple`; `default` removes the color mark. Studio serializes corresponding theme classes as well as the data attributes. Escape comparison signs in inline HTML (`&lt;`, `&gt;`).
 
-### Information and mnemonic markers
+### Inline markers
 
-Store each marker as an inline span in a paragraph or table cell. The opening tag contains `data-article-info` followed by `data-info-text`. The explanation is plain text. Encode each line break as `&#10;` to keep the span on one Markdown line. Escape HTML attribute characters and table pipes, including `&#124;` for a literal pipe.
+Store each marker as an inline span in a paragraph or table cell. Follow `data-article-info` with `data-info-text`. Encode line breaks as `&#10;` and escape HTML attribute characters and table pipes, including `&#124;` for a literal pipe.
 
 | Marker | `data-article-info` | Span content |
 | --- | --- | --- |
 | Information | `information` | `i` |
 | Mnemonic | `mnemonic` | `⚡` |
+| Treatment | `treatment` | `💊` |
 
-Use Studio’s **Insert / edit information marker** and **Insert / edit mnemonic** buttons. Select an existing marker in the rich-text editor to open its note and edit it when you have body-edit permissions. In Preview and published articles, activating either marker opens its labeled note. Printed articles display the label and note inline.
+All three Studio controls open the same note editor. The toolbar inserts bold, italic, SNOMED links, and optional citations from the article's References panel. When using Markdown mode, append `data-note-format="markdown"` to enable those inline constructs within the note. For example, `<span data-article-info="mnemonic" data-info-text="**A** for A1c&#10;Source [@guideline]." data-note-format="markdown">⚡</span>`. Notes without that attribute are literal text. Citations in notes follow the article's first-citation order, count as uses of their references, and link to the same bibliography. SNOMED links use the article and stub destinations. Preview, published articles and print display the formatting.
 
-Existing `institution-dependent` and `additional-information` spans appear as **Information**. Studio preserves their stored values on Markdown round trips and writes `information` when an author saves the marker from its dialog.
+Select an existing marker in Studio to view, edit or remove its note. The existing `institution-dependent` and `additional-information` kinds appear as Information and are saved as `information` when edited. Keep indications, treatment selection, urgent dosing and timing, critical thresholds, contraindications and essential safety instructions visible in the teaching text.
 
-### Treatment details
+### Legacy treatment annotations
 
-Store treatment annotations as occurrence-specific inline spans, in one text block. The opening tag has exactly two attributes, in order: `data-treatment-details` and `data-treatment-refs`. Details are plain text (1–4000 characters after normalization), with LF line breaks encoded as `&#10;`. Escape HTML attribute characters and pipe delimiters (`&amp;`, `&quot;`, `&lt;`, `&gt;`, `&#124;`). Reference IDs use the same syntax as inline citations, separated by single spaces; at least one existing reference is required. Duplicate IDs are normalized to first occurrence. The selected text may include ordinary emphasis, bold and terminology links. Do not nest treatment marks, cross paragraph or table-cell boundaries, or use executable HTML in the details.
-
-In Studio, click or tap the pill marker to open its details and references. With body-edit permissions, the dialog lets you edit or remove the annotation. You can also select text and use **Add / edit treatment details** or double-click or double-tap marked text to edit it. Rich-mode save and Markdown import/export must preserve the selected text, details, formatting and references. All occurrence-specific annotations participate in the medical review fingerprint; modifying a detail or its evidence requires renewed review under existing rules. Treatment evidence participates in ordinary reference numbering and prevents deletion of a referenced source.
-
-Public rendering and Studio Preview use the same remark plugins to reconstruct the restricted span and preserve terminology autolinks. A small pill icon follows each marked occurrence in the public article, Studio Preview and rich-text editor. Hover, focus or activation opens one popup with the administration order first, inline terminology links resolved by the article's existing mappings, available concept abstracts and bibliography links. Authored details remain plain text; the renderer supplies validated link positions without changing storage. Unmarked links retain normal navigation. Printed articles expand details and show their reference numbers. Library keyword search and text-only RAG ingestion include the details. Auto Link uses them as context but only generates mappings for visible eligible phrases. No additional database field or API is required.
-
-Keep indications, treatment selection, urgent dosing and timing, critical thresholds, contraindications and essential safety instructions visible. Use annotations for routine administration and other useful source-supported details specific to the indication and patient population.
+Previously saved `<span data-treatment-details="Administration details" data-treatment-refs="guideline">drug or regimen</span>` annotations retain their selected text, plain-text details, terminology links, and bibliography references on reads and Markdown round trips. Studio opens them in the shared note editor. Saving an edit places a treatment marker after the original wording, preserves its inline formatting, and carries its existing references into the note as editable citations. Removing the note leaves the original wording in the article.
 
 ### Tables
 

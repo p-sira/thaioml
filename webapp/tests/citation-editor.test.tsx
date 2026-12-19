@@ -12,6 +12,7 @@ import { ArticleInfo, validateArticleInfoRoundTrip } from '@/components/cms/exte
 import { articleInfoMarkdown } from '@/lib/article-info';
 import Editor from '@/components/cms/Editor';
 import { saveMarkdownFile } from '@/app/actions/github';
+import { getSnomedSuggestion } from '@/app/actions/medical';
 
 describe('Citation editor integration', () => {
   it.each(['information', 'institution-dependent', 'additional-information', 'mnemonic'] as const)('preserves a %s marker across rich Markdown round trips', kind => {
@@ -33,13 +34,13 @@ describe('Citation editor integration', () => {
     const informationButton = await screen.findByRole('button', { name: 'Insert / edit information marker' });
     fireEvent.click(informationButton);
     const information = screen.getByRole('dialog', { name: 'Information' });
-    expect(information.querySelector('select')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Explanation'), { target: { value: explanation } });
+    expect(within(information).getByRole('combobox', { name: 'Insert citation' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: explanation } });
     fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert / edit mnemonic' }));
     expect(screen.getByRole('dialog', { name: 'Mnemonic' })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Memory aid'), { target: { value: memoryAid } });
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: memoryAid } });
     fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
 
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
@@ -47,6 +48,45 @@ describe('Citation editor integration', () => {
     const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content;
     expect(saved).toContain(articleInfoMarkdown('information', explanation));
     expect(saved).toContain(articleInfoMarkdown('mnemonic', memoryAid));
+  });
+
+  it.each([
+    ['information', 'Insert / edit information marker', 'Information'],
+    ['mnemonic', 'Insert / edit mnemonic', 'Mnemonic'],
+    ['treatment', 'Insert / edit treatment marker', 'Treatment details'],
+  ] as const)('inserts formatting, a SNOMED link and a citation into a %s marker', async (kind, action, label) => {
+    jest.mocked(getSnomedSuggestion).mockResolvedValue({
+      candidates: [{ id: '73211009', term: 'Diabetes mellitus', fsn: 'Diabetes mellitus (disorder)' }],
+    });
+    render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    const marker = within(screen.getByRole('dialog', { name: label }));
+    const note = marker.getByLabelText<HTMLTextAreaElement>('Note');
+    fireEvent.change(note, { target: { value: 'Key term' } });
+    note.setSelectionRange(0, 3);
+    fireEvent.click(marker.getByRole('button', { name: 'Bold' }));
+    expect(note).toHaveValue('**Key** term');
+    await waitFor(() => expect(note.selectionStart).toBe(2));
+    note.setSelectionRange(8, 12);
+    fireEvent.click(marker.getByRole('button', { name: 'Italic' }));
+    expect(note).toHaveValue('**Key** *term*');
+    await waitFor(() => expect(note.selectionStart).toBe(9));
+    note.setSelectionRange(note.value.length, note.value.length);
+    fireEvent.change(note, { target: { value: note.value + '\n' } });
+    fireEvent.click(marker.getByRole('button', { name: 'Insert SNOMED link' }));
+    const terminology = within(await screen.findByRole('dialog', { name: 'SNOMED CT search' }));
+    fireEvent.change(terminology.getByLabelText('Medical term'), { target: { value: 'Diabetes' } });
+    fireEvent.click(terminology.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(terminology.getByRole('button', { name: 'Insert term' })).toBeEnabled());
+    fireEvent.click(terminology.getByRole('button', { name: 'Insert term' }));
+    expect(note).toHaveValue('**Key** *term*\n[Diabetes mellitus](snomed:73211009)');
+    await waitFor(() => expect(note.selectionStart).toBe(note.value.length));
+    fireEvent.change(marker.getByRole('combobox', { name: 'Insert citation' }), { target: { value: 'b' } });
+    await act(async () => { fireEvent.click(marker.getByRole('button', { name: 'Save marker' })); });
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalledTimes(1));
+    const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content;
+    expect(saved).toContain(articleInfoMarkdown(kind, '**Key** *term*\n[Diabetes mellitus](snomed:73211009)[@b]', 'markdown'));
   });
 
   it('edits an existing institution-dependent note through the Information control', async () => {
@@ -62,7 +102,7 @@ describe('Citation editor integration', () => {
       });
     });
     fireEvent.click(button);
-    const explanation = screen.getByLabelText('Explanation');
+    const explanation = screen.getByLabelText('Note');
     expect(explanation).toHaveValue('Local policies may vary.');
     fireEvent.change(explanation, { target: { value: 'Follow the local policy.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
@@ -84,7 +124,7 @@ describe('Citation editor integration', () => {
     const markers = await screen.findAllByRole('button', { name: 'Information' });
     fireEvent.click(markers[1]);
     const information = within(screen.getByRole('dialog', { name: 'Information' }));
-    const explanation = information.getByLabelText('Explanation');
+    const explanation = information.getByLabelText('Note');
     expect(explanation).toHaveValue('Second note.');
     expect(explanation).toHaveFocus();
     fireEvent.change(explanation, { target: { value: 'Updated note.' } });
@@ -94,8 +134,8 @@ describe('Citation editor integration', () => {
     mnemonicMarker.focus();
     fireEvent.keyDown(mnemonicMarker, { key: 'Enter' });
     const memoryAid = within(screen.getByRole('dialog', { name: 'Mnemonic' }));
-    expect(memoryAid.getByLabelText('Memory aid')).toHaveValue('Original memory aid.');
-    fireEvent.change(memoryAid.getByLabelText('Memory aid'), { target: { value: 'Updated memory aid.' } });
+    expect(memoryAid.getByLabelText('Note')).toHaveValue('Original memory aid.');
+    fireEvent.change(memoryAid.getByLabelText('Note'), { target: { value: 'Updated memory aid.' } });
     fireEvent.click(memoryAid.getByRole('button', { name: 'Save marker' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));

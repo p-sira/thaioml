@@ -1,4 +1,7 @@
 import MarkdownIt from 'markdown-it';
+import type Token from 'markdown-it/lib/token';
+import { articleInfoAt } from './article-info';
+import { markerNoteTokens } from './marker-note';
 import { snomedLinkId } from './terminology';
 
 const parser = new MarkdownIt({ html: true });
@@ -7,10 +10,11 @@ const parser = new MarkdownIt({ html: true });
 export function explicitSnomedLinks(markdown: string): { id: string; label: string }[] {
   const links: { id: string; label: string }[] = [];
   const seen = new Set<string>();
-  for (const block of parser.parse(markdown, {})) {
-    const tokens = block.children ?? [];
+  function collect(tokens: Token[], allowMarkers: boolean) {
     for (let i = 0; i < tokens.length; i++) {
       const token = tokens[i];
+      const marker = allowMarkers ? articleInfoAt(tokens, i) : undefined;
+      if (marker?.format) collect(markerNoteTokens(marker.explanation), false);
       if (token.type !== 'link_open') continue;
       const id = snomedLinkId(token.attrGet('href') ?? '');
       if (!id) continue;
@@ -26,5 +30,6 @@ export function explicitSnomedLinks(markdown: string): { id: string; label: stri
       links.push({ id, label });
     }
   }
+  for (const block of parser.parse(markdown, {})) collect(block.children ?? [], true);
   return links;
 }

@@ -128,6 +128,7 @@ select.article-status option:disabled {
 /* Shared content link styling for the library and Studio. */
 .prose a,
 .article-preview-treatment a,
+.article-preview-abstract a,
 .article-preview-title a,
 .ProseMirror .editor-mapped-term {
   color: var(--md-link-fg-color);
@@ -142,6 +143,8 @@ select.article-status option:disabled {
 
 .prose a:hover,
 .prose a:focus-visible,
+.article-preview-abstract a:hover,
+.article-preview-abstract a:focus-visible,
 .article-preview-treatment a:hover,
 .article-preview-treatment a:focus-visible,
 .article-preview-title a:hover,
@@ -496,7 +499,7 @@ select.article-status option:disabled {
 :is(.article-info-marker[data-article-info="mnemonic"], .article-marker-icon[data-icon="mnemonic"]) {
   --article-marker-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z'/%3E%3C/svg%3E");
 }
-:is(.article-treatment-details, .article-treatment-marker, .article-marker-icon[data-icon="treatment"]) {
+:is(.article-info-marker[data-article-info="treatment"], .article-treatment-details, .article-treatment-marker, .article-marker-icon[data-icon="treatment"]) {
   --article-marker-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z'/%3E%3Cpath d='m8.5 8.5 7 7'/%3E%3C/svg%3E");
 }
 @media screen {
@@ -562,6 +565,10 @@ select.article-status option:disabled {
 .article-preview-actions a:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+
+.article-marker-note {
+  display: none;
 }
 
 .article-info-marker {
@@ -648,13 +655,24 @@ select.article-status option:disabled {
     font-size: 0;
     vertical-align: baseline;
   }
-  .article-page .article-info-marker::after {
+  .article-page .article-info-marker:not([data-note-format])::after {
     content: " (" attr(data-info-label) ": " attr(data-info-text) ")";
     font: 9pt/1.4 system-ui, sans-serif;
     white-space: pre-wrap;
   }
   .article-treatment-details {
     text-decoration: none;
+  }
+  .article-page .article-marker-note {
+    display: inline;
+    white-space: pre-wrap;
+    font: 9pt/1.4 system-ui, sans-serif;
+  }
+  .article-page .article-marker-note::before {
+    content: " (" attr(data-marker-note-label) ": ";
+  }
+  .article-page .article-marker-note::after {
+    content: ")";
   }
   .article-treatment-details::after {
     content: " (Treatment details: " attr(data-treatment-details) "; References: " attr(data-treatment-reference-numbers) ")";

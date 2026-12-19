@@ -35,6 +35,10 @@ _TREATMENT_MARK = re.compile(
     r'<span data-treatment-details="([^"<>\r\n]*)" '
     r'data-treatment-refs="([^"<>\r\n]*)">'
 )
+_TREATMENT_NOTE = re.compile(
+    r'<span data-article-info="treatment" data-info-text="([^"<>\r\n]*)"'
+    r'( data-note-format="markdown")?>'
+)
 _RESERVED_TREATMENT = re.compile(r"\bdata-treatment-(?:details|refs)\b", re.IGNORECASE)
 _REFERENCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 _CITATION = re.compile(
@@ -69,6 +73,13 @@ def _citation_inline(state: StateInline, silent: bool) -> bool:
 _MARKDOWN = MarkdownIt("default", {"html": True})
 _MARKDOWN.inline.ruler.at("html_inline", _positioned_html_inline)
 _MARKDOWN.inline.ruler.after("link", "thaioml_citation", _citation_inline)
+
+_NOTE_MARKDOWN = MarkdownIt("default", {"html": False})
+_NOTE_MARKDOWN.disable(["image", "autolink", "strikethrough"])
+_NOTE_MARKDOWN.validateLink = lambda url: bool(
+    re.fullmatch(r"snomed:(?://)?[0-9]+", url, re.I)
+)
+_NOTE_MARKDOWN.inline.ruler.after("link", "thaioml_citation", _citation_inline)
 
 # Index only text prepared by the current policy. Old, unfiltered chunks must
 # never be returned by a restored RAG service, even before reindexing.
@@ -126,13 +137,31 @@ def _treatment_text(mark: re.Match[str]) -> str:
     return f" (Treatment details: {text} [@{'; @'.join(refs)}])"
 
 
+def _treatment_note_text(mark: re.Match[str]) -> str:
+    note = _HTML_ENTITY.sub(_decode_entity, mark[1])
+    if _UNSUPPORTED_MEDIA.search(note):
+        raise ValueError("Unsupported article media syntax in AI input.")
+    if mark[2]:
+        inline = _NOTE_MARKDOWN.parseInline(note)[0].children or []
+        note = "".join(
+            "\n" if token.type in {"softbreak", "hardbreak"} else token.content
+            for token in inline
+        )
+    note = _RAW_HTML.sub(lambda match: escape(match.group(), quote=False), note)
+    return f" (Treatment details: {' '.join(note.split())})"
+
+
 def _inline_treatment_edits(
     token: Token, include_details: bool
 ) -> list[tuple[int, int, str]]:
     edits = []
     spans: list[tuple[str, int] | None] = []
     selected: list[str] = []
-    for child in token.children or []:
+    children = token.children or []
+    skip_through = -1
+    for index, child in enumerate(children):
+        if index <= skip_through:
+            continue
         active = any(span is not None for span in spans)
         if active:
             if child.type == "text":
@@ -151,6 +180,20 @@ def _inline_treatment_edits(
             continue
         source = child.content
         start, end = child.meta["source_range"]
+        note = _TREATMENT_NOTE.fullmatch(source)
+        if note and index + 2 < len(children):
+            symbol, closing = children[index + 1:index + 3]
+            if (
+                symbol.type == "text"
+                and symbol.content == "💊"
+                and closing.type == "html_inline"
+                and closing.content == "</span>"
+            ):
+                _, note_end = closing.meta["source_range"]
+                text = _treatment_note_text(note)
+                edits.append((start, note_end, text if include_details else ""))
+                skip_through = index + 2
+                continue
         mark = _TREATMENT_MARK.fullmatch(source)
         if mark:
             if active:
@@ -214,7 +257,7 @@ def _inline_source_offsets(
 
 
 def _expand_treatment_marks(body: str, include_details: bool) -> str:
-    if "data-treatment-" not in body.lower():
+    if "data-treatment-" not in body.lower() and 'data-article-info="treatment"' not in body:
         return body
     body = body.replace("\r\n", "\n").replace("\r", "\n")
     lines = body.split("\n")

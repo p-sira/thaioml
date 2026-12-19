@@ -1,3 +1,6 @@
+import { installCitationRule } from './citation-markdown-rule';
+import { articleInfoAt } from './article-info';
+import { markerNoteCitationGroups } from './marker-note';
 import { ArticleInputError } from './article-input-error';
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token';
@@ -11,51 +14,19 @@ export interface ArticleReference {
 }
 
 export const referenceIdPattern = treatmentReferenceIdPattern;
-const citationPattern = /^\[@([A-Za-z0-9][A-Za-z0-9_-]*)(?:\s*;\s*@[A-Za-z0-9][A-Za-z0-9_-]*)*\]/;
-const installedParsers = new WeakSet<MarkdownIt>();
-
-export function citationSyntax(ids: string[]): string {
-  return `[${ids.map(id => `@${id}`).join('; ')}]`;
-}
-
-/** Install once per parser; normal Markdown rules handle escapes, code and links. */
-export function installCitationRule(md: MarkdownIt) {
-  if (installedParsers.has(md)) return;
-  installedParsers.add(md);
-  md.inline.ruler.after('link', 'thaioml_citation', (state, silent) => {
-    // Link-label scanning must see balanced literal brackets, not a nested token.
-    if (silent) return false;
-    if ((state as typeof state & { linkLevel: number }).linkLevel > 0) return false;
-    const match = citationPattern.exec(state.src.slice(state.pos));
-    if (!match) return false;
-    const token = state.push('thaioml_citation', '', 0);
-    token.content = match[0];
-    token.meta = [...new Set(match[0].slice(1, -1).split(';').map(key => key.trim().slice(1)))];
-    state.pos += match[0].length;
-    return true;
-  });
-  // Image alt text is plain text, so citation-shaped text stays literal there.
-  md.core.ruler.after('inline', 'thaioml_citation_alt', state => {
-    const walk = (tokens: Token[], inImage = false) => {
-      for (const token of tokens) {
-        if (inImage && token.type === 'thaioml_citation') token.type = 'text';
-        if (token.children) walk(token.children, inImage || token.type === 'image');
-      }
-    };
-    walk(state.tokens);
-  });
-}
+export { citationSyntax, installCitationRule } from './citation-markdown-rule';
 
 export const citationMarkdown = new MarkdownIt({ html: true });
 installCitationRule(citationMarkdown);
 
 function scanEvidence(markdown: string) {
   const groups: string[][] = [];
+  const markerGroups: string[][] = [];
   const treatments: { text: string; value: TreatmentDetails }[] = [];
-  if (!markdown.includes('[@') && !/data-treatment-/i.test(markdown)) return { groups, treatments };
+  if (!markdown.includes('[@') && !/data-(?:treatment-|note-format)/i.test(markdown)) return { groups, markerGroups, treatments };
   const walk = (tokens: Token[]) => {
     const spans: { value?: TreatmentDetails; level: number; text: string }[] = [];
-    for (const token of tokens) {
+    for (const [index, token] of tokens.entries()) {
       if (token.type === 'thaioml_citation') groups.push(token.meta as string[]);
       const active = spans.find(span => span.value);
       if (active && token.type === 'text') active.text += token.content;
@@ -66,6 +37,12 @@ function scanEvidence(markdown: string) {
         const reserved = /\bdata-treatment-(?:details|refs)\b/i.test(token.content);
         const annotation = token.type === 'html_inline' ? parseTreatmentDetailsOpening(token.content) : undefined;
         if (reserved && !annotation) throw new ArticleInputError('Invalid treatment details mark.');
+        const information = articleInfoAt(tokens, index);
+        if (information?.format) {
+          const noteGroups = markerNoteCitationGroups(information.explanation);
+          groups.push(...noteGroups);
+          markerGroups.push(...noteGroups);
+        }
         if (annotation) {
           if (active) throw new ArticleInputError('Treatment details marks cannot be nested.');
           groups.push(annotation.referenceIds);
@@ -85,11 +62,15 @@ function scanEvidence(markdown: string) {
     if (spans.some(span => span.value)) throw new ArticleInputError('Unclosed treatment details mark.');
   };
   walk(citationMarkdown.parse(markdown, {}));
-  return { groups, treatments };
+  return { groups, markerGroups, treatments };
 }
 
 export function citationGroups(markdown: string): string[][] {
   return scanEvidence(markdown).groups;
+}
+
+export function markerReferenceGroups(markdown: string): string[][] {
+  return scanEvidence(markdown).markerGroups;
 }
 
 /** Check that every authored treatment mark survives the rendering pipeline. */

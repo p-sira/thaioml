@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { EditorView } from '@codemirror/view';
 import Editor from '@/components/cms/Editor';
 import { TreatmentDetailsMark, treatmentDetailsSnapshot, editorEvidenceGroups, validateTreatmentDetailsSource, validateTreatmentDetailsRoundTrip } from '@/components/cms/extensions/TreatmentDetails';
+import { articleInfoMarkdown } from '@/lib/article-info';
 import { treatmentDetailsMarkdownOpening } from '@/lib/treatment-details';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { saveMarkdownFile } from '@/app/actions/github';
@@ -44,77 +45,38 @@ it('preserves literal entity spellings and backslashes in details while decoding
   } finally { editor.destroy(); }
 });
 
-it('adds to selected text with a required existing source, saves and restores through Markdown mode', async () => {
-  render(<Editor isAuthor currentUser="user_writer" initialContent={article('Drug and **drug**. [@b]')} filePath="editorial/test.md" />);
-  const editor = editorDom().editor;
-  act(() => { editor.commands.setTextSelection({ from: 10, to: 14 }); });
-  fireEvent.click(screen.getByRole('button', { name: 'Add / edit treatment details' }));
+it('saves and restores a treatment marker with no selected text or citation', async () => {
+  render(<Editor isAuthor currentUser="user_writer" initialContent={stringifyArticleDocument('Drug and **drug**.', { title: 'Treatment', review_status: 'drafting', active_author: 'user_writer' })} filePath="editorial/test.md" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Insert / edit treatment marker' }));
   const modal = within(dialog());
-  fireEvent.change(modal.getByLabelText('Details'), { target: { value: details.details } });
-  expect(modal.getByRole('button', { name: 'Apply details' })).toBeDisabled();
-  fireEvent.click(modal.getByRole('checkbox', { name: /a.*First source/ }));
-  fireEvent.click(modal.getByRole('button', { name: 'Apply details' }));
-  expect(treatmentDetailsSnapshot(editor.state.doc)).toEqual([{ from: 10, to: 14, text: 'drug', value: details }]);
-  expect(editorEvidenceGroups(editor.state.doc)).toEqual([['a'], ['b']]);
-  expect(editorDom().querySelector('[data-citation-label]')).toHaveAttribute('data-citation-label', '[2]');
-  fireEvent.click(screen.getByRole('button', { name: 'References' }));
-  expect(screen.getByRole('button', { name: 'Delete a' })).toBeDisabled();
+  fireEvent.change(modal.getByLabelText('Note'), { target: { value: details.details } });
+  expect(modal.getByRole('button', { name: 'Save marker' })).toBeEnabled();
+  expect(modal.getByRole('combobox', { name: 'Insert citation' })).toBeDisabled();
+  await act(async () => { fireEvent.click(modal.getByRole('button', { name: 'Save marker' })); });
+  const marker = articleInfoMarkdown('treatment', details.details);
   fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
   const raw = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
-  expect(raw.state.doc.toString()).toContain(`Drug and ${mark('**drug**')}. [@b]`);
+  expect(raw.state.doc.toString()).toContain(marker);
   fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
-  expect(editorDom().querySelector('[data-treatment-details] strong')).toHaveTextContent('drug');
+  expect(editorDom().querySelector('[data-article-info="treatment"]')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
   await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalledTimes(1));
-  expect(parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content).toContain(mark('**drug**'));
+  expect(parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content).toContain(marker);
 });
 
-it('edits and removes only the double-clicked occurrence, retaining formatting', () => {
+it('upgrades one legacy occurrence, preserving its selected formatting and citation', async () => {
   render(<Editor isAuthor currentUser="user_writer" initialContent={article(`${mark('**Drug**')} then ${mark('**Drug**')}.`)} filePath="editorial/test.md" />);
   const editor = editorDom().editor;
-  const occurrences = () => editorDom().querySelectorAll('[data-treatment-details]');
-  fireEvent.doubleClick(occurrences()[1].querySelector('strong')!);
-  expect(within(dialog()).getByLabelText('Details')).toHaveValue(details.details);
-  const revised = { ...details, details: 'Revised second' };
-  fireEvent.change(within(dialog()).getByLabelText('Details'), { target: { value: revised.details } });
-  fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply details' }));
-  expect(markdown(editor)).toBe(`${mark('**Drug**')} then ${mark('**Drug**', revised)}.`);
-  fireEvent.doubleClick(occurrences()[1]);
-  fireEvent.click(within(dialog()).getByRole('button', { name: 'Remove details' }));
+  fireEvent.doubleClick(editorDom().querySelectorAll('[data-treatment-details]')[1].querySelector('strong')!);
+  const note = within(dialog()).getByLabelText<HTMLInputElement>('Note');
+  expect(note.value).toContain('[@a]');
+  fireEvent.change(note, { target: { value: 'Revised second\n[@a]' } });
+  await act(async () => { fireEvent.click(within(dialog()).getByRole('button', { name: 'Save marker' })); });
+  expect(markdown(editor)).toBe(`${mark('**Drug**')} then **Drug**${articleInfoMarkdown('treatment', 'Revised second\n[@a]', 'markdown')}.`);
+  expect(editorEvidenceGroups(editor.state.doc)).toEqual([['a'], ['a']]);
+  fireEvent.click(editorDom().querySelector('[data-article-info="treatment"]')!);
+  await act(async () => { fireEvent.click(within(dialog()).getByRole('button', { name: 'Remove marker' })); });
   expect(markdown(editor)).toBe(`${mark('**Drug**')} then **Drug**.`);
-  expect(occurrences()).toHaveLength(1);
-});
-
-it('creates an occurrence across formatting boundaries and edits it using the keyboard-accessible toolbar', () => {
-  render(<Editor isAuthor currentUser="user_writer" initialContent={article('**Before drug** and [dose after](https://example.com).')} filePath="editorial/test.md" />);
-  const editor = editorDom().editor;
-  const selected = 'drug and dose';
-  const start = editor.state.doc.textContent.indexOf(selected) + 1;
-  act(() => { editor.commands.setTextSelection({ from: start, to: start + selected.length }); });
-  const action = screen.getByRole('button', { name: 'Add / edit treatment details' });
-  action.focus();
-  fireEvent.click(action);
-  fireEvent.change(within(dialog()).getByLabelText('Details'), { target: { value: 'Dose according to guideline' } });
-  fireEvent.click(within(dialog()).getByRole('checkbox', { name: /a.*First source/ }));
-  fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply details' }));
-  const saved = markdown(editor);
-  expect(() => validateTreatmentDetailsRoundTrip(editor, saved)).not.toThrow();
-  const before = treatmentDetailsSnapshot(editor.state.doc);
-  act(() => { editor.commands.setContent(saved); });
-  // Markdown emphasis delimiters cannot enclose trailing whitespace. Visible
-  // emphasized words, link text/destination, and the selected range survive.
-  expect(treatmentDetailsSnapshot(editor.state.doc)).toEqual(before);
-  expect(editor.getText()).toBe('Before drug and dose after.');
-  expect(Array.from(editorDom().querySelectorAll('strong'), node => node.textContent?.trim())).toEqual(['Before', 'drug']);
-  expect(Array.from(editorDom().querySelectorAll('a'), node => node.getAttribute('href'))).toEqual(['https://example.com', 'https://example.com']);
-  act(() => { editor.commands.setTextSelection(start + 6); });
-  fireEvent.click(action);
-  expect(within(dialog()).getByText(selected)).toBeInTheDocument();
-  expect(within(dialog()).getByLabelText('Details')).toHaveValue('Dose according to guideline');
-  fireEvent.click(within(dialog()).getByRole('button', { name: 'Remove details' }));
-  expect(treatmentDetailsSnapshot(editor.state.doc)).toEqual([]);
-  expect(editor.getText()).toBe('Before drug and dose after.');
-  expect(editorDom().querySelector('a')).toHaveTextContent('dose after');
 });
 
 it('imports complete raw Markdown with treatment details and its new reference', async () => {
@@ -128,7 +90,7 @@ it('imports complete raw Markdown with treatment details and its new reference',
   expect(treatmentDetailsSnapshot(editorDom().editor.state.doc)[0].value).toEqual(imported);
   expect(editorDom().querySelector('[data-treatment-details] a')).toHaveAttribute('href', 'snomed:12345');
   fireEvent.doubleClick(editorDom().querySelector('[data-treatment-details] a')!);
-  expect(within(dialog()).getByRole('checkbox', { name: /new-guideline.*Imported source/ })).toBeChecked();
+  expect(within(dialog()).getByLabelText('Note')).toHaveValue('Imported dose\nFollow up\n[@new-guideline]');
   fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
   fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
   await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalledTimes(1));
@@ -151,25 +113,25 @@ it('recognizes double tap and rejects a stale selection', () => {
   pointer('pointerdown'); pointer('pointerup');
   expect(dialog()).toBeInTheDocument();
   act(() => { editor.commands.setContent('Changed article'); });
-  fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply details' }));
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Save marker' }));
   expect(within(dialog()).getByRole('alert')).toHaveTextContent('The article changed');
   expect(editor.getText()).toBe('Changed article');
 });
 
 it('does not allow readers to edit or remove a treatment mark', () => {
   render(<Editor isStudentReviewer currentUser="user_student" initialContent={article(mark('Drug'))} filePath="editorial/test.md" />);
-  expect(screen.getByRole('button', { name: 'Add / edit treatment details' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Insert / edit treatment marker' })).toBeDisabled();
   fireEvent.doubleClick(editorDom().querySelector('[data-treatment-details]')!);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Treatment details: Drug' }));
-  expect(within(dialog()).getByText('First source', { exact: false })).toBeInTheDocument();
-  expect(within(dialog()).queryByRole('button', { name: 'Edit details' })).not.toBeInTheDocument();
-  expect(within(dialog()).queryByRole('button', { name: 'Remove details' })).not.toBeInTheDocument();
+  expect(within(dialog()).getByLabelText('Marker note preview')).toHaveTextContent('[1]');
+  expect(within(dialog()).queryByRole('button', { name: 'Save marker' })).not.toBeInTheDocument();
+  expect(within(dialog()).queryByRole('button', { name: 'Remove marker' })).not.toBeInTheDocument();
   fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
   expect(markdown(editorDom().editor)).toBe(mark('Drug'));
 });
 
-it('opens the exact treatment marker for editing without changing the article on open', () => {
+it('opens the exact treatment marker for editing without changing the article on open', async () => {
   const first = { details: 'First dose', referenceIds: ['a'] };
   const second = { details: 'Second dose', referenceIds: ['b'] };
   const body = `${mark('**Drug** and dose', first)}${mark('Drug', second)}.`;
@@ -177,15 +139,15 @@ it('opens the exact treatment marker for editing without changing the article on
   const editor = editorDom().editor;
   const before = editor.state.doc;
   fireEvent.click(screen.getByRole('button', { name: 'Treatment details: Drug and dose' }));
-  expect(within(dialog()).getByLabelText('Details')).toHaveValue('First dose');
-  expect(within(dialog()).getByRole('checkbox', { name: /a.*First source/ })).toBeChecked();
+  expect(within(dialog()).getByLabelText('Note')).toHaveValue('First dose\n[@a]');
   expect(editor.state.doc).toBe(before);
   fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
   fireEvent.click(screen.getByRole('button', { name: 'Treatment details: Drug' }));
-  expect(within(dialog()).getByLabelText('Details')).toHaveValue('Second dose');
-  fireEvent.change(within(dialog()).getByLabelText('Details'), { target: { value: 'Revised dose' } });
-  fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply details' }));
-  expect(treatmentDetailsSnapshot(editor.state.doc).map(({ value }) => value.details)).toEqual(['First dose', 'Revised dose']);
+  expect(within(dialog()).getByLabelText('Note')).toHaveValue('Second dose\n[@b]');
+  fireEvent.change(within(dialog()).getByLabelText('Note'), { target: { value: 'Revised dose' } });
+  await act(async () => { fireEvent.click(within(dialog()).getByRole('button', { name: 'Save marker' })); });
+  expect(treatmentDetailsSnapshot(editor.state.doc).map(({ value }) => value.details)).toEqual(['First dose']);
+  expect(markdown(editor)).toContain(articleInfoMarkdown('treatment', 'Revised dose', 'markdown'));
 });
 
 const malformedMarks = [

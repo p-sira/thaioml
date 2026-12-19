@@ -62,21 +62,23 @@ Preserve supporting study-level numerical and methodological details (effect est
 - Identify the outcome, study or population, effect measure, adjustment status, and uncertainty as applicable. Preserve exact values and retain uncertainty and qualifiers that materially change interpretation in the main text.
 - Evidence groups are part of the article's public teaching content and require citations. Do not rely on citations alone to preserve numerical details or hide essential clinical decisions in these groups.
 
-### Information markers
+### Information, mnemonic and treatment markers
 
-Use the inline information marker in Studio for short contextual qualifications. Select the standardized **Institution dependent** category when reviewed guidance supports a practice but local policies may differ. Keep the clinical decision and its citations in the main text; use the marker for the explanation, not for essential thresholds, doses or instructions. In Markdown, the equivalent is `<span data-article-info="institution-dependent" data-info-text="Explanation.">i</span>`.
+Use **Insert / edit information marker** in Studio for a short note, such as background, a clarification, or an explanation of how local policies can vary. In Markdown, use `<span data-article-info="information" data-info-text="Explanation.">i</span>`.
 
-Select an existing information or mnemonic marker in the rich-text editor to edit its note.
+Use **Insert / edit mnemonic** for a memory aid. Readers select the lightning bolt to see it. In Markdown, use `<span data-article-info="mnemonic" data-info-text="Memory aid.">⚡</span>`.
+
+Use **Insert / edit treatment marker** for concise administration notes. Readers select the pill icon to see the note. In Markdown, use `<span data-article-info="treatment" data-info-text="Administration details.">💊</span>`.
+
+Select any existing marker in the rich-text editor to edit its note. All three use the same toolbar for bold, italic, SNOMED links and citations. Citations are optional and use sources already listed in the article. Keep clinical decisions, essential thresholds, doses and instructions in the main text.
 
 ### Treatment details
 
-Select a drug, combination regimen or procedure in the teaching text and use **Add / edit treatment details** in Studio. Enter concise, self-contained administration instructions in the form of a medication order and select at least one supporting reference from the article. Click or tap the pill marker in the rich-text editor to open its details and references. With editing access, you can revise or remove the annotation from that dialog. You can also double-click or double-tap the marked text to edit it. The same drug can have different annotations for different indications. Keep ordinary terminology links: mapped drug names are linked inline in the public popup, alongside available concept abstracts and source links.
-
-Name each drug explicitly, in the order: drug, dose, route, meal timing, time of day, frequency, duration (e.g., omeprazole 20 mg PO AC AM once daily for 4–8 weeks; take 30–60 minutes before breakfast). Include only timing and other instructions supported by authoritative guidance for the relevant population. Include preparation or routine monitoring when useful. Put each separately administered drug on its own line, keep fixed-dose products together, and label alternatives or sequences clearly. Distinguish Thai recommendations from international guidance when they differ. Keep treatment selection, indications, critical thresholds, urgent treatment instructions, contraindications and essential safety precautions visible in the main text, even if repeated in the annotation. Specify population and regimen context; do not imply a universal dose or add dosing indiscriminately. Use plain text; the printed article includes these details.
+Name each drug explicitly, in the order: drug, dose, route, meal timing, time of day, frequency, duration (e.g., omeprazole 20 mg PO AC AM once daily for 4–8 weeks; take 30–60 minutes before breakfast). Include only timing and other instructions supported by authoritative guidance for the relevant population. Include preparation or routine monitoring when useful. Put each separately administered drug on its own line, keep fixed-dose products together, and label alternatives or sequences clearly. Distinguish Thai recommendations from international guidance when they differ. Keep treatment selection, indications, critical thresholds, urgent treatment instructions, contraindications and essential safety precautions visible in the main text, even if repeated in the annotation. Specify population and regimen context; do not imply a universal dose or add dosing indiscriminately. The printed article includes these details.
 
 Use familiar medication-order shorthand (PO, IV, IM, AC, PC, AM, PM, HS, BID, TID, QID, PRN) where its meaning is unambiguous and permitted by local policy. Link abbreviations to their verified terminology concepts with case-sensitive mappings. Write **once daily** or **daily** in full; never use OD or QD for this frequency. Retain exact hourly intervals, meal timing, and PRN limits. Specify evening when PM would be too broad. Do not substitute HS for an instruction that specifies the evening rather than bedtime, or PC for administration with food. Write terms in full when ambiguity or local prescribing policy requires it.
 
-For Markdown mode, the occurrence-specific format is `<span data-treatment-details="Administration details" data-treatment-refs="source-id">drug or regimen</span>`. Reference IDs must already exist in the article's reference list. Encode line breaks as `&#10;` and escape attribute characters. Avoid nesting treatment marks or including essential clinical instructions only in a popup.
+In Markdown mode, add `data-note-format="markdown"` after `data-info-text` to enable formatting. Encode line breaks as `&#10;` and escape HTML attribute characters.
 
 ### Examples
 

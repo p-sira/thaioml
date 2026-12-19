@@ -5,6 +5,17 @@ import { delegate, type Instance, type Props, type ReferenceElement } from 'tipp
 import 'tippy.js/dist/tippy.css';
 
 const treatmentMark = '[data-treatment-details][data-treatment-refs]';
+const infoMark = 'button[data-article-info][data-info-text]';
+const richInfoMark = `${infoMark}[data-note-format="markdown"]`;
+const interactiveMarker = `${treatmentMark}, ${richInfoMark}`;
+
+function markerNote(source: Element | null, className: string) {
+  if (!source?.matches('.article-marker-note')) return;
+  const note = document.createElement('p');
+  note.className = className + ' whitespace-pre-wrap';
+  note.append(...Array.from(source.childNodes, child => child.cloneNode(true)));
+  return note;
+}
 
 function treatmentLinks(reference: Element) {
   return [...reference.querySelectorAll<HTMLAnchorElement>('a[href]:not([data-reference-preview])')];
@@ -116,13 +127,15 @@ export default function ArticleAbstractPreviews({ children, className }: {
     if (!container.current) return;
     const article = container.current;
     let active: Instance | undefined;
-    let pinnedTreatment: Instance | undefined;
+    let pinnedMarker: Instance | undefined;
     let focusRequested: Element | undefined;
-    let treatmentOrigin: HTMLElement | undefined;
-    const focusTreatment = (instance: Instance) => {
+    let markerOrigin: HTMLElement | undefined;
+    const focusMarker = (instance: Instance) => {
       focusRequested = undefined;
-      const target = instance.popper.querySelector<HTMLElement>('.article-preview-treatment a, .article-preview-title a, .article-preview-actions a');
-      target?.focus();
+      const dialog = instance.popper.querySelector<HTMLElement>('[role="dialog"]');
+      if (dialog) dialog.tabIndex = -1;
+      const link = dialog?.querySelector<HTMLElement>('a[href]');
+      (link ?? dialog)?.focus();
     };
     const options: Partial<Props> = {
       theme: 'article-abstract',
@@ -148,7 +161,9 @@ export default function ArticleAbstractPreviews({ children, className }: {
         if (explanation !== null) abstract.classList.add('whitespace-pre-wrap');
         abstract.textContent = explanation ?? reference.getAttribute('data-reference-preview') ?? reference.getAttribute('data-article-abstract') ?? '';
         content.append(title);
-        if (abstract.textContent) content.append(abstract);
+        const formatted = explanation !== null && markerNote(reference.nextElementSibling, 'article-preview-abstract');
+        if (formatted) content.append(formatted);
+        else if (abstract.textContent) content.append(abstract);
         return content;
       },
       onShow(instance) {
@@ -163,29 +178,40 @@ export default function ArticleAbstractPreviews({ children, className }: {
       ...options, target: `:is(a[data-article-abstract], a[data-reference-preview], a[data-terminology-label]):not(${treatmentMark} a)`,
     });
     const information = delegate(container.current, {
-      ...options, target: 'button[data-article-info][data-info-text]',
+      ...options, target: `${infoMark}:not([data-note-format])`,
       trigger: 'mouseenter focus click', touch: true, delay: [150, 100],
     });
-    const treatments = delegate(article, {
-      ...options, target: treatmentMark,
-      trigger: 'mouseenter focusin click', touch: true, delay: [150, 100],
+    const markerOptions: Partial<Props> = {
+      ...options,
+      touch: true, delay: [150, 100],
       role: 'dialog', aria: { content: null, expanded: false },
+      onShown(instance) {
+        if (focusRequested === instance.reference) focusMarker(instance);
+      },
+      onHidden(instance) {
+        options.onHidden?.(instance);
+        if (pinnedMarker === instance) pinnedMarker = undefined;
+        if (focusRequested === instance.reference) focusRequested = undefined;
+      },
+    };
+    const formattedInformation = delegate(article, {
+      ...markerOptions, target: richInfoMark, trigger: 'mouseenter focus click',
+      onShow(instance) {
+        options.onShow?.(instance);
+        instance.popper.querySelector('[role="dialog"]')?.setAttribute('aria-label',
+          instance.reference.getAttribute('data-info-label') ?? 'Marker note');
+      },
+    });
+    const treatments = delegate(article, {
+      ...markerOptions, target: treatmentMark, trigger: 'mouseenter focusin click',
       content: reference => treatmentContent(reference, article),
       onShow(instance) {
         options.onShow?.(instance);
         instance.setContent(treatmentContent(instance.reference, article));
         instance.popper.querySelector('[role="dialog"]')?.setAttribute('aria-label', 'Treatment details');
         const focused = document.activeElement;
-        if (focused instanceof HTMLElement && instance.reference.contains(focused)) treatmentOrigin = focused;
-        else if (focusRequested !== instance.reference) treatmentOrigin = undefined;
-      },
-      onShown(instance) {
-        if (focusRequested === instance.reference) focusTreatment(instance);
-      },
-      onHidden(instance) {
-        options.onHidden?.(instance);
-        if (pinnedTreatment === instance) pinnedTreatment = undefined;
-        if (focusRequested === instance.reference) focusRequested = undefined;
+        if (focused instanceof HTMLElement && instance.reference.contains(focused)) markerOrigin = focused;
+        else if (focusRequested !== instance.reference) markerOrigin = undefined;
       },
     });
     // Auto-links are resolved after the remark mark is reconstructed. Only
@@ -211,9 +237,9 @@ export default function ArticleAbstractPreviews({ children, className }: {
     prepareTreatmentTargets();
     const observer = new MutationObserver(prepareTreatmentTargets);
     observer.observe(article, { childList: true, subtree: true });
-    const activateTreatment = (event: MouseEvent) => {
+    const activateMarker = (event: MouseEvent) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const target = event.target instanceof Element ? event.target.closest<HTMLElement>(treatmentMark) : null;
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>(interactiveMarker) : null;
       if (!target) return;
       const instance = (target as ReferenceElement)._tippy;
       if (!instance) return;
@@ -221,20 +247,20 @@ export default function ArticleAbstractPreviews({ children, className }: {
       // Native focus/hover and click may schedule competing Tippy updates.
       // Resolve an explicit activation immediately, including after Escape.
       instance.clearDelayTimeouts();
-      if (pinnedTreatment === instance && instance.state.isVisible && event.detail !== 0) {
+      if (pinnedMarker === instance && instance.state.isVisible && event.detail !== 0) {
         instance.hide();
         return;
       }
-      pinnedTreatment = instance;
+      pinnedMarker = instance;
       if (event.detail === 0) {
         const origin = event.target instanceof Element ? event.target.closest<HTMLElement>('a[href], [role="button"]') : null;
-        treatmentOrigin = origin ?? target;
+        markerOrigin = origin ?? target;
         focusRequested = target;
       }
       instance.show();
-      if (focusRequested === target && instance.state.isShown) focusTreatment(instance);
+      if (focusRequested === target && instance.state.isShown) focusMarker(instance);
     };
-    const activateTreatmentKey = (event: KeyboardEvent) => {
+    const activateLegacyTreatmentKey = (event: KeyboardEvent) => {
       const target = event.target;
       if (!(target instanceof HTMLElement) || !target.matches(`${treatmentMark}[role="button"]`)) return;
       if (event.key === 'Enter' || event.key === ' ') {
@@ -242,12 +268,12 @@ export default function ArticleAbstractPreviews({ children, className }: {
         target.click();
       }
     };
-    article.addEventListener('click', activateTreatment);
-    article.addEventListener('keydown', activateTreatmentKey);
+    article.addEventListener('click', activateMarker);
+    article.addEventListener('keydown', activateLegacyTreatmentKey);
     const dismiss = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !active) return;
       const instance = active;
-      if (instance.reference.matches(treatmentMark) && instance.popper.contains(document.activeElement)) treatmentOrigin?.focus();
+      if (instance.reference.matches(interactiveMarker) && instance.popper.contains(document.activeElement)) markerOrigin?.focus();
       // Restoring focus to the reference must not schedule a new popup.
       instance.clearDelayTimeouts();
       instance.hide();
@@ -305,11 +331,12 @@ export default function ArticleAbstractPreviews({ children, className }: {
       window.removeEventListener('hashchange', revealHash);
       window.removeEventListener('beforeprint', beforePrint);
       window.removeEventListener('afterprint', afterPrint);
-      article.removeEventListener('click', activateTreatment);
-      article.removeEventListener('keydown', activateTreatmentKey);
+      article.removeEventListener('click', activateMarker);
+      article.removeEventListener('keydown', activateLegacyTreatmentKey);
       observer.disconnect();
       previews.destroy();
       information.destroy();
+      formattedInformation.destroy();
       treatments.destroy();
     };
   }, []);

@@ -2,6 +2,7 @@ import type { Emphasis, PhrasingContent, Root } from 'mdast';
 import type { Plugin } from 'unified';
 import { SKIP, visit } from 'unist-util-visit';
 import { articleInfoMarkers, parseArticleInfoOpening } from './article-info';
+import { markerNoteContent } from './marker-note';
 import { parseTreatmentDetailsOpening } from './treatment-details';
 
 const highlightColors = new Set(['amber', 'emerald', 'sky', 'purple', 'rose', 'accent']);
@@ -55,6 +56,16 @@ function linkRuns(children: PhrasingContent[]): LinkRun[] {
   return runs;
 }
 
+function markerNote(source: string, label: string): Emphasis {
+  return {
+    type: 'emphasis',
+    data: { hName: 'span', hProperties: {
+      className: ['article-marker-note'], 'data-marker-note-label': label,
+    } },
+    children: markerNoteContent(source, 'markdown'),
+  };
+}
+
 /** Restore supported inline formatting without enabling raw HTML or MDX. */
 export const remarkArticleMarks: Plugin<[], Root> = () => tree => {
   visit(tree, node => {
@@ -68,15 +79,21 @@ export const remarkArticleMarks: Plugin<[], Root> = () => tree => {
       const marker = info && articleInfoMarkers[info.kind];
       const symbol = children[i + 1];
       const end = children[i + 2];
-      if (info && marker && symbol?.type === 'text' && symbol.value === marker.symbol && end?.type === 'html' && end.value === '</span>' && ['paragraph', 'tableCell'].includes(node.type)) {
-        children.splice(i, 3, {
+      if (info && marker && symbol?.type === 'text' && symbol.value === marker.symbol && end?.type === 'html' && end.value === '</span>' && ['paragraph', 'tableCell', 'strong', 'emphasis', 'delete'].includes(node.type)) {
+        const button: PhrasingContent = {
           type: 'inlineCode',
           data: { hName: 'button', hProperties: {
             type: 'button', className: ['article-info-marker'], 'aria-label': marker.label,
             'data-article-info': info.kind, 'data-info-label': marker.label, 'data-info-text': info.explanation,
+            ...(info.format && { 'data-note-format': info.format, 'aria-haspopup': 'dialog' }),
           } },
           value: marker.symbol,
-        });
+        };
+        children.splice(i, 3, info.format ? {
+          type: 'emphasis',
+          data: { hName: 'span', hProperties: { 'data-marker-note-owner': true } },
+          children: [button, markerNote(info.explanation, marker.label)],
+        } : button);
         continue;
       }
       const opening = /^<(mark|span)(\s[^]*?)?>$/i.exec(child.value);
