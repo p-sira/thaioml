@@ -270,19 +270,41 @@ describe('Studio Markdown tables', () => {
     expect(matter(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content).toBe(matter(initial).content);
   });
 
-  it('inserts a table through Studio, adds a row and saves GFM instead of raw HTML', async () => {
+  it('inserts a table through Studio and saves multiline header and body cells', async () => {
     const initial = matter.stringify('Existing prose.\n', { title: 'Tables', review_status: 'drafting', active_author: 'user_writer' });
     render(<Editor initialContent={initial} filePath="editorial/table.md" isAuthor currentUser="user_writer" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Insert table' }));
     await waitFor(() => expect(document.querySelectorAll('.ProseMirror th')).toHaveLength(3));
     fireEvent.click(await screen.findByRole('button', { name: 'Add row below' }));
     await waitFor(() => expect(document.querySelectorAll('.ProseMirror tr')).toHaveLength(4));
+    const dom = document.querySelector('.ProseMirror')!;
+    const editor = (dom as HTMLElement & { editor: TiptapEditor }).editor;
+    act(() => {
+      editor.commands.setTextSelection(firstCell(editor, true));
+      editor.commands.insertContent('Header');
+      fireEvent.keyDown(dom, { key: 'Enter' });
+      editor.commands.insertContent('continued');
+      editor.commands.setTextSelection(firstCell(editor));
+      editor.commands.insertContent('First');
+      fireEvent.keyDown(dom, { key: 'Enter' });
+      fireEvent.keyDown(dom, { key: 'Enter', shiftKey: true });
+      editor.commands.insertContent('Last');
+      fireEvent.keyDown(dom, { key: 'Enter' });
+      const from = firstCell(editor);
+      editor.commands.setTextSelection({ from, to: editor.state.doc.resolve(from).end() });
+      editor.commands.setBold();
+    });
+    const editedTable = tableSnapshot(editor.state.doc);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalled());
     const saved = matter(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content;
+    expect(saved).toContain('| Header<br>continued |');
+    expect(saved).toContain('| **First<br><br>Last<br>** |');
     expect(saved).toContain('| --- | --- | --- |');
     expect(saved).not.toContain('<table');
     expect(saved).toContain('Existing prose.');
+    act(() => { editor.commands.setContent(saved); });
+    expect(tableSnapshot(editor.state.doc)).toEqual(editedTable);
   });
 
   it('locks table insertion for a reviewer', async () => {

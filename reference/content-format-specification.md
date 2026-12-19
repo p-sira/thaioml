@@ -137,6 +137,8 @@ Previously saved `<span data-treatment-details="Administration details" data-tre
 
 ### Tables
 
+Press Enter inside a Studio table cell to add a line break. Studio stores each break as `<br>` within the same Markdown row, and Preview and public articles display it on a new line.
+
 Use pipe tables with an optional single header row, a rectangular grid and one paragraph per cell. Start with the delimiter row for a headerless table, such as a spatial grid. Inline formatting, SNOMED links, citations, literal escaped pipes and column alignment are supported. Ordinary tables use GFM syntax; headerless tables and merged cells use MultiMarkdown syntax. Consecutive closing pipes (`||`) extend a cell across columns, and `^^` continues the cell above into the next body row. Keep a space between pipes for an ordinary empty cell. In Studio, use Markdown mode to create a grid without header cells. Select adjacent cells and use Merge cells or Split cell; vertical merges cannot cross the header/body boundary. When merging populated cells, their paragraphs are joined with line breaks. Complex HTML tables and multiple block elements per cell remain unsupported. Studio blocks saves of changed bodies when a table cannot be serialized and parsed back without changing its structure or cell content. Metadata-only saves preserve the original Markdown body.
 
 ```markdown

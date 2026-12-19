@@ -107,12 +107,17 @@ const markdown: MarkdownNodeSpec = {
     // with later cells can rewrite already serialized cell content.
     type CellState = typeof state & {
       out: string;
-      inTable: boolean;
-      nodes: unknown;
+      nodes: Record<string, unknown>;
       marks: unknown;
     };
     const buffer = state as CellState;
     const InlineState = state.constructor as new (nodes: unknown, marks: unknown, options: typeof state.options) => CellState;
+    const cellNodes = {
+      ...buffer.nodes,
+      // The default serializer skips trailing breaks, including blank lines
+      // the user has added at the end of a cell.
+      hardBreak: (inline: typeof state) => inline.write('<br>'),
+    };
     const map = TableMap.get(table);
     const alignments = columnAlignments(table, map);
     const headed = hasHeader(table);
@@ -131,8 +136,8 @@ const markdown: MarkdownNodeSpec = {
         state.write(' ');
         if (rect.top < row) state.write('^^');
         else {
-          const inline = new InlineState(buffer.nodes, buffer.marks, { ...state.options });
-          inline.inTable = true;
+          // Inline <br> can stay inside marks, including at the end of a run.
+          const inline = new InlineState(cellNodes, buffer.marks, { ...state.options, hardBreakNodeName: '' });
           // Give delimiter normalization the same leading space as in a row.
           inline.write(' ');
           inline.renderInline(cell.firstChild!, false);
@@ -151,6 +156,17 @@ const markdown: MarkdownNodeSpec = {
 
 export const MarkdownTable = Table.extend({
   addStorage() { return { ...this.parent?.(), markdown }; },
+  addKeyboardShortcuts() {
+    return {
+      ...this.parent?.(),
+      Enter: () => {
+        const { $from, $to } = this.editor.state.selection;
+        if ($from.depth < 2 || !$from.sameParent($to) || $from.parent.type.name !== 'paragraph') return false;
+        const role = $from.node(-1).type.spec.tableRole;
+        return (role === 'cell' || role === 'header_cell') && this.editor.commands.setHardBreak();
+      },
+    };
+  },
 }).configure({ renderWrapper: true, resizable: false });
 
 export const markdownTableExtensions = [MarkdownTable, TableRow, TableHeader, TableCell];

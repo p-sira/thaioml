@@ -114,7 +114,7 @@ Diagnostic thresholds for **nonpregnant adults**: [@niddk-diagnosis]
 
 | Test type | Test | Diagnostic threshold | Context |
 | --- | --- | ---: | --- |
-| Plasma glucose | Fasting plasma glucose | **≥ 126 mg/dL** | At least **8 hours** fasting |
+| Plasma glucose | Fasting plasma glucose | **≥ 126 mg/dL** | Fasting<br>At least **8 hours** |
 | ^^ | 2-hour oral glucose tolerance test | **≥ 200 mg/dL** | 2-hour result |
 | ^^ | Random plasma glucose | **≥ 200 mg/dL** | Diabetes symptoms present |
 | HbA1c | HbA1c | **≥ 6.5%** | See limitations below |
