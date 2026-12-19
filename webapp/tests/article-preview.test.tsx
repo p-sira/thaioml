@@ -132,7 +132,7 @@ describe('Article abstract previews', () => {
     expect(dialog.queryByRole('link', { name: 'Unsafe' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Reference 2' })).toHaveAttribute('href', '#reference-other');
     const noteReference = view.container.querySelector('#reference-note')!;
-    expect(noteReference).toHaveTextContent(/^\^a b First in article$/);
+    expect(noteReference).toHaveTextContent(/^\^ a b First in article$/);
     const noteLinks = within(noteReference as HTMLElement);
     const firstBacklink = noteLinks.getByRole('link', { name: 'Back to citation 1 of reference 1' });
     expect(firstBacklink).toHaveAttribute('href', '#marker-note-1');

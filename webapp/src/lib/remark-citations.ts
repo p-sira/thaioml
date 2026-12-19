@@ -137,7 +137,7 @@ export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
       }));
       if (backlinks.length === 1) children.push(backlinks[0]);
       if (backlinks.length > 1) {
-        children.push({ type: 'text', value: '^' }, {
+        children.push({ type: 'text', value: '^ ' }, {
           type: 'mdxJsxTextElement', name: 'sup', attributes: [],
           children: backlinks.flatMap((link, index): PhrasingContent[] => index ? [{ type: 'text', value: ' ' }, link] : [link]),
         });
