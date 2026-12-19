@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type NodeViewProps } from '@tiptap/react';
 import { getMarkRange, type JSONContent, type Range } from '@tiptap/core';
 import { Slice } from '@tiptap/pm/model';
@@ -9,11 +9,13 @@ import { Link as LinkIcon } from 'lucide-react';
 import type { PhrasingContent } from 'mdast';
 import { citationSyntax, type ArticleReference } from '@/lib/citations';
 import { markerNoteContent, type MarkerNoteFormat } from '@/lib/marker-note';
-import { snomedLinkId } from '@/lib/terminology';
+import { snomedLinkId, type terminologyMatcher } from '@/lib/terminology';
 import InlineFormatButtons from './InlineFormatButtons';
 import LinkDialog from './LinkDialog';
+import LinkHoverPopup from './LinkHoverPopup';
 import { Citation } from './extensions/Citation';
 import { markerNoteDocument, markerNoteExtensions } from './extensions/MarkerNote';
+import { updateSnomedMappings } from './extensions/SnomedMappings';
 
 function displayNode(node: PhrasingContent, key: number, numbers: ReadonlyMap<string, number>): ReactNode {
   switch (node.type) {
@@ -60,15 +62,17 @@ const NoteCitation = Citation.extend({
   addNodeView() { return ReactNodeViewRenderer(NoteCitationView, { as: 'span' }); },
 });
 
-export default function MarkerNoteEditor({ label, text, format, onChange, references, numbers }: {
+export default function MarkerNoteEditor({ label, text, format, onChange, references, numbers, matcher }: {
   label: string;
   text: string;
   format?: MarkerNoteFormat;
   onChange: (text: string, format?: MarkerNoteFormat) => void;
   references: ArticleReference[];
   numbers: ReadonlyMap<string, number>;
+  matcher: ReturnType<typeof terminologyMatcher>;
 }) {
   const id = useId();
+  const editorContainerRef = useRef<HTMLDivElement>(null);
   const [initialContent] = useState(() => markerNoteDocument(text, format));
   const [linkDialog, setLinkDialog] = useState<{ initialUrl: string; selectedText?: string; range: Range } | null>(null);
   const editor = useEditor({
@@ -99,6 +103,9 @@ export default function MarkerNoteEditor({ label, text, format, onChange, refere
     editor,
     selector: ({ editor }) => ({ bold: editor?.isActive('bold'), italic: editor?.isActive('italic'), link: editor?.isActive('link') }),
   });
+  useLayoutEffect(() => {
+    if (editor) updateSnomedMappings(editor, matcher);
+  }, [editor, matcher]);
 
   function insertCitation(id: string) {
     if (!editor || !references.some(reference => reference.id === id)) return;
@@ -162,9 +169,12 @@ export default function MarkerNoteEditor({ label, text, format, onChange, refere
           {references.map(reference => <option key={reference.id} value={reference.id}>{reference.id} · {reference.text}</option>)}
         </select>
       </div>
-      <CitationNumbers.Provider value={numbers}>
-        <EditorContent className="mt-1" editor={editor} />
-      </CitationNumbers.Provider>
+      <div className="relative mt-1" ref={editorContainerRef}>
+        <CitationNumbers.Provider value={numbers}>
+          <EditorContent editor={editor} />
+        </CitationNumbers.Provider>
+        <LinkHoverPopup editor={editor} containerRef={editorContainerRef} editable={false} positionWithinContainer />
+      </div>
       {linkDialog && <LinkDialog inline={{
         initialUrl: linkDialog.initialUrl,
         selectedText: linkDialog.selectedText,

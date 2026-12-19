@@ -16,11 +16,12 @@ import {
 interface LinkHoverPopupProps {
   editor: Editor | null;
   containerRef: React.RefObject<HTMLDivElement | null>;
-  onEditLink: (href: string, pos: number) => void;
-  onCorrectMapping: (phrase: string) => void;
-  onRemoveMapping: (phrase: string) => void;
-  mappingsEditable: boolean;
+  onEditLink?: (href: string, pos: number) => void;
+  onCorrectMapping?: (phrase: string) => void;
+  onRemoveMapping?: (phrase: string) => void;
+  mappingsEditable?: boolean;
   editable?: boolean;
+  positionWithinContainer?: boolean;
 }
 
 interface HoveredLinkInfo {
@@ -40,8 +41,9 @@ export default function LinkHoverPopup({
   onEditLink,
   onCorrectMapping,
   onRemoveMapping,
-  mappingsEditable,
+  mappingsEditable = false,
   editable = true,
+  positionWithinContainer = false,
 }: LinkHoverPopupProps) {
   const [activeLink, setActiveLink] = useState<HoveredLinkInfo | null>(null);
   const [copied, setCopied] = useState(false);
@@ -131,6 +133,10 @@ export default function LinkHoverPopup({
       if (left < 16) {
         left = 16;
       }
+      if (positionWithinContainer) {
+        top -= containerRect.top;
+        left = Math.max(0, Math.min(rect.left, containerRect.right - popupWidth) - containerRect.left);
+      }
 
       setActiveLink({
         href,
@@ -143,7 +149,7 @@ export default function LinkHoverPopup({
         label: linkEl.dataset.snomedLabel,
       });
     },
-    [editor, containerRef, dismissImmediately]
+    [editor, containerRef, dismissImmediately, positionWithinContainer]
   );
 
   // Monitor mouse movements and scrolling inside container
@@ -200,7 +206,7 @@ export default function LinkHoverPopup({
     container.addEventListener('mousemove', handleMouseMove);
     container.addEventListener('mouseleave', handleMouseLeave);
     container.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('scroll', handleScroll, { passive: true, capture: positionWithinContainer });
     window.addEventListener('click', handleClickOutside);
     window.addEventListener('keydown', handleKeyDown);
 
@@ -208,7 +214,7 @@ export default function LinkHoverPopup({
       container.removeEventListener('mousemove', handleMouseMove);
       container.removeEventListener('mouseleave', handleMouseLeave);
       container.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('scroll', handleScroll, positionWithinContainer);
       window.removeEventListener('click', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDown);
       clearHideTimeout();
@@ -220,6 +226,7 @@ export default function LinkHoverPopup({
     scheduleHide,
     dismissImmediately,
     updatePopupPosition,
+    positionWithinContainer,
   ]);
 
   useEffect(() => {
@@ -258,13 +265,13 @@ export default function LinkHoverPopup({
   const handleEdit = () => {
     const { href, pos, mapping } = activeLink;
     dismissImmediately();
-    if (mapping) onCorrectMapping(mapping);
-    else onEditLink(href, pos);
+    if (mapping) onCorrectMapping?.(mapping);
+    else onEditLink?.(href, pos);
   };
 
   const handleRemove = () => {
     if (activeLink.mapping) {
-      onRemoveMapping(activeLink.mapping);
+      onRemoveMapping?.(activeLink.mapping);
       dismissImmediately();
       return;
     }
@@ -302,7 +309,7 @@ export default function LinkHoverPopup({
         }
         scheduleHide();
       }}
-      className="fixed z-50 flex items-center gap-1.5 p-1.5 bg-surface border border-border rounded-lg shadow-xl text-foreground text-xs animate-in fade-in-0 zoom-in-95 duration-150 select-none max-w-fit"
+      className={`${positionWithinContainer ? 'absolute' : 'fixed'} z-50 flex items-center gap-1.5 p-1.5 bg-surface border border-border rounded-lg shadow-xl text-foreground text-xs animate-in fade-in-0 zoom-in-95 duration-150 select-none max-w-fit`}
     >
       {/* Target URL Preview Badge */}
       <div className="flex items-center gap-1.5 px-2 py-1 bg-background border border-border/80 rounded-md max-w-[210px] sm:max-w-[260px]">

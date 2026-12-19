@@ -167,6 +167,36 @@ describe('Citation editor integration', () => {
     expect(note.querySelector('a')).toBeNull();
   });
 
+  it('renders article-wide SNOMED links in marker notes without storing them as inline links', async () => {
+    const explanation = '**Metformin** and `Metformin` [Metformin](snomed:12345).';
+    const original = parseArticleDocument(source);
+    const snomed_links = { metformin: { target: '372567009 | Metformin', matchCase: false } };
+    const stored = stringifyArticleDocument(`Claim ${articleInfoMarkdown('information', explanation, 'markdown')}.`, {
+      ...original.data, snomed_links,
+    });
+    render(<Editor isAuthor currentUser="user_writer" initialContent={stored} filePath="editorial/test.md" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Information' }));
+    const marker = within(screen.getByRole('dialog', { name: 'Information' }));
+    const note = marker.getByRole('textbox', { name: 'Note' });
+    const mapped = () => note.querySelectorAll('[data-snomed-mapping]');
+    expect(mapped()).toHaveLength(1);
+    expect(mapped()[0]).toHaveTextContent('Metformin');
+    expect(mapped()[0]).toHaveAttribute('data-snomed-id', '372567009');
+    expect(note.querySelector('a')).toHaveAttribute('href', 'snomed:12345');
+    fireEvent.mouseMove(mapped()[0]);
+    expect(marker.getByRole('link', { name: /SNOMED:.*Metformin/ })).toHaveAttribute('href', '/studio/concept/372567009');
+
+    const edited = `${explanation} Continue metformin.`;
+    setNoteText(note, edited, 'markdown');
+    expect(mapped()).toHaveLength(2);
+    await act(async () => { fireEvent.click(marker.getByRole('button', { name: 'Save marker' })); });
+    fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+    await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalledTimes(1));
+    const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]);
+    expect(saved.content).toContain(articleInfoMarkdown('information', edited, 'markdown'));
+    expect(saved.data.snomed_links).toEqual(snomed_links);
+  });
+
   it('edits an existing institution-dependent note through the Information control', async () => {
     const legacy = articleInfoMarkdown('institution-dependent', 'Local policies may vary.');
     const original = parseArticleDocument(source);

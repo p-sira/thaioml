@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownNodeSpec } from 'tiptap-markdown';
 import { markerNoteContent, type MarkerNoteFormat } from '@/lib/marker-note';
 import { snomedLinkId } from '@/lib/terminology';
+import { SnomedMappings } from './SnomedMappings';
 
 const NoteParagraph = Paragraph.extend({
   addStorage() {
@@ -41,6 +42,7 @@ export const markerNoteExtensions = [
   NoteParagraph,
   NoteBreak,
   Markdown.configure({ html: false }),
+  SnomedMappings,
 ];
 
 export function markerNoteDocument(text: string, format?: MarkerNoteFormat): JSONContent {

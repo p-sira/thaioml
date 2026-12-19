@@ -3669,6 +3669,7 @@ export default function Editor({
                   format={infoDialog.format}
                   references={markerReferences}
                   numbers={markerNumbers}
+                  matcher={matcher}
                   onChange={(explanation, format) => {
                     setMarkerError("");
                     setInfoDialog({ ...infoDialog, explanation, format });
