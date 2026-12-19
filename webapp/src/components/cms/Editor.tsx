@@ -2806,29 +2806,30 @@ export default function Editor({
                     <FileInput aria-hidden="true" className="h-4 w-4" />
                     Import Markdown
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeArticleActions();
-                      toggleDiffMode();
-                    }}
-                    disabled={
-                      !diffMode &&
-                      (isSaving ||
+                  {!diffMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeArticleActions();
+                        toggleDiffMode();
+                      }}
+                      disabled={
+                        isSaving ||
                         isLinking ||
                         isSuggesting ||
                         hasMetadataDraft ||
                         frontmatter.review_status === "pitch" ||
                         !!pendingComment ||
                         !!linkDialog ||
-                        termSearchOpen)
-                    }
-                    className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-border/60 disabled:opacity-50"
-                    title="Compare the article body with saved, reviewed or published versions"
-                  >
-                    <GitCompare aria-hidden="true" className="h-4 w-4" />
-                    {diffMode ? "Close comparison" : "Show comparison"}
-                  </button>
+                        termSearchOpen
+                      }
+                      className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-border/60 disabled:opacity-50"
+                      title="Compare the article body with saved, reviewed or published versions"
+                    >
+                      <GitCompare aria-hidden="true" className="h-4 w-4" />
+                      Show comparison
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -3078,6 +3079,18 @@ export default function Editor({
                 )}
               </button>
             </>
+          )}
+          {diffMode && (
+            <Button
+              size="sm"
+              onClick={() => {
+                toggleDiffMode();
+                closeArticleActions();
+              }}
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+              Exit comparison mode
+            </Button>
           )}
           {(!previewMode || diffMode) && (
             <button

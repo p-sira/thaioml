@@ -16,7 +16,8 @@ function openArticleActions() {
 }
 
 function toggleComparison() {
-  fireEvent.click(openArticleActions().getByRole('button', { name: /^(Show|Close) comparison$/ }));
+  fireEvent.click(screen.queryByRole('button', { name: 'Exit comparison mode' }) ??
+    openArticleActions().getByRole('button', { name: 'Show comparison' }));
 }
 
 const browserDraftKeys = () => Object.keys(localStorage).filter(key => key.startsWith('thaioml.studio.draft.'));
@@ -196,6 +197,8 @@ describe('Editor revision and recovery', () => {
     toggleComparison();
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
     const comparison = await screen.findByLabelText('Markdown comparison');
+    const exit = screen.getByRole('button', { name: 'Exit comparison mode' });
+    expect(exit).toBeVisible();
     expect(within(comparison).getByText('Use **aspirin**.')).toBeVisible();
     expect(within(comparison).getByText('Use *aspirin*.')).toBeVisible();
     expect(comparison.querySelector('.theme-highlight-rose')).toHaveTextContent('Use **aspirin**.');
@@ -206,12 +209,15 @@ describe('Editor revision and recovery', () => {
     fireEvent.click(markdown);
     const rich = await screen.findByLabelText('Historical article comparison');
     await waitFor(() => expect(rich.querySelector('.article-diff-added')).toBeInTheDocument());
+    expect(exit).toBeVisible();
     expect(screen.getByLabelText('Compare with')).toHaveValue('saved');
     fireEvent.click(markdown);
     expect(await screen.findByLabelText('Markdown comparison')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'saved' } });
     expect(await screen.findByText('No changes in the Markdown body.')).toBeVisible();
-    toggleComparison();
+    fireEvent.click(exit);
+    expect(exit).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Article actions' })).toHaveFocus();
     expect(screen.getByLabelText('Article Markdown')).toBeVisible();
     expect(EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))).toBe(view);
     expect(view.state.doc.toString()).toBe(edited);
