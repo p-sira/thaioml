@@ -1,4 +1,4 @@
-import { source } from './citation-editor-fixtures';
+import { noteEditor, setNoteText, source } from './citation-editor-fixtures';
 import '@testing-library/jest-dom';
 import { Editor as TiptapEditor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
@@ -28,19 +28,21 @@ describe('Citation editor integration', () => {
   });
 
   it('saves multiline information and mnemonic markers from their Studio controls', async () => {
-    const explanation = 'Local policies may vary.\nCheck with your institution.';
+    const explanation = 'Local *policies* may vary.\n\nCheck with your institution.';
     const memoryAid = 'First line\n\nSecond paragraph';
     render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
     const informationButton = await screen.findByRole('button', { name: 'Insert / edit information marker' });
     fireEvent.click(informationButton);
-    const information = screen.getByRole('dialog', { name: 'Information' });
-    expect(within(information).getByRole('combobox', { name: 'Insert citation' })).toBeEnabled();
-    fireEvent.change(screen.getByLabelText('Note'), { target: { value: explanation } });
+    const information = within(screen.getByRole('dialog', { name: 'Information' }));
+    expect(information.getByRole('combobox', { name: 'Insert citation' })).toBeEnabled();
+    const note = information.getByRole('textbox', { name: 'Note' });
+    fireEvent.paste(note, { clipboardData: { getData: (type: string) => type === 'text/plain' ? explanation : '' } });
+    expect(note.querySelector('em')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Insert / edit mnemonic' }));
     expect(screen.getByRole('dialog', { name: 'Mnemonic' })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Note'), { target: { value: memoryAid } });
+    setNoteText(screen.getByRole('textbox', { name: 'Note' }), memoryAid);
     fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
 
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
@@ -72,7 +74,7 @@ describe('Citation editor integration', () => {
     expect(button).toBeEnabled();
     fireEvent.click(button);
     const dialog = within(screen.getByRole('dialog', { name: label }));
-    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'Check locally.' } });
+    setNoteText(dialog.getByRole('textbox', { name: 'Note' }), 'Check locally.');
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Save marker' })); });
 
     const saved = (editor.storage as unknown as { markdown: MarkdownStorage }).markdown.getMarkdown();
@@ -91,32 +93,40 @@ describe('Citation editor integration', () => {
     render(<Editor isAuthor currentUser="user_writer" initialContent={source} filePath="editorial/test.md" />);
     fireEvent.click(await screen.findByRole('button', { name: action }));
     const marker = within(screen.getByRole('dialog', { name: label }));
-    const note = marker.getByLabelText<HTMLTextAreaElement>('Note');
-    fireEvent.change(note, { target: { value: 'Key term' } });
-    note.setSelectionRange(0, 3);
+    const note = marker.getByRole('textbox', { name: 'Note' });
+    const editor = noteEditor(note);
+    setNoteText(note, 'Key term');
+    act(() => { editor.commands.setTextSelection({ from: 1, to: 4 }); });
     fireEvent.click(marker.getByRole('button', { name: 'Bold' }));
-    expect(note).toHaveValue('**Key** term');
-    await waitFor(() => expect(note.selectionStart).toBe(2));
-    note.setSelectionRange(8, 12);
+    expect(note.querySelector('strong')).toHaveTextContent('Key');
+    act(() => { editor.commands.setTextSelection({ from: 5, to: 9 }); });
     fireEvent.click(marker.getByRole('button', { name: 'Italic' }));
-    expect(note).toHaveValue('**Key** *term*');
-    await waitFor(() => expect(note.selectionStart).toBe(9));
-    note.setSelectionRange(note.value.length, note.value.length);
-    fireEvent.change(note, { target: { value: note.value + '\n' } });
+    expect(note.querySelector('em')).toHaveTextContent('term');
+    act(() => {
+      editor.commands.setTextSelection(9);
+      editor.commands.insertContent({ type: 'hardBreak' });
+    });
     fireEvent.click(marker.getByRole('button', { name: 'Insert SNOMED link' }));
     const terminology = within(await screen.findByRole('dialog', { name: 'SNOMED CT search' }));
     fireEvent.change(terminology.getByLabelText('Medical term'), { target: { value: 'Diabetes' } });
     fireEvent.click(terminology.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(terminology.getByRole('button', { name: 'Insert term' })).toBeEnabled());
     fireEvent.click(terminology.getByRole('button', { name: 'Insert term' }));
-    expect(note).toHaveValue('**Key** *term*\n[Diabetes mellitus](snomed:73211009)');
-    await waitFor(() => expect(note.selectionStart).toBe(note.value.length));
+    expect(within(note).getByText('Diabetes mellitus')).toHaveAttribute('href', 'snomed:73211009');
     fireEvent.change(marker.getByRole('combobox', { name: 'Insert citation' }), { target: { value: 'b' } });
+    expect(await within(note).findByText('[1]')).toBeInTheDocument();
     await act(async () => { fireEvent.click(marker.getByRole('button', { name: 'Save marker' })); });
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalledTimes(1));
     const saved = parseArticleDocument(jest.mocked(saveMarkdownFile).mock.calls[0][1]).content;
     expect(saved).toContain(articleInfoMarkdown(kind, '**Key** *term*\n[Diabetes mellitus](snomed:73211009)[@b]', 'markdown'));
+
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    const reopened = within(screen.getByRole('dialog', { name: label })).getByRole('textbox', { name: 'Note' });
+    expect(reopened.querySelector('strong')).toHaveTextContent('Key');
+    expect(reopened.querySelector('em')).toHaveTextContent('term');
+    expect(within(reopened).getByText('Diabetes mellitus')).toHaveAttribute('href', 'snomed:73211009');
+    expect(await within(reopened).findByText('[1]')).toBeInTheDocument();
   });
 
   it('edits an existing institution-dependent note through the Information control', async () => {
@@ -132,9 +142,9 @@ describe('Citation editor integration', () => {
       });
     });
     fireEvent.click(button);
-    const explanation = screen.getByLabelText('Note');
-    expect(explanation).toHaveValue('Local policies may vary.');
-    fireEvent.change(explanation, { target: { value: 'Follow the local policy.' } });
+    const explanation = screen.getByRole('textbox', { name: 'Note' });
+    expect(explanation).toHaveTextContent('Local policies may vary.');
+    setNoteText(explanation, 'Follow the local policy.');
     fireEvent.click(screen.getByRole('button', { name: 'Save marker' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
@@ -154,18 +164,18 @@ describe('Citation editor integration', () => {
     const markers = await screen.findAllByRole('button', { name: 'Information' });
     fireEvent.click(markers[1]);
     const information = within(screen.getByRole('dialog', { name: 'Information' }));
-    const explanation = information.getByLabelText('Note');
-    expect(explanation).toHaveValue('Second note.');
-    expect(explanation).toHaveFocus();
-    fireEvent.change(explanation, { target: { value: 'Updated note.' } });
+    const explanation = information.getByRole('textbox', { name: 'Note' });
+    expect(explanation).toHaveTextContent('Second note.');
+    await waitFor(() => expect(explanation).toHaveFocus());
+    setNoteText(explanation, 'Updated note.');
     fireEvent.click(information.getByRole('button', { name: 'Save marker' }));
 
     const mnemonicMarker = screen.getByRole('button', { name: 'Mnemonic' });
     mnemonicMarker.focus();
     fireEvent.keyDown(mnemonicMarker, { key: 'Enter' });
     const memoryAid = within(screen.getByRole('dialog', { name: 'Mnemonic' }));
-    expect(memoryAid.getByLabelText('Note')).toHaveValue('Original memory aid.');
-    fireEvent.change(memoryAid.getByLabelText('Note'), { target: { value: 'Updated memory aid.' } });
+    expect(memoryAid.getByRole('textbox', { name: 'Note' })).toHaveTextContent('Original memory aid.');
+    setNoteText(memoryAid.getByRole('textbox', { name: 'Note' }), 'Updated memory aid.');
     fireEvent.click(memoryAid.getByRole('button', { name: 'Save marker' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));

@@ -1,3 +1,7 @@
+import type { Editor } from '@tiptap/core';
+import { act } from '@testing-library/react';
+import { markerNoteDocument } from '@/components/cms/extensions/MarkerNote';
+import type { MarkerNoteFormat } from '@/lib/marker-note';
 import { stringifyArticleDocument } from '@/lib/article-document';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
@@ -31,3 +35,11 @@ beforeEach(() => {
   jest.clearAllMocks();
   localStorage.clear();
 });
+
+export function noteEditor(note: HTMLElement) {
+  return (note as HTMLElement & { editor: Editor }).editor;
+}
+
+export function setNoteText(note: HTMLElement, text: string, format?: MarkerNoteFormat) {
+  act(() => { noteEditor(note).commands.setContent(markerNoteDocument(text, format)); });
+}
