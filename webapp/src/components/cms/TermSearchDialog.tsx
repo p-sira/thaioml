@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { Popover, PopoverContent, PopoverTrigger } from 'fumadocs-ui/components/ui/popover';
+import { ChevronDown } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
@@ -31,7 +33,7 @@ export default function TermSearchDialog(props: TermSearchProps) {
 }
 
 export function TermSearchForm({
-  onInsert, onClose, onRemove, mapping, current, initialQuery = '', submitLabel, autoFocus = true,
+  onInsert, onClose, onRemove, mapping, current, initialQuery = '', submitLabel, autoFocus = true, candidateDropdown = false,
 }: TermSearchProps & {
   onRemove?: () => void;
   mapping?: TermMappingFields;
@@ -39,18 +41,22 @@ export function TermSearchForm({
   initialQuery?: string;
   submitLabel: string;
   autoFocus?: boolean;
+  candidateDropdown?: boolean;
 }) {
   const focusPhrase = autoFocus && Boolean(mapping?.onChange) && !initialQuery;
   const [query, setQuery] = useState(initialQuery);
   const [candidates, setCandidates] = useState<SnomedCandidate[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [useCurrent, setUseCurrent] = useState(Boolean(current));
-  const result = candidates.find(candidate => candidate.id === selectedId) ?? (useCurrent ? current : undefined);
+  const selected = candidates.find(candidate => candidate.id === selectedId);
+  const result = selected ?? (useCurrent ? current : undefined);
   const [isSearching, setIsSearching] = useState(false);
   const busy = isSearching;
   const [error, setError] = useState('');
 
   function changeQuery(value: string) {
+    setDropdownOpen(false);
     setUseCurrent(false);
     setQuery(value);
     setCandidates([]);
@@ -60,6 +66,7 @@ export function TermSearchForm({
 
   async function search() {
     if (busy || !query.trim()) return;
+    setDropdownOpen(false);
     setIsSearching(true);
     setUseCurrent(false);
     setCandidates([]);
@@ -115,9 +122,30 @@ export function TermSearchForm({
       </form>
       {useCurrent && current && <p className="text-xs text-foreground-muted">Current concept: {current.term || 'SNOMED CT'} ({current.id})</p>}
       {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
-      {candidates.length > 1 && <p>Select the intended SNOMED CT concept.</p>}
-      {candidates.length > 0 && <SnomedCandidateList candidates={candidates}
-        selectedId={selectedId} onSelect={candidate => setSelectedId(candidate.id)} />}
+      {candidates.length > 0 && (candidateDropdown ? (
+        <Popover open={dropdownOpen} onOpenChange={setDropdownOpen}>
+          <PopoverTrigger className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-background p-2 text-left hover:border-accent">
+            <span className="min-w-0 wrap-anywhere">
+              {selected ? <>{selected.fsn}<span className="block text-xs text-foreground-muted">SNOMED CT {selected.id}</span></>
+                : 'Select a SNOMED CT concept'}
+            </span>
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-foreground-muted" />
+          </PopoverTrigger>
+          <PopoverContent align="start" aria-label="SNOMED CT concepts"
+            className="z-[60] w-(--radix-popover-trigger-width) min-w-0 border-border bg-surface text-foreground backdrop-blur-none">
+            <SnomedCandidateList candidates={candidates} selectedId={selectedId}
+              onSelect={candidate => {
+                setSelectedId(candidate.id);
+                setDropdownOpen(false);
+              }} />
+          </PopoverContent>
+        </Popover>
+      ) : (
+        <>
+          {candidates.length > 1 && <p>Select the intended SNOMED CT concept.</p>}
+          <SnomedCandidateList candidates={candidates} selectedId={selectedId} onSelect={candidate => setSelectedId(candidate.id)} />
+        </>
+      ))}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {onRemove && <Button variant="ghost" onClick={onRemove} className="mr-auto text-red-600 hover:bg-red-500/10 dark:text-red-400">Remove link</Button>}
         <Button variant="ghost" onClick={onClose}>Cancel</Button>

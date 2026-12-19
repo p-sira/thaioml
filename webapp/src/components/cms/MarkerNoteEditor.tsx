@@ -175,7 +175,7 @@ export default function MarkerNoteEditor({ label, text, format, onChange, refere
         </CitationNumbers.Provider>
         <LinkHoverPopup editor={editor} containerRef={editorContainerRef} editable={false} positionWithinContainer />
       </div>
-      {linkDialog && <LinkDialog inline={{
+      {linkDialog && <LinkDialog candidateDropdown inline={{
         initialUrl: linkDialog.initialUrl,
         selectedText: linkDialog.selectedText,
         onInsertConcept: insertLink,

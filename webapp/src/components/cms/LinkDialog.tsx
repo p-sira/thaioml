@@ -8,6 +8,7 @@ import { snomedLinkId } from '@/lib/terminology';
 import { TermSearchForm, type TermMappingFields } from './TermSearchDialog';
 
 interface LinkDialogProps {
+  candidateDropdown?: boolean;
   inline?: {
     initialUrl: string;
     selectedText?: string;
@@ -24,7 +25,7 @@ interface LinkDialogProps {
 
 const tabClass = 'rounded-md px-3 py-1.5 text-sm font-medium text-foreground-muted hover:text-foreground data-[state=active]:bg-surface data-[state=active]:text-foreground';
 
-export default function LinkDialog({ inline, mapping, onClose }: LinkDialogProps) {
+export default function LinkDialog({ inline, mapping, onClose, candidateDropdown }: LinkDialogProps) {
   const initialUrl = inline?.initialUrl ?? '';
   const isSnomedLink = /^snomed:/i.test(initialUrl);
   const currentId = snomedLinkId(initialUrl);
@@ -66,6 +67,7 @@ export default function LinkDialog({ inline, mapping, onClose }: LinkDialogProps
         current={current}
         mapping={activeMapping}
         autoFocus={tab === 'snomed'}
+        candidateDropdown={candidateDropdown}
         onInsert={(id, term) => {
           if (activeMapping) activeMapping.onSave(id, term);
           else inline?.onInsertConcept(id, term);
