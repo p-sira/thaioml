@@ -208,7 +208,7 @@ Studio's read-only Preview mode renders the current unsaved teaching body using 
 ```
 
 - IDs are unique and case-sensitive, matching `[A-Za-z0-9][A-Za-z0-9_-]*`. Keep them stable. `text` is nonempty plain text; Markdown/HTML inside it is displayed literally. Optional `url` must be absolute HTTP(S); DOI links use `https://doi.org/{doi}`. Metadata lookup and automatic Vancouver formatting are not provided.
-- Cite one source with `[@guideline]` or several with `[@first; @second]`. Duplicate keys within a group are removed, preserving order. Numbers follow first citation or treatment mark; repeats reuse their number. Uncited sources follow container order, and all references are published.
+- Cite one source with `[@guideline]` or several with `[@first; @second]`. Duplicate keys within a group are removed, preserving order. Numbers follow first citation or treatment mark; repeats reuse their number. Each rendered group displays its assigned numbers in ascending order. Uncited sources follow container order, and all references are published.
 - Public rendering adds superscript links, a `References` ordered list, source links and occurrence backlinks. Do not maintain a second bibliography in the body.
 - Escaped syntax (`\[@literal]`), code, existing Markdown links/destinations, image alt text and ordinary HTML attributes are excluded from citation recognition. The reserved treatment mark's explicit reference IDs are validated and numbered as evidence.
 - Studio's **References** tab adds/edits sources and inserts selected sources at the saved editor selection. Click or keyboard-activate a citation to edit its group. Remove all uses before deleting a source.

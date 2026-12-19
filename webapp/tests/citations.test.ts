@@ -64,7 +64,7 @@ describe('Article citations', () => {
   });
 
   it('preserves literal escaped citations and generates numbered links and backlinks with safe text nodes', () => {
-    const body = '\\[@literal] then [@b; @a] and [@b].';
+    const body = '\\[@literal] then [@b; @a] and [@b]. Compare [@a; @b].';
     const tree: Root = { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: body.slice(1), position: { start: { line: 1, column: 1, offset: 0 }, end: { line: 1, column: body.length + 1, offset: body.length } } }] }] };
     const source = withReferences(tree, body, [{ id: 'a', text: '<script>alert(1)</script>' }, { id: 'b', text: 'Second' }, { id: 'unused', text: 'Uncited' }]);
     const transform = remarkCitations.call({} as never) as (tree: Root, file: unknown) => void;
@@ -75,6 +75,17 @@ describe('Article citations', () => {
     expect(output).toContain('"data-reference-preview":"Second"');
     expect(output).toContain('"data-reference-label":"Reference 1"');
     expect(output).toContain('#citation-3');
+    expect(tree.children[0]).toMatchObject({ children: expect.arrayContaining([
+      { type: 'mdxJsxTextElement', name: 'sup', attributes: [], data: { citationGenerated: true }, children: [
+        { type: 'text', value: '[' },
+        expect.objectContaining({ url: '#reference-b', children: [{ type: 'text', value: '1' }], data: { hProperties: expect.objectContaining({ id: 'citation-5' }) } }),
+        { type: 'text', value: ', ' },
+        expect.objectContaining({ url: '#reference-a', children: [{ type: 'text', value: '2' }], data: { hProperties: expect.objectContaining({ id: 'citation-4' }) } }),
+        { type: 'text', value: ']' },
+      ] },
+    ]) });
+    expect(output).toContain('"url":"#citation-5"');
+    expect(output).toContain('"url":"#citation-4"');
     expect(output).toContain('"value":"<script>alert(1)</script>"');
     expect(output.indexOf('"id":"reference-b"')).toBeLessThan(output.indexOf('"id":"reference-a"'));
     expect(output.indexOf('"id":"reference-a"')).toBeLessThan(output.indexOf('"id":"reference-unused"'));

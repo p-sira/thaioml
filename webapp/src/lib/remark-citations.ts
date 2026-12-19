@@ -2,7 +2,7 @@ import { remarkArticleData } from './remark-article-document';
 import type { Plugin } from 'unified';
 import type { Root, Text, PhrasingContent, RootContent, Paragraph, Link } from 'mdast';
 import type { Parent } from 'unist';
-import { citationMarkdown, citationErrors, markerReferenceGroups, treatmentDetailsOccurrences, numberReferences, type ArticleReference } from './citations';
+import { citationMarkdown, citationErrors, markerReferenceGroups, treatmentDetailsOccurrences, numberReferences, sortCitationIds, type ArticleReference } from './citations';
 
 /** Produce ordinary static HTML through the MDX AST; reference text is never HTML. */
 export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
@@ -91,17 +91,20 @@ export const remarkCitations: Plugin<[], Root> = () => (tree, file) => {
   if (!references.length) return;
   const numbers = numberReferences(references, groups);
   for (const { properties, ids } of treatments) {
-    properties['data-treatment-reference-numbers'] = ids.map(id => numbers.get(id)).join(' ');
+    const sortedIds = sortCitationIds(ids, numbers);
+    properties['data-treatment-refs'] = sortedIds.join(' ');
+    properties['data-treatment-reference-numbers'] = sortedIds.map(id => numbers.get(id)).join(' ');
   }
   const referenceById = new Map(references.map(reference => [reference.id, reference]));
   for (const { node, ids, anchors } of pending) {
+    const anchorById = new Map(ids.map((id, index) => [id, anchors[index]]));
     node.children = [
       { type: 'text', value: '[' } as Text,
-      ...ids.flatMap((id, index) => {
+      ...sortCitationIds(ids, numbers).flatMap((id, index) => {
         const link: Link = {
           type: 'link', url: `#reference-${id}`,
           data: { hProperties: {
-            id: anchors[index], 'aria-label': `Reference ${numbers.get(id)}`,
+            id: anchorById.get(id), 'aria-label': `Reference ${numbers.get(id)}`,
             'data-reference-label': `Reference ${numbers.get(id)}`,
             'data-reference-preview': referenceById.get(id)!.text,
           } },

@@ -340,7 +340,10 @@ describe('Citation editor integration', () => {
     expect(editorCitationGroups(editor.state.doc)).toEqual([['b', 'a'], ['b']]);
     expect(editor.view.dom.querySelector('[data-citation-label]')).toHaveAttribute('data-citation-label', '[1, 2]');
     editor.commands.setContent('Reordered [@a]. Then [@b; @a].');
-    expect(editor.view.dom.querySelectorAll('[data-citation-label]')[1]).toHaveAttribute('data-citation-label', '[2, 1]');
+    const reordered = editor.view.dom.querySelectorAll('[data-citation-label]')[1];
+    expect(reordered).toHaveAttribute('data-citation-label', '[1, 2]');
+    expect(reordered).toHaveAttribute('aria-label', 'Edit citation 1, 2');
+    expect(reordered).toHaveAttribute('data-citation-ids', 'b;a');
     editor.destroy();
   });
 

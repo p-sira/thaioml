@@ -7,7 +7,7 @@ import { Slice } from '@tiptap/pm/model';
 import type { MarkdownStorage } from 'tiptap-markdown';
 import { Link as LinkIcon } from 'lucide-react';
 import type { PhrasingContent } from 'mdast';
-import { citationSyntax, type ArticleReference } from '@/lib/citations';
+import { citationSyntax, sortCitationIds, type ArticleReference } from '@/lib/citations';
 import { markerNoteContent, type MarkerNoteFormat } from '@/lib/marker-note';
 import { snomedLinkId, type terminologyMatcher } from '@/lib/terminology';
 import InlineFormatButtons from './InlineFormatButtons';
@@ -21,7 +21,7 @@ function displayNode(node: PhrasingContent, key: number, numbers: ReadonlyMap<st
   switch (node.type) {
     case 'text':
       return node.data?.markerCitationIds
-        ? <sup key={key}>[{node.data.markerCitationIds.map(id => numbers.get(id) ?? `@${id}`).join(', ')}]</sup>
+        ? <sup key={key}>[{sortCitationIds(node.data.markerCitationIds, numbers).map(id => numbers.get(id) ?? `@${id}`).join(', ')}]</sup>
         : node.value;
     case 'strong':
       return <strong key={key}>{node.children.map((child, index) => displayNode(child, index, numbers))}</strong>;
@@ -53,7 +53,7 @@ function NoteCitationView({ node }: NodeViewProps) {
   const numbers = useContext(CitationNumbers);
   const ids: string[] = node.attrs.ids;
   return <NodeViewWrapper as="sup" className="text-accent" contentEditable={false} title={citationSyntax(ids)}>
-    [{ids.map(id => numbers.get(id) ?? `@${id}`).join(', ')}]
+    [{sortCitationIds(ids, numbers).map(id => numbers.get(id) ?? `@${id}`).join(', ')}]
   </NodeViewWrapper>;
 }
 

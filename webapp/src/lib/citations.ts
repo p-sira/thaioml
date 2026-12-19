@@ -123,6 +123,12 @@ export function numberReferences(references: ArticleReference[], groups: string[
   return new Map(ids.map((id, index) => [id, index + 1]));
 }
 
+export function sortCitationIds(ids: readonly string[], numbers: ReadonlyMap<string, number>): string[] {
+  return [...ids].sort((a, b) =>
+    (numbers.get(a) ?? Number.MAX_SAFE_INTEGER) - (numbers.get(b) ?? Number.MAX_SAFE_INTEGER),
+  );
+}
+
 export function validateCitationDocument(content: string) {
   const document = parseArticleDocument(content);
   const errors = citationErrors(document.data.references, citationGroups(document.content));

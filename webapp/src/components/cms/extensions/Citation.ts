@@ -3,7 +3,7 @@ import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { MarkdownNodeSpec } from 'tiptap-markdown';
-import { citationSyntax, installCitationRule, numberReferences } from '@/lib/citations';
+import { citationSyntax, installCitationRule, numberReferences, sortCitationIds } from '@/lib/citations';
 import { editorEvidenceGroups } from './TreatmentDetails';
 
 export function editorCitationGroups(doc: ProseMirrorNode): string[][] {
@@ -54,12 +54,14 @@ export const Citation = Node.create({
           const numbers = numberReferences([], editorEvidenceGroups(state.doc));
           const decorations: Decoration[] = [];
           state.doc.descendants((node, pos) => {
-            if (node.type.name === 'citation') decorations.push(Decoration.node(pos, pos + node.nodeSize, {
-              'data-citation-label': `[${node.attrs.ids.map((id: string) => numbers.get(id)).join(', ')}]`,
+            if (node.type.name !== 'citation') return;
+            const label = sortCitationIds(node.attrs.ids, numbers).map(id => numbers.get(id)).join(', ');
+            decorations.push(Decoration.node(pos, pos + node.nodeSize, {
+              'data-citation-label': `[${label}]`,
               title: citationSyntax(node.attrs.ids),
               role: 'button',
               tabindex: '0',
-              'aria-label': `Edit citation ${node.attrs.ids.map((id: string) => numbers.get(id)).join(', ')}`,
+              'aria-label': `Edit citation ${label}`,
             }));
           });
           return DecorationSet.create(state.doc, decorations);
