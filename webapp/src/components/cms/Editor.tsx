@@ -3674,10 +3674,25 @@ export default function Editor({
         {/* Custom Link Dialog replacing window.prompt */}
         {infoDialog && (
           <Modal title={articleInfoMarkers[infoDialog.kind].label} onClose={() => setInfoDialog(null)}>
-            <form className="space-y-4 p-5" onSubmit={(event) => {
-              event.preventDefault();
-              saveMarker();
-            }}>
+            <form
+              className="space-y-4 p-5"
+              onKeyDownCapture={(event) => {
+                if (
+                  !canEditBody ||
+                  event.key !== "Enter" ||
+                  !(event.ctrlKey || event.metaKey) ||
+                  event.nativeEvent.isComposing ||
+                  !event.currentTarget.contains(event.target as Node)
+                ) return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.requestSubmit();
+              }}
+              onSubmit={(event) => {
+                event.preventDefault();
+                saveMarker();
+              }}
+            >
               {canEditBody ? (
                 <MarkerNoteEditor
                   label="Note"
@@ -3706,7 +3721,8 @@ export default function Editor({
                   {canEditBody ? "Cancel" : "Close"}
                 </Button>
                 {canEditBody && (
-                  <Button type="submit" disabled={!infoDialog.explanation.trim() || editor.state.doc !== infoDialog.doc}>
+                  <Button type="submit" aria-keyshortcuts="Control+Enter Meta+Enter"
+                    disabled={!infoDialog.explanation.trim() || editor.state.doc !== infoDialog.doc}>
                     Save marker
                   </Button>
                 )}

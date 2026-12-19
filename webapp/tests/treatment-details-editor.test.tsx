@@ -45,14 +45,17 @@ it('preserves literal entity spellings and backslashes in details while decoding
   } finally { editor.destroy(); }
 });
 
-it('saves and restores a treatment marker with no selected text or citation', async () => {
+it('saves a treatment marker with Ctrl+Enter and restores it without selected text or a citation', async () => {
   render(<Editor isAuthor currentUser="user_writer" initialContent={stringifyArticleDocument('Drug and **drug**.', { title: 'Treatment', review_status: 'drafting', active_author: 'user_writer' })} filePath="editorial/test.md" />);
   fireEvent.click(screen.getByRole('button', { name: 'Insert / edit treatment marker' }));
   const modal = within(dialog());
-  setNoteText(modal.getByRole('textbox', { name: 'Note' }), details.details);
+  const note = modal.getByRole('textbox', { name: 'Note' });
+  fireEvent.keyDown(note, { key: 'Enter', ctrlKey: true });
+  expect(dialog()).toBeInTheDocument();
+  setNoteText(note, details.details);
   expect(modal.getByRole('button', { name: 'Save marker' })).toBeEnabled();
   expect(modal.getByRole('combobox', { name: 'Insert citation' })).toBeDisabled();
-  await act(async () => { fireEvent.click(modal.getByRole('button', { name: 'Save marker' })); });
+  await act(async () => { fireEvent.keyDown(note, { key: 'Enter', ctrlKey: true }); });
   const marker = articleInfoMarkdown('treatment', details.details);
   fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
   const raw = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
