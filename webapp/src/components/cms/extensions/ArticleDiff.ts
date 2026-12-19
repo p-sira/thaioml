@@ -215,14 +215,22 @@ function decorations(before: Node, after: Node, revisions: ImageRevisions) {
     }
     if (fromA < toA && (!oldImages.length || oldText)) {
       const removed = removedContent(before, fromA, toA);
-      // Prefer a textblock when a deleted block leaves no inline position.
-      const pos = inlinePosition(after, fromB);
+      const { parent } = after.resolve(fromB);
+      const tableRole = parent.type.spec.tableRole;
+      // Keep deleted blocks between their neighbors. Table and row boundaries
+      // require rows or cells, so keep their removed text in a nearby textblock.
+      const block = !parent.inlineContent && tableRole !== 'table' && tableRole !== 'row';
+      const pos = block ? fromB : inlinePosition(after, fromB);
       items.push(Decoration.widget(pos, () => {
         const element = document.createElement('del');
         element.className = 'article-diff-removed theme-highlight-rose theme-text-red';
         element.textContent = removed.text;
         element.title = removed.title;
-        return element;
+        if (!block) return element;
+        const list = parent.type.name === 'bulletList' || parent.type.name === 'orderedList';
+        const wrapper = document.createElement(list ? 'li' : 'p');
+        wrapper.append(element);
+        return wrapper;
       }, { side: -1, marks: [] }));
     }
     if (fromB < toB) {

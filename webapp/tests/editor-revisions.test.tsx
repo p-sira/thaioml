@@ -225,6 +225,23 @@ describe('Editor revision and recovery', () => {
     expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
   });
 
+  it('shows a deleted list above an unchanged heading as a separate block', async () => {
+    const removed = '- Clinical classification: [Bacteria](snomed:409822003); [Gram-negative bacillus](snomed:87172008).';
+    const body = '## Identification\n\n- First observation.\n- Second observation.\n';
+    const source = stringifyArticleDocument(body, { title: 'Acinetobacter baumannii', review_status: 'drafting' });
+    jest.mocked(githubActions.loadArticleComparison).mockResolvedValue({ success: true, comparison: { body: `${removed}\n\n${body}` } });
+    const { container } = render(<Editor initialContent={source} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+
+    toggleComparison();
+    await screen.findByText('Added or changed');
+    const heading = screen.getByRole('heading', { level: 2, name: 'Identification' });
+    expect(heading.previousElementSibling?.querySelector('del.article-diff-removed')).toHaveTextContent('Clinical classification: Bacteria; Gram-negative bacillus.');
+
+    toggleComparison();
+    expect(container.querySelector('.article-diff-removed')).toBeNull();
+    expect(heading).toHaveTextContent(/^Identification$/);
+  });
+
   it('preserves distant unchanged sections and displays changes to tables and citations', async () => {
     const unchanged = 'Unchanged clinical information. '.repeat(150).trim();
     const body = ['# Before', unchanged, '| Test | Result |', '| --- | --- |', '| A | Negative |', '', 'Evidence [@old].', '', 'Removed paragraph.'].join('\n\n').replace(/\|\n\n\|/g, '|\n|');
