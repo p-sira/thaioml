@@ -126,7 +126,7 @@ it('does not cache missing or unversioned assets as immutable', async () => {
 
 it.each([
   '/studio/editorial/topic', '/studio/certificates', '/studio/certificates/signature',
-  '/studio/certificates/example', '/studio/users', '/api/media',
+  '/studio/certificates/example', '/studio/users', '/api/media', '/api/studio/snomed-warmup',
 ])('streams POST %s through the binding and leaves redirects to the browser', async path => {
   const action = new Request(new URL(path, 'https://example.com'), {
     method: 'POST', headers: { 'x-deployment-id': 'current-build', 'Next-Action': 'publish' }, body: 'draft',

@@ -65,7 +65,8 @@ const worker = {
       if (redirect) return redirect;
     }
     const studioRequest = (studioRoute && (read || request.method === 'POST')) ||
-      (read && pathname === '/api/users') || mediaRead || (pathname === '/api/media' && request.method === 'POST');
+      (read && pathname === '/api/users') || mediaRead ||
+      (request.method === 'POST' && (pathname === '/api/media' || pathname === '/api/studio/snomed-warmup'));
     if ((current && studioRequest) || (read && pathname === '/api/studio/articles')) {
       return env.STUDIO_ARTICLE.getByName(pathname).fetch(request, { redirect: 'manual' });
     }
