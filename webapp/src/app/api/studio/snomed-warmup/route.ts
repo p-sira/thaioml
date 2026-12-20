@@ -10,11 +10,17 @@ export async function POST(request: Request) {
   const backendUrl = getBackendUrl();
   if (!backendUrl) return new Response(null, { status: 503 });
 
+  let token: string | null;
   try {
     const session = await auth();
-    const token = await session.getToken({ template: 'jwt-ask-library' });
-    if (!token) return new Response(null, { status: 401 });
+    token = await session.getToken({ template: 'jwt-ask-library' });
+  } catch {
+    console.warn('SNOMED warm-up failed to obtain a Clerk token');
+    return new Response(null, { status: 503 });
+  }
+  if (!token) return new Response(null, { status: 401 });
 
+  try {
     const response = await fetch(`${backendUrl}/snomed-warmup`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -22,10 +28,14 @@ export async function POST(request: Request) {
       redirect: 'error',
     });
     await response.body?.cancel();
-    return new Response(null, {
-      status: [204, 401, 403].includes(response.status) ? response.status : 503,
-    });
-  } catch {
+    if ([204, 401, 403].includes(response.status)) {
+      return new Response(null, { status: response.status });
+    }
+    console.warn('SNOMED warm-up received an unexpected backend status', response.status);
+    return new Response(null, { status: 503 });
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === 'TimeoutError';
+    console.warn(timedOut ? 'SNOMED warm-up backend request timed out' : 'SNOMED warm-up backend request failed');
     return new Response(null, { status: 503 });
   }
 }
