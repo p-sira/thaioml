@@ -40,7 +40,9 @@ export default function BrowserDraftRecovery({ drafts, savedSha, busy, dirty, on
                   Restore browser draft
                 </Button>
                 {dirty && <span className="text-foreground-muted">Save your open edits before restoring.</span>}
-                <button type="button" className="underline disabled:opacity-50" disabled={busy} onClick={() => onDiscard(draft)}>Delete browser copy</button>
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => onDiscard(draft)}>
+                  Discard browser draft
+                </Button>
               </div>
               {draft.baseSha !== savedSha && <p className="mt-2 text-sm text-foreground-muted">GitHub has changed since this copy. Restoring replaces the body, editable metadata, and comments. Newer changes may be lost if you save. Review the differences against Last saved before saving.</p>}
               <details className="mt-1">
@@ -57,9 +59,6 @@ export default function BrowserDraftRecovery({ drafts, savedSha, busy, dirty, on
               </details>
             </div>
           ))}
-        </div>
-        <div className="flex justify-end border-t border-border px-5 py-3">
-          <Button variant="secondary" data-dialog-focus onClick={close}>Keep editing</Button>
         </div>
       </Modal>}
     </>

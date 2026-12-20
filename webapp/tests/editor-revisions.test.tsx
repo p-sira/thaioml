@@ -597,7 +597,7 @@ describe('Editor revision and recovery', () => {
 
     const second = render(<Editor {...props} />);
     const dialog = await screen.findByRole('dialog', { name: 'Recover unsaved edits' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
     expect(screen.queryByRole('dialog', { name: 'Recover unsaved edits' })).not.toBeInTheDocument();
     expect(browserDraftKeys()).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Browser drafts' }));
@@ -630,15 +630,18 @@ describe('Editor revision and recovery', () => {
     expect(screen.queryByRole('button', { name: 'Browser drafts' })).not.toBeInTheDocument();
     otherArticle.unmount();
 
-    render(<Editor {...props} initialSha="new-revision" />);
+    render(<Editor {...props} initialContent={authorMarkdown + '\nLatest GitHub edit.\n'} initialSha="new-revision" />);
     expect(screen.getByRole('dialog', { name: 'Recover unsaved edits' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Restore browser draft' })).toBeEnabled();
     expect(screen.getByText(/GitHub has changed since this copy/)).toBeVisible();
     fireEvent.click(screen.getByText('View or copy Markdown'));
     expect((screen.getByLabelText('Browser draft Markdown') as HTMLTextAreaElement).value).toContain('Older unsaved edit.');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete browser copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard browser draft' }));
     expect(screen.queryByRole('dialog', { name: 'Recover unsaved edits' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Browser drafts' })).not.toBeInTheDocument();
+    expect(browserDraftKeys()).toHaveLength(0);
+    expect(screen.getByText('Latest GitHub edit.')).toBeVisible();
+    expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
   });
 
   it('restores a stale browser draft as unsaved edits against the latest GitHub revision', async () => {

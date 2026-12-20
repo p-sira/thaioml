@@ -2620,7 +2620,7 @@ export default function Editor({
                 : "This article has changed since you opened or last saved it."}{" "}
               Your edits are still open. Review the changes, then open the
               article in another tab and apply your edits to the latest version.
-              If asked to recover unsaved edits, choose Keep editing.
+              If asked to recover unsaved edits, close the recovery dialog.
             </p>
             {!diffMode && (
               <button
