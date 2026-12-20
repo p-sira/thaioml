@@ -5,6 +5,7 @@ import { parseArticleDocument, parseHistoricalArticleDocument } from './article-
 import { articleRevisionFingerprint } from './editorial-review';
 import type { ArticlePublication } from './article-publication';
 import type { ArticleRevision } from './article-comparison';
+import { renamedArticles } from './renamed-articles';
 
 export interface PublishedVersion extends ArticleRevision {
   oid: string;
@@ -31,6 +32,14 @@ export function publicArticleHistory(directory: string, repository?: string): Re
     ...(repository ? [`--relative=${publishedArticleDirectory}`, 'HEAD', '--', publishedArticleDirectory] : ['--relative', '--', '.']),
   ], { cwd: repository ?? directory, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const fields = output.split('\0');
+  const renamedFiles = new Map<string, string>();
+  for (const [oldSlug, slug] of Object.entries(renamedArticles)) {
+    const oldFile = `${oldSlug}.md`;
+    const newFile = `${slug}.md`;
+    if (fs.existsSync(path.join(directory, newFile)) && !fs.existsSync(path.join(directory, oldFile))) {
+      renamedFiles.set(oldFile, newFile);
+    }
+  }
   const revisions: Revision[] = [];
   let date = '';
   let commit = '';
@@ -46,7 +55,12 @@ export function publicArticleHistory(directory: string, repository?: string): Re
     if (!field.startsWith(':')) continue;
     const [, , , oid] = field.split(' ');
     const file = fields[++i];
-    if (date && commit && /\.mdx?$/.test(file) && /^[a-f0-9]{40,64}$/.test(oid)) revisions.push({ file, oid, date, commit });
+    const renamedFile = renamedFiles.get(file);
+    // A rename removes the old path without withdrawing the article.
+    if (renamedFile && /^0+$/.test(oid)) continue;
+    if (date && commit && /\.mdx?$/.test(file) && /^[a-f0-9]{40,64}$/.test(oid)) {
+      revisions.push({ file: renamedFile ?? file, oid, date, commit });
+    }
   }
   return revisions;
 }

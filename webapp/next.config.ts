@@ -1,7 +1,9 @@
 import { createMDX } from 'fumadocs-mdx/next';
 import type { NextConfig } from "next";
 import { getDeploymentId } from "@opennextjs/cloudflare";
+import { existsSync } from "node:fs";
 import path from "path";
+import { renamedArticles } from './src/lib/renamed-articles';
 
 const withMDX = createMDX();
 
@@ -41,6 +43,13 @@ const nextConfig: NextConfig = {
       { source: '/editorial/:path*', destination: '/studio/:path*', permanent: true },
       { source: '/:slug([A-Za-z0-9][A-Za-z0-9_-]*).md', destination: '/:slug', permanent: true },
       { source: '/:section(guidelines|articles|stub)/:path+.md', destination: '/:section/:path+', permanent: true },
+      ...Object.entries(renamedArticles)
+        .filter(([, slug]) => existsSync(path.join(__dirname, 'content/docs/articles', `${slug}.md`)))
+        .map(([oldSlug, slug]) => ({
+          source: `/articles/${oldSlug}`,
+          destination: `/articles/${slug}`,
+          permanent: true,
+        })),
     ];
   },
   turbopack: {
