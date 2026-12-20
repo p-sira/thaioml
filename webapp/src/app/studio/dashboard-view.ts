@@ -4,7 +4,7 @@ import { ALL_ARTICLES, UNCATEGORIZED } from '@/lib/editorial-folders';
 import { MAX_EDITORIAL_QUERY_LENGTH } from '@/lib/editorial-search';
 
 const defaultView = {
-  searchQuery: '', statusFilter: 'all', activeTab: 'active' as 'active' | 'archived',
+  searchQuery: '', statusFilter: 'all', activeTab: 'active' as 'active' | 'archived' | 'missing',
   folderId: ALL_ARTICLES, visibleCount: EDITORIAL_DISPLAY_SIZE,
 };
 type DashboardView = typeof defaultView;
@@ -25,7 +25,7 @@ function parseView(raw: string): DashboardView {
     return {
       searchQuery: typeof value.searchQuery === 'string' ? value.searchQuery.slice(0, MAX_EDITORIAL_QUERY_LENGTH) : '',
       statusFilter: ARTICLE_STATUSES.some(([status]) => status === value.statusFilter) ? value.statusFilter : 'all',
-      activeTab: value.activeTab === 'archived' ? 'archived' : 'active',
+      activeTab: value.activeTab === 'archived' || value.activeTab === 'missing' ? value.activeTab : 'active',
       folderId: typeof value.folderId === 'string' && (value.folderId === UNCATEGORIZED || value.folderId.startsWith(`${ALL_ARTICLES}/`)) ? value.folderId : ALL_ARTICLES,
       visibleCount: Number.isSafeInteger(value.visibleCount) && value.visibleCount >= EDITORIAL_DISPLAY_SIZE ? value.visibleCount : EDITORIAL_DISPLAY_SIZE,
     };

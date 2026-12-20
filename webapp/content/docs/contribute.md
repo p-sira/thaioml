@@ -12,4 +12,4 @@ You can contribute by writing or revising articles, reviewing medical content, o
 
 To join the team and request contributor access, contact us at [info@thaioml.org](mailto:info@thaioml.org).
 
-Already a contributor? [Sign in](/sign-in?redirect_url=%2Fcontribute%2F) with your authorized account to access Studio.
+[Open ThaiOML Studio](/studio) to browse missing articles. Sign in with your ThaiOML account when prompted.

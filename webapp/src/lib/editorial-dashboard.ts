@@ -2,11 +2,14 @@ import { createHash, createHmac } from 'node:crypto';
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
 import { assignmentRoleMask, canAccessEditorialMetadata, canEditEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
 import { editorialSearchCandidates } from './editorial-search';
-import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, indexVersion, manifestPath, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexEntry, type IndexManifest } from './editorial-index';
+import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, indexVersion, manifestPath, maxIndexDeltaEntries, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexEntry, type IndexManifest } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
 import { blobText, githubQuery, type GitHubTextBlob } from './github-query';
 import type { DashboardSnapshotPatch } from './studio-index-protocol';
+import { articleConceptId } from './terminology';
+import { readArticleFrontmatter } from './article-frontmatter';
+import publishedConcepts from '../../.source/published-concepts.json';
 
 const indexedBatchQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$shard:String!,$includeShard:Boolean!,$dashboard:String!,$includeDashboard:Boolean!){
   repository(owner:$owner,name:$repo){
@@ -32,6 +35,16 @@ const searchTreesQuery = `query($owner:String!,$repo:String!,$current:GitObjectI
   repository(owner:$owner,name:$repo){
     current:object(oid:$current){... on Tree{oid entries{name oid mode type}}}
     prior:object(oid:$prior) @include(if:$includePrior){... on Tree{oid entries{name oid mode type}}}
+  }
+}`;
+
+const coverageQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$published:String!){
+  repository(owner:$owner,name:$repo){
+    visibility
+    ref(qualifiedName:$ref){name}
+    object(expression:$directory){... on Tree{oid}}
+    manifest:object(expression:$manifest){... on Blob{text isTruncated}}
+    published:object(expression:$published){... on Tree{entries{name oid mode type}}}
   }
 }`;
 
@@ -146,9 +159,8 @@ function draftFiles(entries: TreeEntry[]) {
   return entries.filter(entry => entry.type === 'blob' && entry.mode === 0o100644 && draftFilename.test(entry.name) && gitOid.test(entry.oid));
 }
 
-async function liveDraftSummaries(repository: Repository, token: string, actor: EditorialActor, files: TreeEntry[]) {
-  const articles: EditorialBatch['articles'] = [];
-  const hubs: EditorialBatch['hubs'] = [];
+async function readArticleTexts(repository: Repository, token: string, files: TreeEntry[]) {
+  const texts: string[] = [];
   for (let start = 0; start < files.length; start += EDITORIAL_DISPLAY_SIZE) {
     const batch = files.slice(start, start + EDITORIAL_DISPLAY_SIZE);
     const fields = batch.map(({ oid }, index) => `a${index}:object(oid:"${oid}"){... on Blob{text isTruncated}}`).join('\n');
@@ -156,14 +168,24 @@ async function liveDraftSummaries(repository: Repository, token: string, actor: 
       `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){${fields}}}`,
       repository, token,
     );
-    for (const [index, file] of batch.entries()) {
+    for (const index of batch.keys()) {
       const text = blobText(blobs[`a${index}`]);
       if (text === null) throw new Error('GitHub returned incomplete article content.');
-      const { article, hub } = draftSummary(`${editorialDirectory}/${file.name}`, text);
-      if (!canAccessEditorialMetadata(article.data, actor)) continue;
-      if (hub) hubs.push(hub);
-      articles.push(article);
+      texts.push(text);
     }
+  }
+  return texts;
+}
+
+async function liveDraftSummaries(repository: Repository, token: string, actor: EditorialActor, files: TreeEntry[]) {
+  const articles: EditorialBatch['articles'] = [];
+  const hubs: EditorialBatch['hubs'] = [];
+  const texts = await readArticleTexts(repository, token, files);
+  for (const [index, file] of files.entries()) {
+    const { article, hub } = draftSummary(`${editorialDirectory}/${file.name}`, texts[index]);
+    if (!canAccessEditorialMetadata(article.data, actor)) continue;
+    if (hub) hubs.push(hub);
+    articles.push(article);
   }
   return { articles, hubs };
 }
@@ -192,6 +214,68 @@ function verifiedShard(shard: GitHubTextBlob | null | undefined, manifest: Index
   const text = blobText(shard);
   return text !== null && shard?.oid === manifest.shards[page]
     ? parseShard(text, Math.min(EDITORIAL_BATCH_SIZE, manifest.count - page * EDITORIAL_BATCH_SIZE)) : null;
+}
+
+async function draftConceptCoverage(repository: Repository, token: string, tree: string, manifest: IndexManifest | null) {
+  if (manifest?.tree === tree && manifest.concepts) return manifest.concepts.flat();
+  if (!manifest?.tree || !manifest.concepts) throw new Error('The editorial concept index is being refreshed.');
+
+  const { current, prior } = await githubQuery<{
+    current: TreeResult['object']; prior: TreeResult['object'];
+  }>(searchTreesQuery, repository, token, { current: tree, prior: manifest.tree, includePrior: true });
+  if (current?.oid !== tree || prior?.oid !== manifest.tree || !current.entries || !prior.entries) {
+    throw new Error('The editorial trees are unavailable.');
+  }
+  const files = draftFiles(current.entries);
+  const indexedFiles = draftFiles(prior.entries);
+  if (indexedFiles.length !== manifest.count) throw new Error('The editorial tree does not match the index.');
+  const oldByName = new Map(indexedFiles.map(file => [file.name, file.oid]));
+  const currentByName = new Map(files.map(file => [file.name, file.oid]));
+  const changed = files.filter(file => oldByName.get(file.name) !== file.oid);
+  const unchanged = (file: TreeEntry) => currentByName.get(file.name) === file.oid;
+  if (changed.length > maxIndexDeltaEntries || indexedFiles.filter(file => !unchanged(file)).length > maxIndexDeltaEntries) {
+    throw new Error('The editorial concept index is being refreshed.');
+  }
+
+  const concepts = await Promise.all(manifest.concepts.map(async (ids, page) => {
+    const start = page * EDITORIAL_BATCH_SIZE;
+    const oldFiles = indexedFiles.slice(start, start + EDITORIAL_BATCH_SIZE);
+    const retained = oldFiles.filter(unchanged);
+    if (!ids.length || !retained.length) return [];
+    if (retained.length === oldFiles.length) return ids;
+    const entries = verifiedShard(await readShard(repository, token, manifest, page), manifest, page);
+    if (!entries || entries.some((entry, i) => entry.path !== `${editorialDirectory}/${oldFiles[i].name}`)) {
+      throw new Error('The editorial concept index is incomplete.');
+    }
+    return entries.filter((_, i) => unchanged(oldFiles[i])).map(entry => articleConceptId(entry.data));
+  }));
+  const changedConcepts = (await readArticleTexts(repository, token, changed))
+    .map(text => articleConceptId(readArticleFrontmatter(text).data));
+  return [...concepts.flat(), ...changedConcepts];
+}
+
+/** Read concept coverage at the current Git revision without sending draft metadata to viewers. */
+export async function articleConceptCoverage() {
+  const repository = getEditorialRepository();
+  const token = githubToken();
+  const ref = `refs/heads/${editorialBranch}`;
+  const result = await githubQuery<TreeResult & { published: { entries: TreeEntry[] } | null }>(
+    coverageQuery, repository, token, {
+      ref, directory: `${ref}:${editorialDirectory}`, manifest: `${ref}:${manifestPath}`, published: `${ref}:articles`,
+    },
+  );
+  assertPrivateBranch(result);
+  const published = draftFiles(result.published?.entries ?? []);
+  const known: Record<string, string | null> = publishedConcepts;
+  const [drafts, newPublishedTexts] = await Promise.all([
+    result.object ? draftConceptCoverage(repository, token, result.object.oid, parseManifest(blobText(result.manifest), true)) : [],
+    readArticleTexts(repository, token, published.filter(file => !Object.hasOwn(known, file.oid))),
+  ]);
+  return new Set([
+    ...drafts,
+    ...published.map(file => known[file.oid]),
+    ...newPublishedTexts.map(text => articleConceptId(readArticleFrontmatter(text).data)),
+  ].filter((id): id is string => Boolean(id)));
 }
 
 function inaccessibleShards(manifest: IndexManifest, actor: EditorialActor, skip?: ReadonlySet<number>) {

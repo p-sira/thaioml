@@ -8,7 +8,7 @@ import { Loader2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal, MessageDialog } from '@/components/ui/Modal';
 import { FormField, fieldStyles } from '@/components/ui/FormField';
-import { studioArticleHref } from '@/lib/studio-article-route';
+import { studioNewArticleHref } from '@/lib/studio-article-route';
 
 export default function NewArticleForm() {
   const [isOpen, setIsOpen] = useState(false);
@@ -23,10 +23,8 @@ export default function NewArticleForm() {
       return false;
     }
     tab.opener = null;
-    const kebabTitle = candidate.term.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
-    const slug = `${kebabTitle || 'article'}-${candidate.id}.md`;
     const articleTitle = candidates.length > 1 ? candidate.term : title.trim();
-    tab.location.replace(`${studioArticleHref(`editorial/${slug}`)}?title=${encodeURIComponent(articleTitle)}&snomed_id=${candidate.id}`);
+    tab.location.replace(studioNewArticleHref({ id: candidate.id, label: candidate.term }, articleTitle));
     setIsOpen(false);
     setCandidates([]);
     setTitle('');

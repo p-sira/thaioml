@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useUser } from '@clerk/nextjs';
 import { redirect } from 'next/navigation';
 import StudioDashboard from '@/app/studio/StudioDashboard';
@@ -11,6 +11,7 @@ jest.mock('@/app/actions/medical', () => ({}));
 
 const originalFetch = global.fetch;
 beforeEach(() => {
+  window.sessionStorage.clear();
   global.fetch = jest.fn(() => new Promise<Response>(() => {}));
 });
 afterEach(() => {
@@ -23,13 +24,35 @@ function viewer(roles: string[] | null, isLoaded = true) {
   } as ReturnType<typeof useUser>);
 }
 
-it('waits for Clerk and shows the restricted page to readers', () => {
+it('lets signed-in readers search missing topics without fetching drafts', async () => {
+  jest.mocked(fetch).mockResolvedValue({
+    ok: true, json: async () => [{ id: '7832008', label: 'Abdominal aorta', referenceCount: 6 }],
+  } as Response);
   viewer(null, false);
   const { rerender } = render(<StudioDashboard />);
   expect(screen.getByRole('status')).toHaveTextContent('Loading ThaiOML Studio');
   viewer([]);
   rerender(<StudioDashboard />);
-  expect(screen.getByRole('heading', { name: 'Access Restricted' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Missing Articles' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await screen.findByRole('link', { name: 'Abdominal aorta' })).toHaveAttribute('href', '/stub/7832008');
+  expect(screen.getByRole('link', { name: 'request author access' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: /propose an article/i })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search missing articles' }), { target: { value: 'other' } });
+  expect(screen.getByText('No missing articles match your search.')).toBeVisible();
+  expect(jest.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(['/api/studio/missing-articles']);
+});
+
+it('opens a prefilled pitch from the tab beside Other Drafts for eligible authors', async () => {
+  jest.mocked(fetch).mockImplementation(url => url === '/api/studio/missing-articles'
+    ? Promise.resolve({ ok: true, json: async () => [{ id: '7832008', label: 'Abdominal aorta', referenceCount: 6 }] } as Response)
+    : new Promise<Response>(() => {}));
+  viewer(['author']);
+  render(<StudioDashboard />);
+  const tabs = within(screen.getByRole('navigation', { name: 'Article views' })).getAllByRole('button');
+  expect(tabs.at(-2)).toHaveTextContent('Other Drafts');
+  fireEvent.click(tabs.at(-1)!);
+  expect(await screen.findByRole('link', { name: 'Propose an article for Abdominal aorta' }))
+    .toHaveAttribute('href', '/studio/editorial/abdominal-aorta-7832008?title=Abdominal%20aorta&snomed_id=7832008');
 });
 
 it('returns signed-out visitors to Studio after sign-in', () => {

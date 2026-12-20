@@ -16,6 +16,7 @@ import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { useRecentArticlePaths } from './studio-history';
 import { useDashboardView, useDashboardScroll } from './dashboard-view';
 import { studioArticleHref } from '@/lib/studio-article-route';
+import MissingArticles, { useMissingArticles } from './MissingArticles';
 
 export interface DashboardClientProps {
   articles: EditorialArticle[];
@@ -30,6 +31,7 @@ export interface DashboardClientProps {
   isAuthor: boolean;
   isReviewer: boolean;
   isStudentReviewer: boolean;
+  browseOnly?: boolean;
   newArticleForm?: React.ReactNode;
   onSearch?: (query: string) => void;
   foldersComplete?: boolean;
@@ -135,9 +137,11 @@ function FolderNavigation({ folder, selected, onSelect, showCounts, depth = 0 }:
   );
 }
 
-export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, newArticleForm, pagination, onSearch, foldersComplete }: DashboardClientProps) {
+export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, browseOnly = false, newArticleForm, pagination, onSearch, foldersComplete }: DashboardClientProps) {
   const [{ searchQuery, statusFilter, activeTab, visibleCount, folderId }, updateView] = useDashboardView(currentUser);
-  useEffect(() => { onSearch?.(searchQuery); }, [onSearch, searchQuery]);
+  const missing = browseOnly || activeTab === 'missing';
+  const missingArticles = useMissingArticles(missing, currentUser);
+  useEffect(() => { onSearch?.(missing ? '' : searchQuery); }, [onSearch, searchQuery, missing]);
   const scopedEditor = Boolean(actor && isScopedEditor(actor.roles) && !isUnrestrictedEditor(actor.roles));
   const chief = actor?.roles.includes('editor_in_chief') ?? false;
   const canManageUsers = actor ? canManageEditorialUsers(actor.roles) : isEditor;
@@ -177,7 +181,7 @@ export default function DashboardClient({ articles, publishedArticles, published
     return matches;
   }, [searchableArticles, selectedFolder, statusFilter, query]);
 
-  const searching = Boolean(query) || statusFilter === 'published';
+  const searching = !missing && (Boolean(query) || statusFilter === 'published');
   const { myActiveArticles, archivedArticles } = useMemo(() => {
     const myActiveArticles: EditorialArticle[] = [];
     const archivedArticles: EditorialArticle[] = [];
@@ -203,8 +207,8 @@ export default function DashboardClient({ articles, publishedArticles, published
   const { hasMore = false, loading = false, error = false, loadMore } = pagination ?? {};
   const draftsComplete = !hasMore && !loading && !error;
   const catalogComplete = draftsComplete && !publishedLoading && !publishedError;
-  useDashboardScroll(currentUser, !loading && !publishedLoading,
-    hasMore && !error && displayedArticles.length < visibleCount, visibleCount > EDITORIAL_DISPLAY_SIZE, loadMore);
+  useDashboardScroll(currentUser, missing ? Boolean(missingArticles.articles) : !loading && !publishedLoading,
+    !missing && hasMore && !error && displayedArticles.length < visibleCount, visibleCount > EDITORIAL_DISPLAY_SIZE, loadMore);
   const sentinel = useRef<HTMLDivElement>(null);
   const revealMore = useCallback(() => {
     if (canReveal) updateView({ visibleCount: visibleCount + EDITORIAL_DISPLAY_SIZE });
@@ -242,14 +246,15 @@ export default function DashboardClient({ articles, publishedArticles, published
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-foreground-muted" />
             <input 
               type="text" 
-              placeholder="Search articles..." 
+              aria-label={missing ? 'Search missing articles' : 'Search articles'}
+              placeholder={missing ? 'Search missing articles...' : 'Search articles...'}
               value={searchQuery}
               maxLength={MAX_EDITORIAL_QUERY_LENGTH}
               onChange={(e) => updateView({ searchQuery: e.target.value, visibleCount: EDITORIAL_DISPLAY_SIZE })}
               className={`${fieldStyles} pl-9`}
             />
           </div>
-          <div className="relative w-full min-w-0 sm:max-w-48 flex items-center gap-2">
+          {!missing && <div className="relative w-full min-w-0 sm:max-w-48 flex items-center gap-2">
             <Filter className="w-4 h-4 shrink-0 text-foreground-muted" />
             <select 
               value={statusFilter}
@@ -260,7 +265,7 @@ export default function DashboardClient({ articles, publishedArticles, published
               <option value="all">All Statuses</option>
               {ARTICLE_STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
-          </div>
+          </div>}
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
@@ -277,12 +282,12 @@ export default function DashboardClient({ articles, publishedArticles, published
       <main className="flex-1 p-4 sm:p-6 lg:p-8 w-full max-w-7xl mx-auto flex flex-col gap-6">
 
       <div className="flex flex-col md:flex-row gap-6 items-start">
-      <div className="w-full md:w-64 shrink-0 flex flex-col gap-4">
+      {!browseOnly && <div className="w-full md:w-64 shrink-0 flex flex-col gap-4">
       <nav aria-label="Article folders" className="rounded-lg border border-border p-2 max-h-[40vh] md:max-h-[75vh] overflow-y-auto">
         <h2 className="px-2 py-1 font-semibold text-sm">Folders</h2>
         <ul>
         <FolderNavigation folder={folders} selected={selectedFolder?.id ?? folderId} showCounts={catalogComplete && foldersComplete !== false}
-          onSelect={id => updateView({ folderId: id, visibleCount: EDITORIAL_DISPLAY_SIZE })} />
+          onSelect={id => updateView({ folderId: id, ...(missing && { activeTab: 'active' }), visibleCount: EDITORIAL_DISPLAY_SIZE })} />
         </ul>
       </nav>
       <nav aria-label="Editorial guidelines" className="rounded-lg border border-border p-2">
@@ -293,7 +298,7 @@ export default function DashboardClient({ articles, publishedArticles, published
           <li><Link href="/guidelines/editor-guideline" className="block rounded-md px-2 py-2 hover:bg-surface">Editor Guideline</Link></li>
         </ul>
       </nav>
-      </div>
+      </div>}
       <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
       {recentArticles.length > 0 && <section aria-labelledby="recent-studio-articles">
         <h2 id="recent-studio-articles" className="text-sm font-semibold text-foreground-strong">Recently opened</h2>
@@ -305,39 +310,35 @@ export default function DashboardClient({ articles, publishedArticles, published
           </li>)}
         </ul>
       </section>}
-      {searching ? <h2 className="font-semibold text-foreground-strong">{query ? 'Search results' : 'Published articles'}</h2> : <div className="border-b border-border">
-        <nav className="-mb-px flex flex-wrap gap-x-4 sm:gap-x-8">
-          <button
-            onClick={() => updateView({ activeTab: 'active', visibleCount: EDITORIAL_DISPLAY_SIZE })}
-            className={`
-              min-w-0 py-3 px-1 border-b-2 font-medium text-sm
-              ${activeTab === 'active' 
-                ? 'border-accent text-accent' 
-                : 'border-transparent text-foreground-muted hover:text-foreground hover:border-border'}
-            `}
-          >
-            {chief || scopedEditor ? 'Active Articles' : 'My Active Articles'}
-            {draftsComplete && <span className={`ml-2 inline-block py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'active' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
-              {myActiveArticles.length}
-            </span>}
-          </button>
-          <button
-            onClick={() => updateView({ activeTab: 'archived', visibleCount: EDITORIAL_DISPLAY_SIZE })}
-            className={`
-              min-w-0 py-3 px-1 border-b-2 font-medium text-sm
-              ${activeTab === 'archived' 
-                ? 'border-accent text-accent' 
-                : 'border-transparent text-foreground-muted hover:text-foreground hover:border-border'}
-            `}
-          >
-            Archived &amp; Others
-            {catalogComplete && <span className={`ml-2 inline-block py-0.5 px-2.5 rounded-full text-xs font-medium ${activeTab === 'archived' ? 'bg-surface text-accent' : 'bg-surface text-foreground-strong'}`}>
-              {archivedArticles.length}
-            </span>}
-          </button>
+      <div className="border-b border-border">
+        <nav aria-label="Article views" className="-mb-px flex flex-wrap gap-x-4 sm:gap-x-8">
+          {([
+            ...(!browseOnly ? [
+              { id: 'active', label: chief || scopedEditor ? 'Active Articles' : 'My Active Articles',
+                count: !missing && !searching && draftsComplete ? myActiveArticles.length : undefined },
+              { id: 'archived', label: isEditor ? 'Other Drafts & Published Articles' : 'Other Drafts',
+                count: !missing && !searching && catalogComplete ? archivedArticles.length : undefined },
+            ] as const : []),
+            { id: 'missing', label: 'Missing Articles' },
+          ] as const).map(tab => {
+            const selected = (missing ? 'missing' : activeTab) === tab.id;
+            return <button key={tab.id} type="button" aria-pressed={selected}
+              onClick={() => updateView({ activeTab: tab.id, visibleCount: EDITORIAL_DISPLAY_SIZE })}
+              className={classNames('min-w-0 py-3 px-1 border-b-2 font-medium text-sm',
+                selected ? 'border-accent text-accent' : 'border-transparent text-foreground-muted hover:text-foreground hover:border-border')}>
+              {tab.label}
+              {'count' in tab && tab.count !== undefined && <span className={classNames(
+                'ml-2 inline-block py-0.5 px-2.5 rounded-full text-xs font-medium bg-surface',
+                selected ? 'text-accent' : 'text-foreground-strong',
+              )}>{tab.count}</span>}
+            </button>;
+          })}
         </nav>
-      </div>}
+      </div>
 
+      {missing ? <MissingArticles {...missingArticles} query={query} visibleCount={visibleCount} canPitch={Boolean(newArticleForm)}
+        revealMore={() => updateView({ visibleCount: visibleCount + EDITORIAL_DISPLAY_SIZE })} /> : <>
+      {searching && <h2 className="font-semibold text-foreground-strong">{query ? 'Search results' : 'Published articles'}</h2>}
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
         {displayedArticles.length === 0 && !hasMore && !error && !(showPublishedState && (publishedLoading || publishedError)) && <p className="text-sm text-foreground-muted italic col-span-full">No articles found.</p>}
         {pageArticles.map(article => <ArticleCard key={article.path} article={article} currentUser={currentUser} />)}
@@ -351,6 +352,7 @@ export default function DashboardClient({ articles, publishedArticles, published
         {error && <span>Unable to load articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
         {(canReveal || (hasMore && !loading && !error)) && <button type="button" className="rounded-md border border-border px-3 py-2" onClick={revealMore}>Load more</button>}
       </div>
+      </>}
       </div>
       </div>
       </main>

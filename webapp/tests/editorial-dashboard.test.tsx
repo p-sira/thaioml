@@ -315,7 +315,7 @@ describe('Editorial dashboard', () => {
     expect(screen.getByText('No articles found.')).toBeInTheDocument();
   });
 
-  it('restores the selected folder, archived tab, filter, revealed cards and scroll for the same account', async () => {
+  it('restores the selected folder, article tab, filter, revealed cards and scroll for the same account', async () => {
     const articles = Array.from({ length: 25 }, (_, index) => ({
       path: `editorial/topic-${index}.md`,
       data: { title: `Topic ${index + 1}`, review_status: 'drafting', editorial_division: 'Medicine' },
@@ -325,7 +325,7 @@ describe('Editorial dashboard', () => {
       isReviewer={false} isStudentReviewer={false} />);
     const first = dashboard();
     fireEvent.click(await screen.findByRole('button', { name: 'Medicine 25' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archived & Others 25' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Other Drafts & Published Articles 25' }));
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'drafting' } });
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(screen.getAllByRole('article')).toHaveLength(20);
