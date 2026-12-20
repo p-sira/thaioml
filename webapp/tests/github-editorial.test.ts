@@ -22,6 +22,7 @@ import type { PublishedVersion } from '@/lib/article-publication-index';
 
 jest.mock('@clerk/nextjs/server', () => ({ auth: jest.fn(), currentUser: jest.fn(), clerkClient: jest.fn() }));
 jest.mock('octokit', () => ({ Octokit: jest.fn() }));
+jest.mock('../.source/published-concepts.json', () => ({ ['f'.repeat(40)]: '195967001' }));
 jest.mock('../.source/article-versions.json', () => ({}));
 jest.mock('../.source/media.json', () => ['/api/media/bacteria/f3ec9e14b9c085b55edc96155f7bd26b6fdeda2462f02af4e0279d8319b365e3.png']);
 
@@ -792,6 +793,18 @@ describe('Editorial server actions', () => {
     expect(updateRef).toHaveBeenCalledTimes(1);
   });
 
+  it('publishes without listing thousands of drafts when an external edit invalidates the index', async () => {
+    const manifest = { version: indexVersion, tree: treeOid, count: 5288, shards: Array(265).fill('e'.repeat(40)) };
+    getContent.mockResolvedValueOnce({ data: { ...stored(JSON.stringify(manifest)).data, encoding: 'base64' } });
+    getTree.mockResolvedValueOnce({ data: { tree: [{ path: 'editorial', type: 'tree', sha: 'c'.repeat(40) }] } });
+    createTree.mockResolvedValueOnce({ data: { ...stagedRoot, tree: [{ path: 'editorial', type: 'tree', sha: 'b'.repeat(40) }] } });
+    await commitEditorialFiles(mockClient as unknown as Octokit, { owner: 'test-owner', repo: 'private-drafts' }, headCommit,
+      [{ path: articlePath, content: draft }, { path: draftPath, bytes: null }], 'Publish', { name: 'Editor', email: 'editor@example.com' });
+    expect(getTree).toHaveBeenCalledTimes(1);
+    expect(createTree).toHaveBeenCalledTimes(1);
+    expect(updateRef).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the editorial ref untouched if the index tree cannot be staged', async () => {
     signIn('sira', ['editor']);
     createTree.mockResolvedValueOnce({ data: stagedRoot }).mockRejectedValueOnce(new Error('Index write failed'));
@@ -1360,6 +1373,18 @@ describe('Editorial server actions', () => {
     expect(updateRef).not.toHaveBeenCalled();
   });
 
+  it('blocks a duplicate by immutable blob even after the published file is renamed', async () => {
+    signIn('sira', ['admin']);
+    getTree.mockResolvedValueOnce({ data: { tree: [{ path: 'articles', type: 'tree', sha: treeOid }] } })
+      .mockResolvedValueOnce({ data: { tree: [{ path: 'renamed.md', type: 'blob', mode: '100644', sha: 'f'.repeat(40) }] } });
+    const proposed = matter.stringify('', { review_status: 'published', snomed_id: '195967001' });
+    await expect(commitEditorialFiles(mockClient as unknown as Octokit, { owner: 'test-owner', repo: 'private-drafts' }, headCommit,
+      [{ path: articlePath, content: proposed }], 'Publish', { name: 'Editor', email: 'editor@example.com' }))
+      .rejects.toThrow('already published in articles/renamed.md');
+    expect(fetchGitHub).not.toHaveBeenCalled();
+    expect(createTree).not.toHaveBeenCalled();
+  });
+
   it('allows a same-slug revision to retain its published concept', async () => {
     signIn('sira', ['admin']);
     publishedTree('bacteria.md');
@@ -1496,6 +1521,7 @@ describe('Editorial server actions', () => {
     });
     signIn('sira', ['editor']);
     const published = await moveMarkdownFile(draftPath, articlePath, proposedStatus(approved.content, 'published'), 'Publish', 'next-sha', null, undefined, publication);
+    expect(createBlob).not.toHaveBeenCalled();
     expect(matter(published.content).data.media_inventory).toEqual({ [imageId]: 'retained' });
     expect(createTree).toHaveBeenCalledWith(expect.objectContaining({ repo: 'private-drafts', tree: [
       { path: articlePath, mode: '100644', type: 'blob', content: published.content },

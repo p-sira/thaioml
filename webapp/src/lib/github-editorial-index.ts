@@ -1,3 +1,4 @@
+import publishedConcepts from '../../.source/published-concepts.json';
 import type { Octokit } from 'octokit';
 import { buildEditorialIndex, indexedDraft, type DraftTree } from './editorial-index-build';
 import { draftFilename, editorialDirectory, gitOid, indexDirectory, indexJson, isEditorialDraftPath, manifestPath, maxIndexDeltaEntries, parseManifest, shardPath, type IndexEntry, type IndexManifest } from './editorial-index';
@@ -9,6 +10,7 @@ import { readArticleFrontmatter } from './article-frontmatter';
 import { articleConceptId } from './terminology';
 
 const textBlobBatchSize = 50;
+const indexWorkLimit = { pages: 4, drafts: 10 };
 
 async function readTree(client: Octokit, repository: Repository, oid: string) {
   const { data } = await client.rest.git.getTree({ ...repository, tree_sha: oid });
@@ -75,9 +77,18 @@ async function checkPublishedConcept(client: Octokit, repository: Repository, ba
   if (directory.type !== 'tree' || !directory.sha || !gitOid.test(directory.sha)) {
     throw new Error('GitHub returned an invalid published article tree.');
   }
+  const known: Record<string, string | null> = publishedConcepts;
+  const duplicate = (name: string) => {
+    throw new ArticleInputError(`SNOMED CT concept ${concept} is already published in articles/${name}. Revise the existing article or select a different concept before publishing.`);
+  };
   const files = (await readTree(client, repository, directory.sha)).flatMap(({ path, sha, mode, type }) => {
     if (!path || !draftFilename.test(path) || `articles/${path}` === destination || type !== 'blob' || mode !== '100644') return [];
     if (!sha || !gitOid.test(sha)) throw new Error('GitHub returned an invalid published article blob.');
+    // Only reuse metadata for byte-identical blobs in the pinned live tree.
+    if (Object.hasOwn(known, sha)) {
+      if (known[sha] === concept) duplicate(path);
+      return [];
+    }
     return [{ name: path, oid: sha }];
   });
   for (let i = 0; i < files.length; i += textBlobBatchSize) {
@@ -86,8 +97,7 @@ async function checkPublishedConcept(client: Octokit, repository: Repository, ba
     for (const [index, text] of contents.entries()) {
       const { data } = readArticleFrontmatter(text);
       if (data.review_status === 'published' && articleConceptId(data) === concept) {
-        const path = `articles/${batch[index].name}`;
-        throw new ArticleInputError(`SNOMED CT concept ${concept} is already published in ${path}. Revise the existing article or select a different concept before publishing.`);
+        duplicate(batch[index].name);
       }
     }
   }
@@ -191,6 +201,9 @@ export async function commitEditorialFiles(
     if (previous && oid !== previous.tree.oid && (removesDraft || previous.tree.oid !== previous.manifest.tree)) {
       const delta = indexDelta(previous.manifest, previous.tree.oid, oid, changes);
       if (delta) return delta;
+      // Without a matching base, every draft needs parsing. Leave large
+      // rebuilds to the push workflow before downloading the entire tree.
+      if (previous.manifest.count > indexWorkLimit.drafts) return [];
     }
     // Replacing one regular draft preserves Git's directory ordering. Reuse
     // the pinned listing and take the new directory SHA from GitHub.
@@ -207,9 +220,7 @@ export async function commitEditorialFiles(
     tree ??= await draftTree(client, repository, oid);
     // Keep a request-sized update synchronous. The private repository's
     // push workflow rebuilds the index when a larger update is needed.
-    const indexChanges = await buildEditorialIndex(tree, files => readDrafts(client, repository, files, changed), previous, {
-      pages: 4, drafts: 10,
-    });
+    const indexChanges = await buildEditorialIndex(tree, files => readDrafts(client, repository, files, changed), previous, indexWorkLimit);
     if (!indexChanges.length && previous && oid !== previous.tree.oid) {
       const delta = indexDelta(previous.manifest, previous.tree.oid, oid, changes);
       if (delta) return delta;

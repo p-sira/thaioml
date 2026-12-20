@@ -106,7 +106,17 @@ describe('Editorial dashboard', () => {
       .mockResolvedValueOnce(json({ articles: [], hubs: [], nextCursor: null }));
     render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
     await screen.findByRole('heading', { name: 'Glaucoma' });
-    fireEvent(window, new StorageEvent('storage', { key: 'thaioml.studio.changed.user_psira', newValue: '1' }));
+    const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      for (const newValue of ['1', '2']) {
+        fireEvent(window, new StorageEvent('storage', { key: 'thaioml.studio.changed.user_psira', newValue }));
+      }
+      expect(fetchBatch).toHaveBeenCalledTimes(1);
+      visibility.mockReturnValue('visible');
+      fireEvent(document, new Event('visibilitychange'));
+    } finally {
+      visibility.mockRestore();
+    }
     await waitFor(() => expect(fetchBatch).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Glaucoma' })).not.toBeInTheDocument());
   });

@@ -32,7 +32,13 @@ if (!fs.existsSync(termsVersionPath) || fs.readFileSync(termsVersionPath, 'utf8'
 }
 const articleDirectory = path.resolve('content/docs/articles');
 const studioCatalogPath = path.resolve('public/studio-articles.json');
-const studioCatalog = JSON.stringify(buildPublishedArticleCatalog(articleDirectory));
+const conceptsByBlob: Record<string, string | null> = {};
+const studioCatalog = JSON.stringify(buildPublishedArticleCatalog(articleDirectory, conceptsByBlob));
+const conceptsPath = path.resolve('.source/published-concepts.json');
+const concepts = JSON.stringify(conceptsByBlob);
+if (!fs.existsSync(conceptsPath) || fs.readFileSync(conceptsPath, 'utf8') !== concepts) {
+  fs.writeFileSync(conceptsPath, concepts);
+}
 if (!fs.existsSync(studioCatalogPath) || fs.readFileSync(studioCatalogPath, 'utf8') !== studioCatalog) {
   fs.writeFileSync(studioCatalogPath, studioCatalog);
 }

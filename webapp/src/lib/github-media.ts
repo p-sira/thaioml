@@ -7,7 +7,8 @@ import { upstreamStatus } from './github-query';
 type Repository = { owner: string; repo: string };
 export type GitChange =
   | { path: string; content: string; bytes?: never }
-  | { path: string; bytes: Buffer | null | (() => Promise<Buffer>); content?: never };
+  | { path: string; bytes: Buffer | null; content?: never }
+  | { path: string; existingBlob: () => Promise<string>; content?: never; bytes?: never };
 export type CommitIdentity = { name: string; email: string };
 export type GitTree = Awaited<ReturnType<Octokit['rest']['git']['createTree']>>['data'];
 
@@ -81,8 +82,10 @@ export async function commitFiles(octokit: Octokit, repository: Repository, bran
       continue;
     }
     let sha: string | null = null;
-    if (change.bytes !== null) {
-      const bytes = typeof change.bytes === 'function' ? await change.bytes() : change.bytes;
+    if ('existingBlob' in change) {
+      sha = await change.existingBlob();
+    } else if (change.bytes !== null) {
+      const bytes = change.bytes;
       const blob = await octokit.rest.git.createBlob({ ...repository, content: bytes.toString('base64'), encoding: 'base64' });
       sha = blob.data.sha;
       if (sha !== gitBlobSha(bytes)) throw new Error('GitHub returned an unexpected blob identifier.');

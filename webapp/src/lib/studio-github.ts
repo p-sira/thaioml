@@ -617,7 +617,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
     const receipt = assessment.success ? publicationReceipt(context, oldPath, newPath, content, expectedSha,
       expectedPublishedSha, { override, authorContribution: assessment.data }) : null;
     report('read the saved article');
-    const source = await readEditorialSource(octokit, repository, oldPath, head);
+    const source = await readEditorialSource(octokit, repository, oldPath, head, context.snapshot?.draft);
     const published = source.draftSha ? await readFile(octokit, repository, newPath, head)
       : source.sha ? await readFile(octokit, repository, newPath, head) : null;
     if (receipt && !source.draftSha && published && canEditEditorialMetadata(readArticleFrontmatter(published.content).data, actor)) {
@@ -654,11 +654,12 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
     for (const id of Object.keys(publishedInventory)) {
       changes.push({
         path: publicMediaFile(slug, id),
-        bytes: async () => {
+        existingBlob: async () => {
           const image = await readGitImage(octokit, repository, privateMediaFile(slug, id), head, id)
             ?? (inventory[id] === 'retained' ? await readGitImage(octokit, repository, publicMediaFile(slug, id), head, id) : null);
           if (!image) throw new ArticleInputError('An image used in this article is missing from GitHub. Restore or remove the broken image before publishing.');
-          return image.bytes;
+          // The verified bytes already exist in this repository at the pinned head.
+          return gitBlobSha(image.bytes);
         },
       });
     }
@@ -670,7 +671,7 @@ export async function moveMarkdownFile(oldPath: string, newPath: string, content
         if (inventory[id]) changes.push({ path: privateMediaFile(slug, id), bytes: null });
       }
     }
-    const commit = await commitEditorialFiles(octokit, repository, head, changes, receiptMessage(message || `Publish ${newPath}`, receipt), identity, report);
+    const commit = await commitEditorialFiles(octokit, repository, head, changes, receiptMessage(message || `Publish ${newPath}`, receipt), identity, report, context.snapshot?.index);
     return { success: true, content: canonical, sha: gitBlobSha(Buffer.from(canonical)), mediaRevision: comparisonMediaRevision(repository, actor.userId, newPath, commit, canonical) };
-  }, report);
+  }, report, oldPath);
 }

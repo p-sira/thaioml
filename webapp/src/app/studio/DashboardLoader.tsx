@@ -279,6 +279,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
 
   useEffect(() => {
     let mounted = true;
+    let refreshOnReturn = false;
     let publishedRequest: AbortController | undefined;
     const loadPublished = async () => {
       if (!isEditor) return;
@@ -307,6 +308,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     });
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
+        refreshOnReturn = false;
         browseRequest.current?.abort();
         browseRequest.current = null;
         pendingRefresh.current = false;
@@ -316,11 +318,20 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key !== studioDashboardChangeKey(viewer) || !event.newValue) return;
+      if (document.visibilityState !== 'visible') {
+        refreshOnReturn = true;
+        return;
+      }
       refreshInBackground();
       void loadPublished();
     };
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') void loadPublished();
+      if (document.visibilityState !== 'visible') return;
+      if (refreshOnReturn) {
+        refreshOnReturn = false;
+        refreshInBackground();
+      }
+      void loadPublished();
     };
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('storage', onStorage);
