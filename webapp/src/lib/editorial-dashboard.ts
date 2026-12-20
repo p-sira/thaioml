@@ -55,7 +55,7 @@ async function streamDashboard({ owner, repo }: Repository, token: string, oid: 
   try {
     const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/blobs/${oid}`, {
       cache: 'no-store',
-      redirect: 'error',
+      redirect: 'manual',
       signal,
       headers: {
         Accept: 'application/vnd.github.raw+json',

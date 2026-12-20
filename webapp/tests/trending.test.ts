@@ -58,6 +58,7 @@ test('ranks current-week article views, combines trailing slashes and caches the
   const [url, request] = fetchMock.mock.calls[0];
   expect(String(url)).toBe('https://us.posthog.com/api/projects/123/query/');
   expect(request.headers.Authorization).toBe('Bearer test-key');
+  expect(request.redirect).toBe("manual");
   expect(JSON.parse(request.body).query.query).toContain("properties.$host = 'thaioml.org'");
 });
 

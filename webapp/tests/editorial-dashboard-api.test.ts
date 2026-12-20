@@ -38,7 +38,7 @@ it.each(['editor', 'admin', 'editor_in_chief'])('streams the private dashboard f
   expect(result).toMatchObject({ dashboard: snapshot.body });
   expect(read).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledWith(`https://api.github.com/repos/example/editorial/git/blobs/${dashboard}`,
-    expect.objectContaining({ redirect: 'error', cache: 'no-store' }));
+    expect.objectContaining({ redirect: 'manual', cache: 'no-store' }));
   expect(query).toHaveBeenCalledTimes(1);
 });
 

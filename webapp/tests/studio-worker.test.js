@@ -4,6 +4,7 @@ import openNext from '../.open-next/worker.js';
 import { createClerkClient } from '@clerk/backend';
 import { loadEditorialBatch } from '@/lib/editorial-dashboard';
 
+jest.mock('../.source/media.json', () => [`/api/media/topic/${'a'.repeat(64)}.png`], { virtual: true });
 jest.mock('cloudflare:workers', () => ({ env: {} }), { virtual: true });
 jest.mock('../.open-next/worker.js', () => ({ fetch: jest.fn() }), { virtual: true });
 jest.mock('../.next/server/app/studio.html', () => '<html data-dpl-id="current-build">Studio</html>', { virtual: true });
@@ -123,8 +124,10 @@ it('does not cache missing or unversioned assets as immutable', async () => {
   expect((await request(path)).headers.get('cache-control')).toBe('max-age=0');
 });
 
-it('streams editor actions through the article binding and leaves redirects to the browser', async () => {
-  const path = '/studio/editorial/topic';
+it.each([
+  '/studio/editorial/topic', '/studio/certificates', '/studio/certificates/signature',
+  '/studio/certificates/example', '/studio/users', '/api/media',
+])('streams POST %s through the binding and leaves redirects to the browser', async path => {
   const action = new Request(new URL(path, 'https://example.com'), {
     method: 'POST', headers: { 'x-deployment-id': 'current-build', 'Next-Action': 'publish' }, body: 'draft',
   });
@@ -136,6 +139,21 @@ it('streams editor actions through the article binding and leaves redirects to t
   expect(fetch).toHaveBeenCalledWith(action, { redirect: 'manual' });
   expect(action.bodyUsed).toBe(false);
   expect(openNext.fetch).not.toHaveBeenCalled();
+});
+
+it('redirects only published media without a revision outside Studio', async () => {
+  const path = `/api/media/topic/${'a'.repeat(64)}.png`;
+  const response = await request(path);
+  expect(response.status).toBe(302);
+  expect(response.headers.get('location')).toBe(path.slice(4));
+  expect(openNext.fetch).not.toHaveBeenCalled();
+
+  const fetch = jest.fn();
+  const getByName = jest.fn(() => ({ fetch }));
+  for (const url of [path + '?revision=1', path + '?revision=', path.replace('topic', 'draft'), '/studio/concept/80622005', '/api/users']) {
+    await worker.fetch(new Request(new URL(url, 'https://example.com')), { STUDIO_ARTICLE: { getByName } }, {});
+    expect(getByName).toHaveBeenLastCalledWith(url.split('?')[0]);
+  }
 });
 
 it('leaves older action IDs to OpenNext skew protection', async () => {

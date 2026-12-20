@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { createClerkClient } from '@clerk/backend';
+import { publishedMediaRedirect } from './src/lib/published-media-redirect';
 import { studioArticles } from './src/lib/studio-articles';
 import studioHtml from './.next/server/app/studio.html';
 import studioTree from './.next/server/app/studio.segments/_tree.segment.rsc';
@@ -55,9 +56,17 @@ const worker = {
     // Durable Objects run the active version. Let OpenNext forward actions
     // from an older editor tab to the deployment that issued the action ID.
     const read = request.method === 'GET' || request.method === 'HEAD';
-    const currentEditor = pathname.startsWith('/studio/editorial/') &&
-      (!requestedId || (requestedId === deploymentId && !url.hostname.endsWith('.workers.dev')));
-    if ((currentEditor && (read || request.method === 'POST')) || (read && pathname === '/api/studio/articles')) {
+    const current = !requestedId || (requestedId === deploymentId && !url.hostname.endsWith('.workers.dev'));
+    const studioRoute = pathname.startsWith('/studio/editorial/') || pathname.startsWith('/studio/concept/') ||
+      pathname === '/studio/certificates' || pathname.startsWith('/studio/certificates/') || pathname === '/studio/users';
+    const mediaRead = read && pathname.startsWith('/api/media/');
+    if (current && mediaRead) {
+      const redirect = publishedMediaRedirect(pathname, url.searchParams);
+      if (redirect) return redirect;
+    }
+    const studioRequest = (studioRoute && (read || request.method === 'POST')) ||
+      (read && pathname === '/api/users') || mediaRead || (pathname === '/api/media' && request.method === 'POST');
+    if ((current && studioRequest) || (read && pathname === '/api/studio/articles')) {
       return env.STUDIO_ARTICLE.getByName(pathname).fetch(request, { redirect: 'manual' });
     }
     if (read) {
