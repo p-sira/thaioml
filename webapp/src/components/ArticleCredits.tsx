@@ -5,10 +5,14 @@ import { reviewQualificationLabel } from '@/lib/user-profile';
 import { getArticleCredits } from '@/lib/article-credits';
 import { aiAssistanceDeclaration, aiAssistanceDisclosure } from '@/lib/ai-assistance';
 import type { ArticlePublication } from '@/lib/article-publication';
+import { articleConceptId } from '@/lib/terminology';
 
-export default function ArticleCredits({ metadata, publication, compact = false, children, actions }: { metadata: Parameters<typeof getArticleCredits>[0]; publication?: ArticlePublication; compact?: boolean; children?: ReactNode; actions?: ReactNode }) {
+type ArticleDetailsMetadata = Parameters<typeof getArticleCredits>[0] & { snomed_id?: string; id?: string | number };
+
+export default function ArticleCredits({ metadata, publication, compact = false, children, actions }: { metadata: ArticleDetailsMetadata; publication?: ArticlePublication; compact?: boolean; children?: ReactNode; actions?: ReactNode }) {
   const popoverId = useId();
   const credits = getArticleCredits(metadata);
+  const snomedId = compact ? articleConceptId(metadata) : undefined;
   const groups = [
     ['Authors', credits.authors],
     ['Student reviewers', credits.student_reviewers],
@@ -17,7 +21,7 @@ export default function ArticleCredits({ metadata, publication, compact = false,
   ] as const;
 
   const disclosure = aiAssistanceDisclosure(aiAssistanceDeclaration({ ai_assistance: metadata.ai_assistance, ai_assisted: metadata.ai_assisted }), credits.authors.length > 0);
-  const hasDetails = Boolean(metadata.ai_assistance !== undefined || metadata.ai_assisted !== undefined || publication || groups.some(([, names]) => names.length));
+  const hasDetails = Boolean(snomedId || metadata.ai_assistance !== undefined || metadata.ai_assisted !== undefined || publication || groups.some(([, names]) => names.length));
   if (!hasDetails && (!compact || (!children && !actions))) return null;
 
   const details = (
@@ -43,6 +47,12 @@ export default function ArticleCredits({ metadata, publication, compact = false,
             </dd>
           </div>
         ))}
+        {snomedId && (
+          <div>
+            <dt className="inline font-medium text-foreground">SNOMED CT ID: </dt>
+            <dd className="inline">{snomedId}</dd>
+          </div>
+        )}
         {publication && (
           <>
             <div><dt className="inline font-medium text-foreground">Version: </dt><dd className="inline">{publication.version}</dd></div>

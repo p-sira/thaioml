@@ -22,7 +22,7 @@ Workflow states are `pitch → accepted → drafting → in_review → approved 
 | Fields | Shape and purpose |
 | --- | --- |
 | `title`, `review_status` | Required strings: title and workflow state. Preserve legacy statuses when editing older articles. |
-| `snomed_id`, legacy `id` | Verified concept ID stored as a string. New Studio drafts use `snomed_id`; do not normalize unrelated legacy files. |
+| `snomed_id`, legacy `id` | Verified concept ID stored as a string. The public Article details popover shows the ID when available. New Studio drafts use `snomed_id`; do not normalize unrelated legacy files. |
 | `snomed_fsn`, `type` | Optional strings: SNOMED fully specified name and category (`disorder`, `drug`, `substance`, `procedure`, `anatomy`). |
 | `parents`, `synonyms`, `tags` | Optional string arrays. `synonyms` contains nonblank alternative names and abbreviations for the article's own concept; Studio and public library search index these aliases, including aliases shared by multiple concepts. Terminology IDs remain strings. |
 | `editorial_division`, `editorial_section` | Optional string arrays for overlapping Studio virtual folders. New section labels use the full `Division / Section` path. Existing scalar and custom labels are supported. |

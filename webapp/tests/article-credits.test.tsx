@@ -15,8 +15,8 @@ describe('Public article credits', () => {
     expect(screen.queryByRole('button', { name: 'Article details' })).not.toBeInTheDocument();
   });
 
-  it('shows a compact publication summary with the same full credits available in a popover', () => {
-    const metadata = { authors: ['user_Sira'], contributor_names: { user_Sira: 'Sira' } };
+  it('shows publication details and credits in the popover with the concept ID', () => {
+    const metadata = { snomed_id: '38341003', authors: ['user_Sira'], contributor_names: { user_Sira: 'Sira' } };
     const publication = { version: 2, first_published: '2026-10-15', last_modified: '2026-12-01' };
     render(<>
       <ArticleCredits metadata={metadata} publication={publication} compact />
@@ -28,14 +28,27 @@ describe('Public article credits', () => {
     const popover = document.getElementById(trigger.getAttribute('popovertarget')!);
     expect(popover).toHaveAttribute('popover', 'auto');
     expect(popover).toBeInTheDocument();
-    const footer = screen.getByRole('contentinfo', { name: 'Article credits' });
-    expect(popover!.querySelector('dl')?.innerHTML).toBe(footer.querySelector('dl')?.innerHTML);
+    expect(within(popover!).getByText('SNOMED CT ID:')).toBeInTheDocument();
+    expect(within(popover!).getByText('38341003')).toBeInTheDocument();
+    expect(within(popover!).getByRole('link', { name: 'Sira' })).toBeInTheDocument();
+    const footer = within(screen.getByRole('contentinfo', { name: 'Article credits' }));
+    expect(footer.getByRole('link', { name: 'Sira' })).toBeInTheDocument();
+    expect(footer.queryByText('SNOMED CT ID:')).not.toBeInTheDocument();
+    expect(footer.queryByText('38341003')).not.toBeInTheDocument();
+  });
+
+  it('shows Article details when the only metadata is a legacy concept ID', () => {
+    render(<ArticleCredits metadata={{ id: 38341003 }} compact />);
+    const trigger = screen.getByRole('button', { name: 'Article details' });
+    const popover = document.getElementById(trigger.getAttribute('popovertarget')!);
+    expect(within(popover!).getByText('38341003')).toBeInTheDocument();
   });
 
   it('renders publication metadata even without individual credits', () => {
     render(<ArticleCredits metadata={{}} publication={{ version: 2, first_published: '2026-10-15', last_modified: '2026-12-01' }} />);
     const details = within(screen.getByRole('contentinfo', { name: 'Article credits' }));
     expect(details.getByText('Version:')).toBeInTheDocument();
+    expect(details.queryByText('SNOMED CT ID:')).not.toBeInTheDocument();
     expect(details.getByText('2')).toBeInTheDocument();
     expect(details.getByText('2026-10-15')).toHaveAttribute('datetime', '2026-10-15');
     expect(details.getByText('2026-12-01')).toHaveAttribute('datetime', '2026-12-01');
