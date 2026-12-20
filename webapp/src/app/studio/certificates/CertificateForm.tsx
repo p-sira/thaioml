@@ -1,5 +1,6 @@
 'use client';
 
+import { needsReload, reloadMessage } from '@/lib/studio-version';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { certificateId, certificateTiers, certificateTypes } from '@/lib/certificate-policy';
@@ -45,7 +46,9 @@ export default function CertificateForm({ signingEnabled }: { signingEnabled: bo
         setReview(undefined);
         setError('');
         startTransition(async () => {
-          const result = await searchRecipients(query);
+          const result = await searchRecipients(query).catch(error => ({
+            data: undefined, error: needsReload(error) ? reloadMessage : 'Could not load certificate details.',
+          }));
           setSearch(result.data);
           setError(result.error || '');
         });
@@ -63,7 +66,9 @@ export default function CertificateForm({ signingEnabled }: { signingEnabled: bo
         setError('');
         setReview(undefined);
         startTransition(async () => {
-          const response = await preview(input);
+          const response = await preview(input).catch(error => ({
+            data: undefined, error: needsReload(error) ? reloadMessage : 'Could not load certificate details.',
+          }));
           if (response.data) setReview({ result: response.data, input });
           setError(response.error || '');
         });

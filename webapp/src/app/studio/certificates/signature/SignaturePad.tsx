@@ -1,5 +1,6 @@
 'use client';
 
+import { needsReload, reloadMessage } from '@/lib/studio-version';
 import { useRef, useState, useTransition, type PointerEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -67,8 +68,8 @@ export default function SignaturePad({ saved }: Props) {
       const result = await saveSignature(value, saved?.revision ?? null);
       if (result.error) setError(result.error);
       else refresh(() => router.refresh());
-    } catch {
-      setError('Studio could not confirm the change. Retry the same submission.');
+    } catch (error) {
+      setError(needsReload(error) ? reloadMessage : 'Studio could not confirm the change. Retry the same submission.');
     } finally {
       setSaving(false);
     }

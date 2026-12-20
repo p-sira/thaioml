@@ -1,5 +1,6 @@
 'use client';
 
+import { needsReload, reloadMessage } from '@/lib/studio-version';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { assignEditorialRoles } from '@/app/actions/editorial-roles';
@@ -27,8 +28,8 @@ export default function RoleAssignment({ userId, initialRoles, roleOptions }: {
         setSelected([]);
       }
       setMessage(result);
-    } catch {
-      setMessage({ error: 'Could not assign roles. Please try again.' });
+    } catch (error) {
+      setMessage({ error: needsReload(error) ? reloadMessage : 'Could not assign roles. Please try again.' });
     } finally {
       setSaving(false);
     }

@@ -52,15 +52,18 @@ export function useBrowserDrafts(userId: string | null, path: string, baseSha: s
   const [drafts, setDrafts] = useState(() => readDrafts(prefix));
   const [backupFailed, setBackupFailed] = useState(false);
   const activeKey = useRef<string | null>(null);
+  const activeValue = useRef<string | null>(null);
   const restoredFrom = useRef<BrowserDraft | null>(null);
 
   function clearActive() {
     if (activeKey.current) window.localStorage.removeItem(activeKey.current);
     activeKey.current = null;
+    activeValue.current = null;
   }
 
   // Persist the committed edit before the browser can paint or handle a reload.
   useLayoutEffect(() => {
+    activeValue.current = null;
     if (!prefix) return;
     let failed = false;
     try {
@@ -70,7 +73,9 @@ export function useBrowserDrafts(userId: string | null, path: string, baseSha: s
         // can be recovered. Serialize metadata as YAML to preserve its types.
         const metadata = stringifyArticleDocument('', { ...frontmatter, comments });
         const draft: Draft = { baseSha, body, metadata, updatedAt: Date.now() };
-        window.localStorage.setItem(activeKey.current, JSON.stringify(draft));
+        const value = JSON.stringify(draft);
+        window.localStorage.setItem(activeKey.current, value);
+        activeValue.current = value;
       } else {
         clearActive();
       }
@@ -106,5 +111,14 @@ export function useBrowserDrafts(userId: string | null, path: string, baseSha: s
     }
   }
 
-  return { drafts, backupFailed, markRestored, discard, saved };
+  function verifyBackup() {
+    try {
+      return !!activeKey.current && !!activeValue.current &&
+        window.localStorage.getItem(activeKey.current) === activeValue.current;
+    } catch {
+      return false;
+    }
+  }
+
+  return { drafts, verifyBackup, backupFailed, markRestored, discard, saved };
 }

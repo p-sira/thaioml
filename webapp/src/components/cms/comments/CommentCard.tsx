@@ -121,6 +121,7 @@ export default function CommentCard({
   return (
     <div
       ref={cardRef}
+      data-studio-pending={isEditingMain || editingReplyId || replyText ? '' : undefined}
       onClick={onSelect}
       className={`rounded-lg p-3.5 transition-all duration-200 border text-foreground cursor-pointer ${
         isActive

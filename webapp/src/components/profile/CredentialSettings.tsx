@@ -1,5 +1,6 @@
 'use client'
 
+import { needsReload, reloadMessage } from '@/lib/studio-version';
 import { useId, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/Button'
 import { FormField, fieldStyles } from '@/components/ui/FormField'
@@ -29,8 +30,8 @@ export default function CredentialSettings({ userId, credentials }: { userId: st
       })
       if (!result.error && qualification !== 'specialist') setSpecialties('')
       setMessage(result)
-    } catch {
-      setMessage({ error: 'Could not save credentials. Please try again.' })
+    } catch (error) {
+      setMessage({ error: needsReload(error) ? reloadMessage : 'Could not save credentials. Please try again.' })
     } finally {
       setSaving(false)
     }

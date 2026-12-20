@@ -7,8 +7,11 @@ import { renamedArticles } from './src/lib/renamed-articles';
 
 const withMDX = createMDX();
 
+const deploymentId = process.env.NEXT_DEPLOYMENT_ID || getDeploymentId();
 const nextConfig: NextConfig = {
-  deploymentId: process.env.NEXT_DEPLOYMENT_ID || getDeploymentId(),
+  deploymentId,
+  // Next consumes and removes data-dpl-id before client components hydrate.
+  env: { NEXT_PUBLIC_STUDIO_BUILD: process.env.NODE_ENV === 'production' ? deploymentId : '' },
   outputFileTracingRoot: path.resolve(__dirname),
   skipTrailingSlashRedirect: true,
   // Preserve Next 16's HTML-limited crawler defaults and include LINE previews,

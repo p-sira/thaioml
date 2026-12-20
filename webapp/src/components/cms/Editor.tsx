@@ -17,6 +17,8 @@ import { EditorView as MarkdownEditorView } from "@codemirror/view";
 import { markdownScrollOffset, restoreRichScroll, scrollWithinPane } from "./editor-scroll";
 import BrowserDraftRecovery from "./BrowserDraftRecovery";
 import ImportMarkdownDialog from "./ImportMarkdownDialog";
+import StudioReload from "./StudioReload";
+import { checkStudioVersion, needsReload, requestStudioReload, studioHeaders } from "@/lib/studio-version";
 import { useBrowserDrafts, type BrowserDraft } from "./useBrowserDrafts";
 import {
   markdownTableExtensions,
@@ -2084,13 +2086,17 @@ export default function Editor({
           "This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.",
         );
       }
+      await checkStudioVersion();
       actionStarted = studioSaveTime();
       outcome = "error";
       let result = await (
         publishing
           ? moveMarkdownFile(...publishArgs)
           : saveMarkdownFile(...saveArgs)
-      ).catch(() => null);
+      ).catch((error) => {
+        if (needsReload(error)) throw error;
+        return null;
+      });
       const actionEnded = studioSaveTime();
       actionMs = Math.round(actionEnded - actionStarted);
       if (
@@ -2103,7 +2109,11 @@ export default function Editor({
           savedSha,
           saveArgs[4],
           publication ? { ...publication, expectedSha: publishedSha } : undefined,
-        ).catch(() => null);
+        ).catch((error) => {
+          // A rejected confirmation says nothing about the original write.
+          if (needsReload(error)) requestStudioReload();
+          return null;
+        });
         confirmationMs = Math.round(studioSaveTime() - actionEnded);
         if (confirmed) result = confirmed;
       }
@@ -2196,6 +2206,7 @@ export default function Editor({
         setSaveSuccess(true);
       }
     } catch (error) {
+      if (needsReload(error)) return requestStudioReload();
       if (commentPayload) setCommentSaveRetry(commentPayload);
       setSaveError(
         error instanceof Error
@@ -2227,11 +2238,13 @@ export default function Editor({
     setSaveError("");
     setSaveSuccess(false);
     try {
+      await checkStudioVersion();
       const result = await rejectArticleRevision(
         filePath,
         savedSha,
         publishedSha,
-      ).catch(() => {
+      ).catch((error) => {
+        if (needsReload(error)) throw error;
         throw new Error(
           "Studio could not confirm whether the revision was rejected. Check the article in Studio before retrying.",
         );
@@ -2256,6 +2269,7 @@ export default function Editor({
         closeEditor: true,
       });
     } catch (error) {
+      if (needsReload(error)) return requestStudioReload();
       setSaveError(
         error instanceof Error
           ? error.message
@@ -2279,7 +2293,9 @@ export default function Editor({
       }
       form.set("filePath", filePath);
       form.set("expectedSha", savedSha);
+      await checkStudioVersion();
       const { response, result } = await fetch("/api/media", {
+        headers: studioHeaders(),
         method: "POST",
         body: form,
       })
@@ -2290,6 +2306,7 @@ export default function Editor({
           );
         });
       if (!response.ok) {
+        if (result.code === "studio_reload_required") requestStudioReload();
         if (result.code === "article_changed")
           setSaveConflict("article_changed");
         throw new Error(result.error || "Image upload failed.");
@@ -2306,8 +2323,13 @@ export default function Editor({
       throw new Error("Save the draft before deleting images.");
     setSaving("blocking");
     try {
+      await checkStudioVersion();
       const result = await removeArticleMedia(filePath, savedSha, id).catch(
-        () => {
+        (error) => {
+          if (needsReload(error)) {
+            requestStudioReload();
+            throw error;
+          }
           throw new Error(
             "Studio could not confirm whether the image was removed. Check the saved article before retrying.",
           );
@@ -2600,6 +2622,21 @@ export default function Editor({
         className="flex-1 flex flex-col min-w-0 min-h-0"
         inert={isOverlayOpen}
       >
+        <StudioReload
+          busy={isSaving || isLinking || isSuggesting}
+          dirty={hasUnsavedChanges}
+          hold={Boolean(hasMetadataDraft || pendingComment || infoDialog || linkDialog || importOpen || mediaOpen || messageDialog || saveError || diffMode)}
+          backupFailed={browserDrafts.backupFailed}
+          verifyBackup={browserDrafts.verifyBackup}
+          download={() => {
+            const markdown = stringifyArticleDocument(body, { ...frontmatter, comments });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(new Blob([markdown], { type: "text/markdown" }));
+            link.download = filePath.split("/").pop() || "draft.md";
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          }}
+        />
         {(saveError || (commentSaveRetry && !saveConflict)) && (
           <div className="p-3">
             {saveError && <p role="alert" className="text-red-600 whitespace-pre-line">{saveError}</p>}

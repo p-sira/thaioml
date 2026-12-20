@@ -1,5 +1,6 @@
 'use client';
 
+import { needsReload, reloadMessage } from '@/lib/studio-version';
 import { useState } from 'react';
 import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import SnomedCandidateList from '@/components/cms/SnomedCandidateList';
@@ -55,6 +56,7 @@ export default function NewArticleForm() {
         setMessage('Failed to find a confident SNOMED CT concept for this title. Article creation is blocked to maintain strictness.');
       }
     } catch (error) {
+      if (needsReload(error)) return setMessage(reloadMessage);
       console.error(error);
       setMessage('Error resolving SNOMED ID. Make sure the RAG backend is running.');
     } finally {
@@ -67,6 +69,7 @@ export default function NewArticleForm() {
   return (
     <>
       <Button
+        data-studio-pending={title ? '' : undefined}
         onClick={() => setIsOpen(true)}
         className="shadow-sm"
       >

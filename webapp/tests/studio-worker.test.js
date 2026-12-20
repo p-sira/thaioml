@@ -75,7 +75,6 @@ it.each([
   ['GET', '/studio?_rsc=1', { 'Next-Router-Prefetch': null, 'Next-Router-Segment-Prefetch': null }],
   ['GET', '/studio?_rsc=1', { 'Next-Router-State-Tree': 'state' }],
   ['GET', '/studio?_rsc=1', { 'x-deployment-id': null }],
-  ['GET', '/studio?_rsc=1', { 'x-deployment-id': 'old-build' }],
   ['GET', '/studio?_rsc=1', { 'Next-Router-Segment-Prefetch': '/_full' }],
   ['GET', '/studio?_rsc=1', { 'Next-Router-Segment-Prefetch': '/Studio/__PAGE__' }],
   ['GET', '/studio', {}],
@@ -162,21 +161,36 @@ it.each(['/studio/concept/80622005', '/api/users', '/api/trending'])('routes %s 
   expect(getByName).toHaveBeenCalledWith(path);
 });
 
-it('leaves older action IDs to OpenNext skew protection', async () => {
-  const init = { method: 'POST', headers: { 'x-deployment-id': 'old-build' } };
-  const path = '/studio/editorial/topic';
-  await worker.fetch(new Request(new URL(path, 'https://example.com'), init), {}, {});
-  await worker.fetch(new Request(new URL(path, 'https://preview.example.workers.dev'), {
-    ...init, headers: { 'x-deployment-id': 'current-build' },
-  }), {}, {});
-  expect(openNext.fetch).toHaveBeenCalledTimes(2);
+it('checks the live build without invoking OpenNext or caching the result', async () => {
+  const response = await request('/api/studio/version', { method: 'HEAD' });
+  expect(response.status).toBe(204);
+  expect(response.headers.get('x-nextjs-deployment-id')).toBe('current-build');
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(openNext.fetch).not.toHaveBeenCalled();
 });
 
-it('keeps server actions and draft routes on OpenNext', async () => {
-  await request('/studio', { method: 'POST' });
-  await request('/studio/editorial/topic');
-  await request('/studio/editorial/topic.md');
-  expect(openNext.fetch).toHaveBeenCalledTimes(3);
+it.each(['/studio', '/studio/editorial/topic', '/studio/certificates', '/studio/users', '/api/media'])(
+  'rejects stale and unversioned writes to %s before reading the body', async path => {
+    for (const headers of [{ 'x-deployment-id': 'old-build' }, {}]) {
+      const action = new Request(new URL(path, 'https://example.com'), { method: 'POST', headers, body: 'draft' });
+      const response = await worker.fetch(action, {}, {});
+      expect(response.status).toBe(409);
+      expect(await response.text()).toContain('Reload the tab');
+      expect(action.bodyUsed).toBe(false);
+    }
+    expect(openNext.fetch).not.toHaveBeenCalled();
+  },
+);
+
+it('serves older navigation from the current build without forwarding to a version URL', async () => {
+  await request('/studio/editorial/topic?revise=1&dpl=old-build', {
+    headers: { 'x-deployment-id': 'old-build', RSC: '1', Cookie: 'viewer=example' },
+  });
+  const [next] = openNext.fetch.mock.lastCall;
+  expect(next.url).toBe('https://example.com/studio/editorial/topic?revise=1');
+  expect(next.headers.has('x-deployment-id')).toBe(false);
+  expect(next.headers.get('cookie')).toBe('viewer=example');
+  expect(next.headers.get('rsc')).toBe('1');
 });
 
 it('rejects invalid sessions and readers before GitHub access', async () => {

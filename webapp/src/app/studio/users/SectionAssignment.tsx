@@ -1,5 +1,6 @@
 'use client';
 
+import { needsReload, reloadMessage } from '@/lib/studio-version';
 import { useState, type FormEvent } from 'react';
 import { assignEditorialSections } from '@/app/actions/editorial-roles';
 import EditorialFolderPicker, { EditorialFolderLabels } from '@/components/cms/EditorialFolderPicker';
@@ -27,8 +28,8 @@ export default function SectionAssignment({ userId, initialSections, isSelf }: {
         setSelected([]);
       }
       setMessage(result);
-    } catch {
-      setMessage({ error: 'Could not assign sections. Please try again.' });
+    } catch (error) {
+      setMessage({ error: needsReload(error) ? reloadMessage : 'Could not assign sections. Please try again.' });
     } finally {
       setSaving(false);
     }

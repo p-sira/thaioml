@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { createClerkClient } from '@clerk/backend';
 import { publishedMediaRedirect } from './src/lib/published-media-redirect';
+import { reloadMessage } from './src/lib/studio-version';
 import { studioArticles } from './src/lib/studio-articles';
 import studioHtml from './.next/server/app/studio.html';
 import studioTree from './.next/server/app/studio.segments/_tree.segment.rsc';
@@ -52,22 +53,43 @@ const worker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
-    const requestedId = request.headers.get('x-deployment-id') ?? url.searchParams.get('dpl');
-    // Durable Objects run the active version. Let OpenNext forward actions
-    // from an older editor tab to the deployment that issued the action ID.
     const read = request.method === 'GET' || request.method === 'HEAD';
-    const current = !requestedId || (requestedId === deploymentId && !url.hostname.endsWith('.workers.dev'));
+    if (read && pathname === '/api/studio/version') {
+      return new Response(null, { status: 204, headers: {
+        'Cache-Control': 'no-store', 'x-nextjs-deployment-id': deploymentId,
+      } });
+    }
+
+    const clientId = request.headers.get('x-deployment-id');
+    const studio = pathname === '/studio' || pathname.startsWith('/studio/');
+    const upload = pathname === '/api/media' || pathname === '/api/media/';
+    if (request.method === 'POST' && (studio || upload) && deploymentId && clientId !== deploymentId) {
+      const headers = { 'Cache-Control': 'no-store', 'x-nextjs-deployment-id': deploymentId };
+      return upload
+        ? Response.json({ code: 'studio_reload_required', error: reloadMessage }, { status: 409, headers })
+        : new Response(reloadMessage, { status: 409, headers: { ...headers, 'Content-Type': 'text/plain' } });
+    }
+
+    const requestedId = clientId ?? url.searchParams.get('dpl');
+    // This Worker implements a Durable Object, so older workers.dev version URLs
+    // do not exist. Let Next return the current deployment ID on navigation.
+    if (studio && read && requestedId && requestedId !== deploymentId) {
+      const headers = new Headers(request.headers);
+      headers.delete('x-deployment-id');
+      url.searchParams.delete('dpl');
+      request = new Request(url, { headers, method: request.method, redirect: 'manual' });
+    }
     const studioRoute = pathname.startsWith('/studio/editorial/') || pathname.startsWith('/studio/concept/') ||
       pathname === '/studio/certificates' || pathname.startsWith('/studio/certificates/') || pathname === '/studio/users';
     const mediaRead = read && pathname.startsWith('/api/media/');
-    if (current && mediaRead) {
+    if (mediaRead) {
       const redirect = publishedMediaRedirect(pathname, url.searchParams);
       if (redirect) return redirect;
     }
     const heavyRequest = (studioRoute && (read || request.method === 'POST')) ||
       (read && (pathname === '/api/users' || pathname === '/api/trending')) || mediaRead ||
-      (request.method === 'POST' && (pathname === '/api/media' || pathname === '/api/studio/snomed-warmup'));
-    if ((current && heavyRequest) || (read && pathname === '/api/studio/articles')) {
+      (request.method === 'POST' && (upload || pathname === '/api/studio/snomed-warmup'));
+    if (heavyRequest || (read && pathname === '/api/studio/articles')) {
       return env.STUDIO_ARTICLE.getByName(pathname).fetch(request, { redirect: 'manual' });
     }
     if (read) {

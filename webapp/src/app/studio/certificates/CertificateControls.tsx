@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { needsReload, reloadMessage } from '@/lib/studio-version';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { signerTitles, type SignerRank } from '@/lib/certificate-policy';
@@ -27,8 +28,8 @@ export default function CertificateControls({ id, ranks, canRevoke, first }: Pro
       if (response.error) setError(response.error);
       else if (first) router.push(`/studio/certificates/${id}`);
       else router.refresh();
-    } catch {
-      setError('The submission could not be confirmed. Retry the same approval or revocation.');
+    } catch (error) {
+      setError(needsReload(error) ? reloadMessage : 'The submission could not be confirmed. Retry the same approval or revocation.');
     } finally {
       setPending(false);
     }

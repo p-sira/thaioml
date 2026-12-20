@@ -7,6 +7,7 @@ import { EditorView } from '@codemirror/view';
 import type { Editor as TiptapEditor } from '@tiptap/core';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { prepareEditorialDocument } from '@/lib/editorial-review';
+import { reloadMessage } from '@/lib/studio-version';
 import { mediaPath } from '@/lib/article-media';
 import { formatImageAttribution } from '@/lib/image-attribution';
 
@@ -522,7 +523,7 @@ describe('Editor revision and recovery', () => {
     fireEvent.change(title, { target: { value: 'Newer title' } });
     append('\nNewer body.');
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
-    expect(save).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     const submitted = parseArticleDocument(save.mock.calls[0][1]);
     expect(submitted.data.title).toBe('Title at save time');
     expect(submitted.content).toContain('Body at save time.');
@@ -586,6 +587,34 @@ describe('Editor revision and recovery', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('This article is too large to save in Studio.');
     expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+  });
+
+  it.each(['before submission', 'during submission'])('protects unsaved edits when a deployment changes %s', async timing => {
+    const originalFetch = global.fetch;
+    process.env.NEXT_PUBLIC_STUDIO_BUILD = 'first';
+    let build = 'first';
+    global.fetch = jest.fn(async () => ({ ok: true, headers: { get: () => build } } as unknown as Response));
+    try {
+      render(<Editor initialContent={authorMarkdown} initialSha="original" filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
+      const title = screen.getByLabelText('Article heading');
+      fireEvent.change(title, { target: { value: 'Before deployment' } });
+      if (timing === 'before submission') build = 'second';
+      else jest.mocked(githubActions.saveMarkdownFile).mockRejectedValueOnce(new Error(reloadMessage));
+      fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
+      const reload = await screen.findByRole('button', { name: 'Reload the tab' });
+      expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(timing === 'before submission' ? 0 : 1);
+      expect(githubActions.confirmArticleSave).not.toHaveBeenCalled();
+      fireEvent.change(title, { target: { value: 'After deployment' } });
+      const [key] = browserDraftKeys();
+      expect(localStorage.getItem(key)).toContain('After deployment');
+      localStorage.removeItem(key);
+      fireEvent.click(reload);
+      expect(screen.getByRole('button', { name: 'Download Markdown' })).toBeVisible();
+      expect(title).toHaveValue('After deployment');
+    } finally {
+      global.fetch = originalFetch;
+      delete process.env.NEXT_PUBLIC_STUDIO_BUILD;
+    }
   });
 
   it('restores Markdown and article metadata from this browser and clears the backup after save', async () => {
