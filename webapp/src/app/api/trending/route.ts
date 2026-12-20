@@ -34,6 +34,20 @@ function rankArticles(rows: unknown[]): TrendingArticle[] {
     .map(([path]) => pages.get(path)!);
 }
 
+// Only log fixed categories. Provider messages can contain account and project identifiers.
+function forbiddenReason(detail: unknown, key: string) {
+  if (key.startsWith('phc_')) return 'public ingestion key cannot query events';
+  if (typeof detail !== 'string') return 'upstream refusal';
+  if (detail.includes('query:read')) return 'missing query:read scope';
+  if (/required scope|insufficient scope/i.test(detail)) return 'insufficient API key scopes';
+  if (/does not allow using personal API keys/i.test(detail)) return 'personal API keys disabled';
+  if (/requested project|current project/i.test(detail)) return 'API key project mismatch';
+  if (/requested organization/i.test(detail)) return 'API key organization mismatch';
+  if (/IP address|allowlist/i.test(detail)) return 'IP restriction';
+  if (/access to|permission/i.test(detail)) return 'insufficient permissions';
+  return 'unclassified refusal';
+}
+
 export async function GET() {
   const projectId = process.env.POSTHOG_PROJECT_ID;
   const apiKey = process.env.POSTHOG_PERSONAL_API_KEY;
@@ -76,10 +90,8 @@ export async function GET() {
         }),
       });
       if (response.status === 403) {
-        // Only log fixed categories. Provider error details may identify the project or account.
         const error = await response.json().catch(() => null);
-        const reason = typeof error?.detail !== 'string' ? 'upstream refusal'
-          : error.detail.includes('query:read') ? 'missing query:read scope' : 'project access denied';
+        const reason = forbiddenReason(error?.detail, apiKey);
         throw new Error(`PostHog query returned HTTP 403 (${reason})`);
       }
       if (!response.ok) throw new Error(`PostHog query returned HTTP ${response.status}`);

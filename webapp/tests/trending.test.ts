@@ -106,10 +106,14 @@ test('returns an empty, uncached response on failure and can recover', async () 
   expect(await (await GET()).json()).toEqual([{ url: '/articles/gamma', title: 'Gamma' }]);
 });
 
-test('diagnoses missing query access without logging provider details', async () => {
+test.each([
+  ['Private project requires query:read', 'missing query:read scope'],
+  ['API key does not have access to the requested project: ID 123.', 'API key project mismatch'],
+  ['Other private provider detail', 'unclassified refusal'],
+])('distinguishes PostHog denials without logging provider details (%s)', async (detail, reason) => {
   const log = jest.spyOn(console, 'error').mockImplementation(() => {});
-  fetchMock.mockResolvedValueOnce(Response.json({ detail: 'Private project requires query:read' }, { status: 403 }));
+  fetchMock.mockResolvedValueOnce(Response.json({ detail }, { status: 403 }));
   const { GET } = await import('@/app/api/trending/route');
   expect((await GET()).status).toBe(503);
-  expect(log).toHaveBeenCalledWith(expect.any(String), 'PostHog query returned HTTP 403 (missing query:read scope)');
+  expect(log).toHaveBeenCalledWith(expect.any(String), `PostHog query returned HTTP 403 (${reason})`);
 });
