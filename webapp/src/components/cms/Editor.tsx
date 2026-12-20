@@ -2076,11 +2076,10 @@ export default function Editor({
         savedSha,
         commentPayload ? { commentsOnly: true } as const : request,
       ] as const;
-      // Next.js rejects requests over 1 MiB before the Server Action runs.
-      if (
-        new Blob([JSON.stringify(publishing ? publishArgs : saveArgs)]).size >
-        1024 * 1024
-      ) {
+      // React limits decoded action arguments to 1,000,000 slots. Next.js
+      // independently limits the encoded request body to 1 MiB.
+      const payload = JSON.stringify(publishing ? publishArgs : saveArgs);
+      if (payload.length > 1_000_000 || new Blob([payload]).size > 1024 * 1024) {
         throw new Error(
           "This article is too large to save in Studio. Shorten the Markdown or replace inline image data with Studio image uploads, then retry.",
         );

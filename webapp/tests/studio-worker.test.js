@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import worker from '../worker';
+import worker, { StudioArticle } from '../worker';
 import openNext from '../.open-next/worker.js';
 import { createClerkClient } from '@clerk/backend';
 import { loadEditorialBatch } from '@/lib/editorial-dashboard';
@@ -18,7 +18,10 @@ jest.mock('@/lib/editorial-dashboard', () => ({ loadEditorialBatch: jest.fn() })
 
 const clerk = createClerkClient();
 const assets = { fetch: jest.fn() };
-const request = (path, init) => worker.fetch(new Request(new URL(path, 'https://example.com'), init), { ASSETS: assets }, {});
+const article = new StudioArticle({}, { ASSETS: assets });
+const request = (path, init) => worker.fetch(new Request(new URL(path, 'https://example.com'), init), {
+  ASSETS: assets, STUDIO_ARTICLE: { getByName: () => article },
+}, {});
 const api = '/api/studio/articles';
 
 beforeEach(() => jest.resetAllMocks());
@@ -118,6 +121,31 @@ it('does not cache missing or unversioned assets as immutable', async () => {
   expect(missing.headers.get('cache-control')).toBeNull();
   assets.fetch.mockResolvedValueOnce(new Response('body {}', { headers: { 'Cache-Control': 'max-age=0' } }));
   expect((await request(path)).headers.get('cache-control')).toBe('max-age=0');
+});
+
+it('streams editor actions through the article binding and leaves redirects to the browser', async () => {
+  const path = '/studio/editorial/topic';
+  const action = new Request(new URL(path, 'https://example.com'), {
+    method: 'POST', headers: { 'x-deployment-id': 'current-build', 'Next-Action': 'publish' }, body: 'draft',
+  });
+  const redirect = Response.redirect('https://example.com/sign-in', 307);
+  const fetch = jest.fn().mockResolvedValue(redirect);
+  const getByName = jest.fn(() => ({ fetch }));
+  expect(await worker.fetch(action, { STUDIO_ARTICLE: { getByName } }, {})).toBe(redirect);
+  expect(getByName).toHaveBeenCalledWith(path);
+  expect(fetch).toHaveBeenCalledWith(action, { redirect: 'manual' });
+  expect(action.bodyUsed).toBe(false);
+  expect(openNext.fetch).not.toHaveBeenCalled();
+});
+
+it('leaves older action IDs to OpenNext skew protection', async () => {
+  const init = { method: 'POST', headers: { 'x-deployment-id': 'old-build' } };
+  const path = '/studio/editorial/topic';
+  await worker.fetch(new Request(new URL(path, 'https://example.com'), init), {}, {});
+  await worker.fetch(new Request(new URL(path, 'https://preview.example.workers.dev'), {
+    ...init, headers: { 'x-deployment-id': 'current-build' },
+  }), {}, {});
+  expect(openNext.fetch).toHaveBeenCalledTimes(2);
 });
 
 it('keeps server actions and draft routes on OpenNext', async () => {

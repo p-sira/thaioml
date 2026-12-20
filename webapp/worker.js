@@ -31,14 +31,37 @@ async function studioUser(request) {
   return userId ? clerk.users.getUser(userId) : null;
 }
 
+// Keep the request body streamed across the binding. Clerk, OpenNext and
+// GitHub run inside the object, which stores no session or article state.
+export class StudioArticle {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+
+  fetch(request) {
+    if (new URL(request.url).pathname === '/api/studio/articles') {
+      return studioArticles(request, () => studioUser(request));
+    }
+    return openNext.fetch(request, this.env, this.ctx);
+  }
+}
+
 const worker = {
   async fetch(request, env, ctx) {
-    // Leave server actions, article editors and all unrelated routes to OpenNext.
-    if (request.method === 'GET' || request.method === 'HEAD') {
-      const url = new URL(request.url);
-      const { pathname } = url;
+    const url = new URL(request.url);
+    const { pathname } = url;
+    const requestedId = request.headers.get('x-deployment-id') ?? url.searchParams.get('dpl');
+    // Durable Objects run the active version. Let OpenNext forward actions
+    // from an older editor tab to the deployment that issued the action ID.
+    const read = request.method === 'GET' || request.method === 'HEAD';
+    const currentEditor = pathname.startsWith('/studio/editorial/') &&
+      (!requestedId || (requestedId === deploymentId && !url.hostname.endsWith('.workers.dev')));
+    if ((currentEditor && (read || request.method === 'POST')) || (read && pathname === '/api/studio/articles')) {
+      return env.STUDIO_ARTICLE.getByName(pathname).fetch(request, { redirect: 'manual' });
+    }
+    if (read) {
       if (pathname.startsWith('/_next/static/')) {
-        const requestedId = request.headers.get('x-deployment-id') ?? url.searchParams.get('dpl');
         if (!requestedId || requestedId === deploymentId) {
           const response = await env.ASSETS.fetch(request);
           if (deploymentId && url.searchParams.get('dpl') === deploymentId && (response.ok || response.status === 304)) {
@@ -86,9 +109,6 @@ const worker = {
             ...(deploymentId ? { 'x-nextjs-deployment-id': deploymentId } : {}),
           },
         });
-      }
-      if (pathname === '/api/studio/articles') {
-        return studioArticles(request, () => studioUser(request));
       }
     }
     return openNext.fetch(request, env, ctx);

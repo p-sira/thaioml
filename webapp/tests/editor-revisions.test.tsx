@@ -573,10 +573,13 @@ describe('Editor revision and recovery', () => {
     });
   });
 
-  it('explains a save request that exceeds the Server Action size limit', async () => {
+  it.each([
+    ['Next.js body', 'ก'.repeat(350_000)],
+    ['React argument', 'a'.repeat(1_000_000)],
+  ])('explains a save request that exceeds the %s size limit', async (_, abstract) => {
     const source = stringifyArticleDocument('# Draft\n', {
       review_status: 'drafting', active_author: mockCurrentUser.id,
-      abstract: 'ก'.repeat(350_000),
+      abstract,
     });
     render(<Editor initialContent={source} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));

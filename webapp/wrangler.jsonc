@@ -3,6 +3,10 @@
   "name": "thaioml-webapp",
   "main": "worker.js",
   "preview_urls": true,
+  "durable_objects": {
+    "bindings": [{ "name": "STUDIO_ARTICLE", "class_name": "StudioArticle" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudioArticle"] }],
   "rules": [
     { "type": "Text", "globs": ["**/studio.html", "**/search.html"], "fallthrough": true },
     { "type": "Data", "globs": ["**/studio.segments/_tree.segment.rsc", "**/studio.segments/studio/__PAGE__.segment.rsc"], "fallthrough": true }
