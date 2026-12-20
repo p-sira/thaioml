@@ -64,10 +64,10 @@ const worker = {
       const redirect = publishedMediaRedirect(pathname, url.searchParams);
       if (redirect) return redirect;
     }
-    const studioRequest = (studioRoute && (read || request.method === 'POST')) ||
-      (read && pathname === '/api/users') || mediaRead ||
+    const heavyRequest = (studioRoute && (read || request.method === 'POST')) ||
+      (read && (pathname === '/api/users' || pathname === '/api/trending')) || mediaRead ||
       (request.method === 'POST' && (pathname === '/api/media' || pathname === '/api/studio/snomed-warmup'));
-    if ((current && studioRequest) || (read && pathname === '/api/studio/articles')) {
+    if ((current && heavyRequest) || (read && pathname === '/api/studio/articles')) {
       return env.STUDIO_ARTICLE.getByName(pathname).fetch(request, { redirect: 'manual' });
     }
     if (read) {

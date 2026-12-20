@@ -52,7 +52,7 @@ export async function GET() {
       if (url.protocol !== 'https:') throw new Error('PostHog query host must use HTTPS');
       const response = await fetch(url, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'User-Agent': 'ThaiOML Trending' },
         redirect: 'manual',
         cache: 'no-store',
         signal: AbortSignal.timeout(8000),
@@ -75,6 +75,13 @@ export async function GET() {
           name: 'weekly_trending_articles',
         }),
       });
+      if (response.status === 403) {
+        // Only log fixed categories. Provider error details may identify the project or account.
+        const error = await response.json().catch(() => null);
+        const reason = typeof error?.detail !== 'string' ? 'upstream refusal'
+          : error.detail.includes('query:read') ? 'missing query:read scope' : 'project access denied';
+        throw new Error(`PostHog query returned HTTP 403 (${reason})`);
+      }
       if (!response.ok) throw new Error(`PostHog query returned HTTP ${response.status}`);
       const data = await response.json();
       if (!Array.isArray(data.results)) throw new Error('Missing PostHog query results');

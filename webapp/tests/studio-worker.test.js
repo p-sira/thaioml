@@ -150,10 +150,16 @@ it('redirects only published media without a revision outside Studio', async () 
 
   const fetch = jest.fn();
   const getByName = jest.fn(() => ({ fetch }));
-  for (const url of [path + '?revision=1', path + '?revision=', path.replace('topic', 'draft'), '/studio/concept/80622005', '/api/users']) {
+  for (const url of [path + '?revision=1', path + '?revision=', path.replace('topic', 'draft')]) {
     await worker.fetch(new Request(new URL(url, 'https://example.com')), { STUDIO_ARTICLE: { getByName } }, {});
     expect(getByName).toHaveBeenLastCalledWith(url.split('?')[0]);
   }
+});
+
+it.each(['/studio/concept/80622005', '/api/users', '/api/trending'])('routes %s independently of query strings', async path => {
+  const getByName = jest.fn(() => ({ fetch: jest.fn() }));
+  await worker.fetch(new Request(`https://example.com${path}?q=test`), { STUDIO_ARTICLE: { getByName } }, {});
+  expect(getByName).toHaveBeenCalledWith(path);
 });
 
 it('leaves older action IDs to OpenNext skew protection', async () => {
