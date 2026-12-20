@@ -98,7 +98,7 @@ async function addApproval(context: WriteContext, id: string, record: Certificat
   rank: SignerRank, prior?: string, priorTime?: string) {
   const signature = await readSavedSignature(context.actor.userId, context);
   if (!signature) throw new ArticleInputError('Save your handwritten signature in Signature settings before approving.');
-  const handwritten = signature.strokes;
+  const handwritten = signature.signature;
   const key = await signingKey();
   const name = displayName(context.user);
   if (!name || name.length > 256) throw new ArticleInputError('Set a valid name on your Clerk account before approving.');
@@ -213,18 +213,19 @@ export async function updateSavedSignature(input: unknown, expectedRevision: unk
     throw new ArticleInputError('Reload Signature settings before saving.');
   }
   const parsed = handwrittenSignature.nullable().safeParse(input);
-  if (!parsed.success) throw new ArticleInputError('Draw a signature within the pad limits before saving.');
+  if (!parsed.success) throw new ArticleInputError('Draw a signature within the pad limits or crop a valid signature image before saving.');
   return write('certificate signature settings', async context => {
     const { userId } = context.actor;
     const current = await readSavedSignature(userId, context);
-    if (certificateDigest(current?.strokes ?? null) === certificateDigest(parsed.data)) return true;
+    if (certificateDigest(current?.signature ?? null) === certificateDigest(parsed.data)) return true;
     if ((current?.revision ?? null) !== expectedRevision) {
       throw new ArticleInputError('Your saved signature has changed. Reload Signature settings and try again.', 409);
     }
     const path = savedSignaturePath(userId);
-    const change = parsed.data
-      ? { path, content: JSON.stringify({ version: 1, userId, strokes: parsed.data }) + '\n' }
-      : { path, bytes: null };
+    const value = parsed.data;
+    const record = Array.isArray(value) ? { version: 1, userId, strokes: value } :
+      value && { version: 2, userId, image: value };
+    const change = record ? { path, content: JSON.stringify(record) + '\n' } : { path, bytes: null };
     await saveFile(context, change, parsed.data ? 'Save Studio handwritten signature' : 'Remove Studio handwritten signature');
     return true;
   });

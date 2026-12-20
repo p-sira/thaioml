@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { editorialUserId } from './editorial-access';
 import { certificateId, evidenceArticle } from './certificate-policy';
 import { certificateDigest, certificateTime, verifyCertificateChain, type ApprovalPayload } from './certificate-signatures';
-import { handwrittenSignature } from './handwritten-signature';
+import { drawnSignature, handwrittenSignature, signatureImage } from './handwritten-signature';
 import { getOctokit, getEditorialStore, readFile } from './studio-git-store';
 
 const accountId = z.string().regex(editorialUserId);
@@ -41,7 +41,10 @@ export function savedSignaturePath(userId: string) {
   return `certificate-signatures/${certificateDigest(userId)}.json`;
 }
 
-const savedSignature = z.strictObject({ version: z.literal(1), userId: accountId, strokes: handwrittenSignature });
+const savedSignature = z.discriminatedUnion('version', [
+  z.strictObject({ version: z.literal(1), userId: accountId, strokes: drawnSignature }),
+  z.strictObject({ version: z.literal(2), userId: accountId, image: signatureImage }),
+]);
 
 export async function readSavedSignature(userId: string, source?: CertificateSource) {
   const { octokit, repository, head } = source ?? await currentSource();
@@ -49,7 +52,7 @@ export async function readSavedSignature(userId: string, source?: CertificateSou
   if (!file) return null;
   const record = savedSignature.parse(JSON.parse(file.content));
   if (record.userId !== userId) throw new Error('Invalid saved signature account.');
-  return { strokes: record.strokes, revision: file.sha };
+  return { signature: record.version === 1 ? record.strokes : record.image, revision: file.sha };
 }
 
 export async function readCertificate(id: string, source?: CertificateSource, issuedOnly = false) {

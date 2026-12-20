@@ -27,9 +27,9 @@ The private repository's `editorial` branch stores one record per random ID at `
 
 ## Handwritten signatures
 
-Each issuer draws their own signature in **Studio → Certificates → Signature settings**. The current drawing is stored as bounded vector coordinates in the private editorial repository at `certificate-signatures/<account-digest>.json`. Studio derives the path from the authenticated Clerk account. Replacing or removing the saved drawing only affects future approvals. Previous saved values remain in private Git history.
+Each issuer draws their signature or attaches and crops an image in **Studio → Certificates → Signature settings**. Studio crops images in the browser and saves the resulting PNG, up to 480 × 150 pixels. The private editorial repository stores either the vector drawing or the cropped PNG at `certificate-signatures/<account-digest>.json`. Studio derives the path from the authenticated Clerk account. Replacing or removing the saved signature only affects future approvals. Previous saved values remain in private Git history.
 
-Each approval snapshots the drawing from its pinned Git parent and signs the snapshot digest as `handwrittenSignatureHash`. The verification page validates the snapshot and renders it for the issued certificate and print layout. The JSON download includes the signed digest. Issuance records created before handwritten signatures were added continue to verify. Keep both the profile drawings and pending certificate snapshots private.
+Each approval snapshots the signature from its pinned Git parent and signs the snapshot digest as `handwrittenSignatureHash`. The verification page validates the snapshot and renders it for the issued certificate and print layout. The JSON download includes the signed digest. Issuance records created before handwritten signatures were added continue to verify. Keep both the profile signatures and pending certificate snapshots private.
 
 ## Verify signed JSON independently
 

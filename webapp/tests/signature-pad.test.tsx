@@ -29,3 +29,37 @@ test('draws in the pad and saves normalized strokes through the authenticated ac
   await waitFor(() => expect(saveSignature).toHaveBeenCalledWith([[[20, 40], [100, 60], [120, 60]]], null));
   await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
 });
+
+test('saves the selected crop instead of the original image', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGNgYGD4DwIADvoE/EWwHYsAAAAASUVORK5CYII=';
+  const drawImage = jest.fn();
+  const context = jest.spyOn(HTMLCanvasElement.prototype, 'getContext')
+    .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+  const encode = jest.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(`data:image/png;base64,${png}`);
+  const revoke = jest.fn();
+  Object.assign(URL, { createObjectURL: () => 'blob:signature', revokeObjectURL: revoke });
+  jest.mocked(saveSignature).mockResolvedValue({ data: true });
+  try {
+    render(<SignaturePad saved={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Attach image' }));
+    fireEvent.change(screen.getByLabelText('Signature image'), {
+      target: { files: [new File(['original'], 'signature.jpg', { type: 'image/jpeg' })] },
+    });
+    const original = screen.getByRole('img', { name: 'Original signature image' });
+    Object.defineProperties(original, { naturalWidth: { value: 800 }, naturalHeight: { value: 400 } });
+    fireEvent.load(original);
+    fireEvent.change(screen.getByLabelText('Left edge'), { target: { value: '25' } });
+    fireEvent.change(screen.getByLabelText('Bottom edge'), { target: { value: '50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use crop' }));
+    expect(drawImage).toHaveBeenCalledWith(original, 200, 0, 600, 200, 0, 0, 450, 150);
+    expect(revoke).toHaveBeenCalledWith('blob:signature');
+    expect(screen.getByRole('img', { name: 'Cropped signature' })).toHaveAttribute('src', `data:image/png;base64,${png}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Save signature' }));
+    await waitFor(() => expect(saveSignature).toHaveBeenLastCalledWith({ png }, null));
+  } finally {
+    context.mockRestore();
+    encode.mockRestore();
+    Reflect.deleteProperty(URL, 'createObjectURL');
+    Reflect.deleteProperty(URL, 'revokeObjectURL');
+  }
+});

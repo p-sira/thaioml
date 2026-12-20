@@ -44,7 +44,7 @@ The count includes readable Markdown text, such as link labels and table cells. 
 
 ## Approve and share
 
-Open **Studio → Certificates → Signature settings**, draw your handwritten signature, and save it once. Studio uses the saved drawing on the verification page and print layout for each certificate you approve. You can replace or remove your saved signature for future approvals. Earlier approvals retain the drawing used at the time.
+Open **Studio → Certificates → Signature settings** and draw your signature or choose **Attach image**. For an attachment, select a PNG, JPEG, or WebP image, crop it, and choose **Use crop**. Select **Save signature** when the preview looks right. Studio uses the saved signature on the verification page and print layout for each certificate you approve. You can replace or remove it for future approvals. Earlier approvals retain the signature used at the time.
 
 Open **Studio → Certificates**, find the recipient, and select the certificate and any applicable scope or tier. Review the preview before approving with your ThaiOML account. For an author award, review the qualifying articles as well. Each approver must use a separate account, and recipients cannot sign their own certificates.
 

@@ -1,5 +1,5 @@
 import { certificateSection, certificateTitle, contributionTotal, signerTitles, type CertificateRequest } from '@/lib/certificate-policy';
-import { signatureHeight, signaturePaths, signatureWidth, type HandwrittenSignature } from '@/lib/handwritten-signature';
+import { signatureHeight, signatureImageSource, signaturePaths, signatureWidth, type HandwrittenSignature } from '@/lib/handwritten-signature';
 import { publicCertificate, readCertificate } from '@/lib/certificate-store';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +9,7 @@ const headers = {
   'X-Robots-Tag': 'noindex, nofollow, noarchive',
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 function escape(value: string) {
@@ -17,11 +17,12 @@ function escape(value: string) {
     .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
-function signature(strokes?: HandwrittenSignature) {
-  if (!strokes) return '';
+function signature(value?: HandwrittenSignature) {
+  if (!value) return '';
+  if (!Array.isArray(value)) return `<img class="handwritten" src="${signatureImageSource(value)}" alt="">`;
   return `<svg class="handwritten" viewBox="0 0 ${signatureWidth} ${signatureHeight}" aria-hidden="true"
     fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-    ${signaturePaths(strokes).map(path => `<path d="${path}"/>`).join('')}</svg>`;
+    ${signaturePaths(value).map(path => `<path d="${path}"/>`).join('')}</svg>`;
 }
 
 const issuer = 'Open Medical Library of Thailand';
@@ -121,7 +122,7 @@ function html(body: string, status: number) {
   .signers li {min-width: 0; overflow-wrap: anywhere}
   .signers strong,.rank {display: block; font-size: .9rem}
   .rank {color: #4c5260; font-size: .8rem}
-  .handwritten {display: block; width: min(100%, 8.5rem); height: auto; color: var(--accent)}
+  .handwritten {display: block; width: min(100%, 8.5rem); aspect-ratio: 16 / 5; object-fit: contain; color: var(--accent)}
   .verification {margin-top: 1.9rem}
   .status {display: inline-block; padding: .2rem .55rem; margin: 0 0 .4rem; border-radius: .2rem; background: var(--pale); color: var(--accent); font-size: .75rem; font-weight: 700}
   .revoked {background: #fef2f2; color: #991b1b}

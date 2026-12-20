@@ -301,12 +301,12 @@ test('saves and removes a private signature for the current authorized account o
   await as('chief', () => updateSavedSignature(replacement, initial!.revision));
   expect(updates).toBe(1);
   const updated = await as('chief', openSignatureSettings);
-  expect(updated?.strokes).toEqual(replacement);
-  expect((await as('division', openSignatureSettings))?.strokes).toEqual(handwriting);
+  expect(updated?.signature).toEqual(replacement);
+  expect((await as('division', openSignatureSettings))?.signature).toEqual(handwriting);
   await as('chief', () => updateSavedSignature(null, updated!.revision));
   expect(await as('chief', openSignatureSettings)).toBeNull();
   await as('chief', () => updateSavedSignature(handwriting, null));
-  expect((await as('chief', openSignatureSettings))?.strokes).toEqual(handwriting);
+  expect((await as('chief', openSignatureSettings))?.signature).toEqual(handwriting);
 });
 
 test('requires a saved signature and freezes the version used for each approval', async () => {
@@ -352,6 +352,31 @@ test('continues verifying previously issued certificates without handwritten sig
   const response = await visit(preview.id);
   expect(response.status).toBe(200);
   expect(await response.text()).not.toContain('<svg class="handwritten"');
+});
+
+test('renders the approved image after the issuer replaces their saved signature', async () => {
+  const image = { png: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGNgYGD4DwIADvoE/EWwHYsAAAAASUVORK5CYII=' };
+  const initial = (await as('chief', openSignatureSettings))!;
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><text>Signature</text></svg>').toString('base64');
+  await expect(as('chief', () => updateSavedSignature({ png: svg }, initial.revision)))
+    .rejects.toThrow('crop a valid signature image');
+  await as('chief', () => updateSavedSignature(image, initial.revision));
+  const saved = (await as('chief', openSignatureSettings))!;
+  expect(saved.signature).toEqual(image);
+  const { id, submit } = await start();
+  await submit();
+  expect((await visit(id)).status).toBe(404);
+  await as('chief', () => updateSavedSignature(replacement, saved.revision));
+  await as('division', () => cosignCertificate(id, 'division_editor'));
+
+  const response = await visit(id);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Content-Security-Policy')).toContain("img-src 'self' data:");
+  expect(await response.text()).toContain(`<img class="handwritten" src="data:image/png;base64,${image.png}" alt="">`);
+  const signed = await (await visit(id, true)).json();
+  expect(JSON.stringify(signed)).not.toContain(image.png);
+  const [approval] = await verifyCertificateChain(signed.approvals);
+  expect(approval.handwrittenSignatureHash).toBe(certificateDigest(image));
 });
 
 
