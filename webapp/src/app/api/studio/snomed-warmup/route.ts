@@ -25,7 +25,7 @@ export async function POST(request: Request) {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(40_000),
-      redirect: 'error',
+      redirect: 'manual',
     });
     await response.body?.cancel();
     if ([204, 401, 403].includes(response.status)) {
