@@ -705,6 +705,19 @@ describe('Editor revision and recovery', () => {
     expect(browserDraftKeys()).toHaveLength(0);
   });
 
+  it('removes an obsolete publication backup when reopening a published article for revision', () => {
+    const filePath = 'editorial/test.md';
+    const key = `thaioml.studio.draft.${mockCurrentUser.id}.${encodeURIComponent(filePath)}.fixture`;
+    const backup = { baseSha: 'published-sha', body: 'Clinical content.\n', updatedAt: Date.now() };
+    localStorage.setItem(key, JSON.stringify({
+      ...backup, metadata: stringifyArticleDocument('', { title: 'Article', review_status: 'published' }),
+    }));
+    render(<Editor initialContent={authorMarkdown} initialSha={backup.baseSha} initialIsStaged={false}
+      filePath={filePath} isEditor currentUser={mockCurrentUser} />);
+    expect(screen.queryByRole('button', { name: 'Browser drafts' })).not.toBeInTheDocument();
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
   it('imports complete Markdown into the editor while preserving the current saved revision and review history', async () => {
     const original = parseArticleDocument(authorMarkdown);
     const review = { reviewer: 'user_prof', kind: 'professional', revision: 'a'.repeat(64), reviewed_at: '2026-12-10T12:00:00Z', recorded_by: 'user_prof' };

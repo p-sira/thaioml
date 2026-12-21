@@ -398,10 +398,11 @@ describe('Editor editorial workflow', () => {
 
   it('closes the article tab only after publication is acknowledged', async () => {
     const close = jest.spyOn(window, 'close').mockImplementation(() => {});
-    const source = stringifyArticleDocument('Clinical content.\n', { title: 'Draft', review_status: 'approved', active_author: 'user_sira', authors: ['user_sira'], ai_assistance: 'none' });
-    jest.mocked(githubActions.moveMarkdownFile).mockImplementation(async (_from, _to, content) => ({ success: true, content, sha: 'published-sha' }));
+    const published = stringifyArticleDocument('Clinical content.\n', { title: 'Draft', review_status: 'published', active_author: 'user_sira', authors: ['user_sira'], ai_assistance: 'none' });
+    const source = published.replace('review_status: published', 'review_status: approved') + '\n';
+    jest.mocked(githubActions.moveMarkdownFile).mockResolvedValue({ success: true, content: published, sha: 'published-sha' });
     try {
-      render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+      const { unmount } = render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
       fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
       const dialog = within(screen.getByRole('dialog', { name: 'Publish article' }));
       const weight = dialog.getByRole('combobox', { name: 'Significant contributions' });
@@ -418,6 +419,11 @@ describe('Editor editorial workflow', () => {
       expect(localStorage.getItem(`thaioml.studio.changed.${mockCurrentUser.id}`)).not.toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'OK' }));
       expect(close).toHaveBeenCalledTimes(1);
+      expect(Object.keys(localStorage).some(key => key.startsWith('thaioml.studio.draft.'))).toBe(false);
+      unmount();
+
+      render(<Editor initialContent={published.replace('review_status: published', 'review_status: drafting')} initialSha="published-sha" initialIsStaged={false} filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
+      expect(screen.queryByRole('button', { name: 'Browser drafts' })).not.toBeInTheDocument();
     } finally {
       close.mockRestore();
     }

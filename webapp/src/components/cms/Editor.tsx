@@ -1207,7 +1207,7 @@ export default function Editor({
     body,
     frontmatter,
     comments,
-    Boolean(editor) && hasUnsavedChanges,
+    Boolean(editor) && hasUnsavedChanges && savedDocument.data.review_status !== "published",
   );
 
   const saveFromShortcut = useEffectEvent(() => {

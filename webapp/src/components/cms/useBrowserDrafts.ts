@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { stringifyArticleDocument } from '@/lib/article-document';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 
 interface Draft {
   baseSha: string | null;
@@ -45,15 +45,40 @@ function removeUnchanged(draft: BrowserDraft) {
   if (storage.getItem(draft.key) === draft.value) storage.removeItem(draft.key);
 }
 
+function isPublishedBackup(draft: BrowserDraft) {
+  try {
+    return parseArticleDocument(draft.metadata).data.review_status === 'published';
+  } catch {
+    return false;
+  }
+}
+
 export function useBrowserDrafts(userId: string | null, path: string, baseSha: string | null,
   body: string, frontmatter: Record<string, unknown>, comments: unknown[], dirty: boolean,
 ) {
   const prefix = userId ? `thaioml.studio.draft.${encodeURIComponent(userId)}.${encodeURIComponent(path)}.` : null;
-  const [drafts, setDrafts] = useState(() => readDrafts(prefix));
+  const [{ recoverable, published }] = useState(() => {
+    const recoverable: BrowserDraft[] = [];
+    const published: BrowserDraft[] = [];
+    for (const draft of readDrafts(prefix)) {
+      (isPublishedBackup(draft) ? published : recoverable).push(draft);
+    }
+    return { recoverable, published };
+  });
+  const [drafts, setDrafts] = useState(recoverable);
   const [backupFailed, setBackupFailed] = useState(false);
   const activeKey = useRef<string | null>(null);
   const activeValue = useRef<string | null>(null);
   const restoredFrom = useRef<BrowserDraft | null>(null);
+
+  // Older editors could create a backup after accepting the published result.
+  useEffect(() => {
+    try {
+      for (const draft of published) removeUnchanged(draft);
+    } catch {
+      // These copies are already excluded from recovery.
+    }
+  }, [published]);
 
   function clearActive() {
     if (activeKey.current) window.localStorage.removeItem(activeKey.current);
