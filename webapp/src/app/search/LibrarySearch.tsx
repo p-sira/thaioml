@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { SortedResult } from 'fumadocs-core/search';
@@ -9,6 +9,10 @@ import { LibrarySearchBox } from '@/components/LibrarySearchBox';
 function normalizeQuery(query: string) {
   return query.trim().slice(0, 200);
 }
+
+// Next updates useSearchParams on navigation. Hydrate the static shell with
+// its build-time value before rendering results for the actual URL.
+const subscribeToQuery = () => () => {};
 
 // Fumadocs returns highlighted Markdown. Render its mark delimiters as React
 // elements rather than interpreting arbitrary HTML from indexed content.
@@ -34,7 +38,12 @@ function groupResults(results: SortedResult[]) {
 }
 
 export default function LibrarySearch({ articleCount }: { articleCount: number }) {
-  const query = normalizeQuery(useSearchParams().get('q') ?? '');
+  const searchParams = useSearchParams();
+  const query = useSyncExternalStore(
+    subscribeToQuery,
+    () => normalizeQuery(searchParams.get('q') ?? ''),
+    () => null,
+  );
   const [result, setResult] = useState<{ query: string; groups: ReturnType<typeof groupResults> | null }>();
 
   useEffect(() => {
@@ -63,10 +72,10 @@ export default function LibrarySearch({ articleCount }: { articleCount: number }
 
   return (
     <>
-      <LibrarySearchBox key={query} articleCount={articleCount} query={query} onSubmit={submit} />
+      <LibrarySearchBox key={query ?? ''} articleCount={articleCount} query={query ?? ''} onSubmit={submit} />
 
       <div className="mt-8 wrap-anywhere" aria-label="Search results" aria-live="polite">
-        {!query ? (
+        {query === null ? null : !query ? (
           <p className="text-foreground-muted">Search articles and other library content.</p>
         ) : groups === undefined ? (
           <p className="text-foreground-muted">Searching&hellip;</p>

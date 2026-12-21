@@ -1,4 +1,5 @@
 import { Search } from 'lucide-react';
+import Form from 'next/form';
 import type { FormEventHandler } from 'react';
 
 export function LibrarySearchBox({ articleCount, query = '', onSubmit }: {
@@ -7,7 +8,7 @@ export function LibrarySearchBox({ articleCount, query = '', onSubmit }: {
   onSubmit?: FormEventHandler<HTMLFormElement>;
 }) {
   return (
-    <form action="/search/" method="GET" role="search" onSubmit={onSubmit} className="min-w-0 flex-1 relative shadow-sm hover:shadow-md transition-shadow duration-200 rounded-full border border-foreground/20 bg-background focus-within:ring-2 focus-within:ring-foreground/20 focus-within:border-foreground/40">
+    <Form action="/search/" role="search" onSubmit={onSubmit} className="min-w-0 flex-1 relative shadow-sm hover:shadow-md transition-shadow duration-200 rounded-full border border-foreground/20 bg-background focus-within:ring-2 focus-within:ring-foreground/20 focus-within:border-foreground/40">
       <div className="flex items-center py-4 pl-6 pr-16">
         <input
           type="text"
@@ -26,6 +27,6 @@ export function LibrarySearchBox({ articleCount, query = '', onSubmit }: {
           <Search className="size-5" />
         </button>
       </div>
-    </form>
+    </Form>
   );
 }

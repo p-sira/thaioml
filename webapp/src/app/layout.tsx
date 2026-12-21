@@ -7,7 +7,6 @@ import { PostHogProvider } from "@/components/PostHogProvider";
 import { CookieBanner } from "@/components/CookieBanner";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import Script from "next/script";
 import { isTheme } from "@/lib/theme";
 
 import "./globals.css";
@@ -46,16 +45,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <meta name="view-transition" content="same-origin" />
         </head>
         <body className="min-h-full flex flex-col font-sans bg-background text-foreground" data-md-color-scheme={theme} suppressHydrationWarning>
-          <Script
+          {/* Apply the theme as the browser parses the page, before it paints the navbar. */}
+          <script
             id="theme-script"
-            strategy="beforeInteractive"
             dangerouslySetInnerHTML={{
               __html: `
                 (function() {
                   try {
                     var match = document.cookie.match('(^|;) ?thaioml-theme=([^;]*)(;|$)');
                     var theme = match ? match[2] : null;
-                    if (!theme) {
+                    if (theme !== 'leuko' && theme !== 'darkroom' && theme !== 'progressnote') {
                       theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'darkroom' : 'leuko';
                     }
                     document.body.setAttribute('data-md-color-scheme', theme);
