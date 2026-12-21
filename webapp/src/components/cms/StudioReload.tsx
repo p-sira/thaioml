@@ -11,10 +11,12 @@ type Props = {
   backupFailed?: boolean;
   verifyBackup?: () => boolean;
   prepareResume?: () => boolean;
+  resumeFailed?: boolean;
+  onResumeFailure?: () => void;
   download?: () => void;
 };
 
-export default function StudioReload({ dashboard, busy, dirty, hold, backupFailed, verifyBackup, prepareResume, download }: Props) {
+export default function StudioReload({ dashboard, busy, dirty, hold, backupFailed, verifyBackup, prepareResume, resumeFailed, onResumeFailure, download }: Props) {
   const [stale, setStale] = useState(false);
   const [missing, setMissing] = useState(false);
   const [pending, setPending] = useState(false);
@@ -35,9 +37,13 @@ export default function StudioReload({ dashboard, busy, dirty, hold, backupFaile
       if (now - Number(sessionStorage.getItem(key)) < 60_000 ||
           now - lastResumeAttempt.current < 15_000) return;
       lastResumeAttempt.current = now;
-      if (prepareResume && !prepareResume()) return;
+      if (prepareResume && !prepareResume()) {
+        onResumeFailure?.();
+        return;
+      }
       sessionStorage.setItem(key, String(now));
     } catch {
+      onResumeFailure?.();
       return;
     }
     window.location.reload();
@@ -105,6 +111,7 @@ export default function StudioReload({ dashboard, busy, dirty, hold, backupFaile
   return <div role="status" className="shrink-0 border-b border-border bg-surface px-3 py-2 text-sm">
     {unsafe ? 'Your edits could not be backed up. Download a copy before reloading the tab.'
       : hold || pending ? 'Finish or copy any pending changes before reloading the tab.'
+      : resumeFailed ? 'Studio could not prepare an automatic reload. Copy any pending input and use Reload the tab. Unsaved article edits can be recovered from Browser drafts.'
       : dirty ? 'Reload the tab to resume editing.'
       : 'Reload the tab to use the latest changes.'}
     {unsafe && download && <button type="button" className="ml-3 underline" onClick={download}>Download Markdown</button>}

@@ -789,6 +789,7 @@ export default function Editor({
     dialog: LinkDialogSnapshot | null;
   };
   const [resumed, setResumed] = useState<ReloadState | null>(null);
+  const [resumeFailed, setResumeFailed] = useState(false);
   const [resumeWarning, setResumeWarning] = useState("");
   const resumeChecked = useRef(false);
   const [resumeRaw, setResumeRaw] = useState<ReloadState["raw"]>();
@@ -1395,7 +1396,7 @@ export default function Editor({
       </p>
     );
 
-  function applyWorkingDocument({ data, content }: ArticleDocument, restoreRaw = rawMode, hiddenRichBody?: string) {
+  function applyWorkingDocument({ data, content }: ArticleDocument, restoreRaw = rawMode, hiddenRichBody?: string, sameRevision = false) {
     if (!editor) throw new Error("The article editor is still loading.");
     // Imported and recovered edits use the current saved editorial state.
     const retainedFields = [
@@ -1407,12 +1408,19 @@ export default function Editor({
       "contributor_names",
       "media_inventory",
       "review_status",
-      ...editorialAssignmentFields,
-      ...editorialCreditFields,
     ];
     for (const key of retainedFields) {
       if (Object.hasOwn(savedDocument.data, key))
         data[key] = savedDocument.data[key];
+      else delete data[key];
+    }
+    // Same-revision backups can include pending editorial changes.
+    for (const key of [...editorialAssignmentFields, ...editorialCreditFields]) {
+      if (sameRevision && isEditor && (key !== "authors" || workflow.creditAuthors)) continue;
+      if (sameRevision && JSON.stringify(data[key]) !== JSON.stringify(savedDocument.data[key])) {
+        throw new Error("Permissions changed for this browser draft.");
+      }
+      if (Object.hasOwn(savedDocument.data, key)) data[key] = savedDocument.data[key];
       else delete data[key];
     }
     const restoredBody = stripArticleTitle(content, data.title);
@@ -1460,7 +1468,7 @@ export default function Editor({
           stripArticleCommentMarks(draft.body) !== stripArticleCommentMarks(body))) {
         throw new Error("The saved article is read-only.");
       }
-      applyWorkingDocument({ data, content: draft.body }, restoreRaw, hiddenRichBody);
+      applyWorkingDocument({ data, content: draft.body }, restoreRaw, hiddenRichBody, Boolean(savedSha && draft.baseSha === savedSha));
       browserDrafts.markRestored(draft);
       return true;
     } catch {
@@ -2782,6 +2790,8 @@ export default function Editor({
         <StudioReload
           busy={isSaving || isLinking || isSuggesting || Boolean(commentSaveRetry)}
           prepareResume={canEditBody ? prepareResume : undefined}
+          resumeFailed={resumeFailed}
+          onResumeFailure={() => setResumeFailed(true)}
           dirty={hasUnsavedChanges}
           hold={Boolean(hasMetadataDraft || pendingComment || infoDialog || importOpen || mediaOpen || messageDialog || saveError || diffMode)}
           backupFailed={browserDrafts.backupFailed}
@@ -3931,6 +3941,7 @@ export default function Editor({
         {termSearchOpen && (
           <TermSearchDialog
             initialSearch={resumed?.search ?? undefined}
+            resumeFailed={resumeFailed}
             searchSnapshotRef={searchSnapshotRef}
             onClose={() => {
               setResumed(null);
@@ -4638,6 +4649,7 @@ export default function Editor({
       {linkDialog && (
         <LinkDialog
           initialSearch={resumed?.search ?? undefined}
+          resumeFailed={resumeFailed}
           initialDialog={resumed?.dialog ?? undefined}
           searchSnapshotRef={searchSnapshotRef}
           dialogSnapshotRef={dialogSnapshotRef}

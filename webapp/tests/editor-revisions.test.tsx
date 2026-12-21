@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
+import { getSnomedSuggestion } from '@/app/actions/medical';
 import { EditorView } from '@codemirror/view';
 import { historyField, isolateHistory, undo as undoMarkdown, redo as redoMarkdown } from '@codemirror/commands';
 import { closeHistory, redo, undo } from '@tiptap/pm/history';
@@ -29,6 +30,7 @@ const browserDraftKeys = () => Object.keys(localStorage).filter(key => key.start
 jest.setTimeout(15_000);
 
 describe('Editor revision and recovery', () => {
+  beforeEach(() => sessionStorage.clear());
   it('compares replaced, removed and added images visually and opens the exact image credits', async () => {
     const image = (id: string) => mediaPath('test', id.repeat(64) + '.png');
     const figure = (id: string, alt: string, creator = 'Original artist') => `![${alt}](${image(id)} "${formatImageAttribution({ caption: `${alt} caption`, creator, source: 'Original work', license: 'Public domain', notes: '' })}")`;
@@ -718,6 +720,91 @@ describe('Editor revision and recovery', () => {
       jest.useRealTimers();
       sessionStorage.removeItem(key);
       sessionStorage.removeItem('thaioml.studio.lastAutoReload');
+    }
+  });
+
+  it('resumes unsaved assignment and credit changes for an authorized editor', async () => {
+    const { content, data } = parseArticleDocument(authorMarkdown);
+    const contributor = { id: 'user_newEditor', name: 'New Editor' };
+    const props = {
+      initialContent: stringifyArticleDocument(content, { ...data, assigned_editor: 'user_previousEditor' }),
+      initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, isAuthor: true, currentUser: mockCurrentUser,
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => [contributor] });
+    jest.useFakeTimers();
+    try {
+      const first = render(<Editor {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+      fireEvent.click(within(screen.getByRole('group', { name: 'Assigned Editor' })).getByRole('button', { name: /Remove/ }));
+      fireEvent.change(within(screen.getByRole('group', { name: 'Editors' })).getByRole('textbox'), { target: { value: contributor.name } });
+      await act(async () => jest.advanceTimersByTimeAsync(400));
+      fireEvent.click(screen.getByText(contributor.name));
+
+      act(() => window.dispatchEvent(new Event(reloadEvent)));
+      act(() => jest.advanceTimersByTime(16_000));
+      expect(sessionStorage.getItem('thaioml.studio.lastAutoReload')).toBeTruthy();
+      first.unmount();
+
+      render(<Editor {...props} />);
+      await act(async () => jest.advanceTimersByTimeAsync(30));
+      expect(screen.queryByRole('dialog', { name: 'Recover unsaved edits' })).not.toBeInTheDocument();
+      const draft = JSON.parse(localStorage.getItem(browserDraftKeys()[0])!);
+      const metadata = parseArticleDocument(draft.metadata).data;
+      expect(metadata.assigned_editor).toBe('');
+      expect(metadata.editors).toEqual([contributor.id]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
+  it('waits for a pending synonym before preparing a reload', () => {
+    jest.useFakeTimers();
+    try {
+      render(<Editor initialContent={authorMarkdown} initialSha="original" filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
+      const input = screen.getByLabelText('Synonyms and abbreviations');
+      fireEvent.change(input, { target: { value: 'HTN' } });
+      act(() => window.dispatchEvent(new Event(reloadEvent)));
+      act(() => jest.advanceTimersByTime(16_000));
+      expect(sessionStorage.getItem('thaioml.studio.lastAutoReload')).toBeNull();
+      expect(input).toHaveValue('HTN');
+      fireEvent.click(screen.getByRole('button', { name: 'Add synonym' }));
+      act(() => jest.advanceTimersByTime(16_000));
+      expect(sessionStorage.getItem('thaioml.studio.lastAutoReload')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('offers manual recovery when a stale terminology search cannot be captured', async () => {
+    const setItem = Storage.prototype.setItem;
+    const storage = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (this === sessionStorage && key.startsWith('thaioml.studio.resume.')) {
+        throw new DOMException('Storage is full', 'QuotaExceededError');
+      }
+      setItem.call(this, key, value);
+    });
+    jest.mocked(getSnomedSuggestion).mockRejectedValueOnce(new Error(reloadMessage));
+    jest.useFakeTimers();
+    try {
+      render(<Editor initialContent={authorMarkdown} initialSha="original" filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Insert / Edit Link' })[0]);
+      const search = screen.getByLabelText('Medical term or SNOMED CT ID');
+      fireEvent.change(search, { target: { value: 'Hypertension' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      expect(await screen.findByText(/Pause editing to let Studio reload/)).toBeVisible();
+
+      act(() => jest.advanceTimersByTime(16_000));
+      expect(screen.getByRole('alert')).toHaveTextContent('Copy your search, close this dialog');
+      expect(search).toHaveValue('Hypertension');
+      expect(sessionStorage.getItem('thaioml.studio.lastAutoReload')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByRole('button', { name: 'Reload the tab' })).toBeVisible();
+    } finally {
+      storage.mockRestore();
+      jest.useRealTimers();
     }
   });
 

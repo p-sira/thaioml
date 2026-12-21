@@ -15,7 +15,7 @@ export default function SynonymEditor({ values, disabled, onChange }: {
     onChange([...values, alias]);
     setInput('');
   };
-  return <div className="space-y-2">
+  return <div className="space-y-2" data-studio-pending={input ? '' : undefined}>
     <label htmlFor="studio-synonym" className="block text-sm font-medium text-foreground">Synonyms and abbreviations</label>
     <p className="text-xs text-foreground-muted">Alternative names for this article’s concept. Other concepts may share an abbreviation.</p>
     <div className="flex flex-wrap gap-1">

@@ -31,6 +31,7 @@ export const termSearchSnapshot = z.object({
 export type TermSearchSnapshot = z.infer<typeof termSearchSnapshot>;
 
 interface TermSearchProps {
+  resumeFailed?: boolean;
   initialSearch?: TermSearchSnapshot;
   searchSnapshotRef?: RefObject<TermSearchSnapshot | null>;
   onInsert: (id: string, term: string) => void;
@@ -48,7 +49,7 @@ export default function TermSearchDialog(props: TermSearchProps) {
 }
 
 export function TermSearchForm({
-  onInsert, onClose, onRemove, mapping, current, initialSearch, searchSnapshotRef, initialQuery = '', submitLabel, autoFocus = true, candidateDropdown = false,
+  onInsert, onClose, onRemove, mapping, current, initialSearch, resumeFailed, searchSnapshotRef, initialQuery = '', submitLabel, autoFocus = true, candidateDropdown = false,
 }: TermSearchProps & {
   onRemove?: () => void;
   mapping?: TermMappingFields;
@@ -69,6 +70,7 @@ export function TermSearchForm({
   const [isSearching, setIsSearching] = useState(false);
   const busy = isSearching;
   const [error, setError] = useState('');
+  const [stale, setStale] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useLayoutEffect(() => {
@@ -116,9 +118,7 @@ export function TermSearchForm({
     } catch (error) {
       if (needsReload(error) || await studioChanged()) {
         requestStudioReload();
-        setError(searchSnapshotRef
-          ? 'Studio has updated. Pause editing to let Studio reload and reopen this search.'
-          : 'Studio has updated. Close this dialog and use Studio’s reload prompt to continue searching.');
+        setStale(true);
       } else {
         setError('SNOMED CT search failed. Try another term or try again later.');
       }
@@ -127,6 +127,11 @@ export function TermSearchForm({
     }
   }
 
+  const searchError = stale
+    ? searchSnapshotRef && !resumeFailed
+      ? 'Studio has updated. Pause editing to let Studio reload and reopen this search.'
+      : 'Studio has updated. Copy your search, close this dialog, and use Studio’s reload prompt.'
+    : error;
   return (
     <div className="space-y-4" data-studio-resumable={searchSnapshotRef ? '' : undefined} data-studio-pending={busy ? '' : undefined}>
       {mapping && <div className="space-y-2">
@@ -165,7 +170,7 @@ export function TermSearchForm({
         </div>
       </form>
       {useCurrent && current && <p className="text-xs text-foreground-muted">Current concept: {current.term || 'SNOMED CT'} ({current.id})</p>}
-      {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
+      {searchError && <p role="alert" className="text-red-600 dark:text-red-400">{searchError}</p>}
       {candidates.length > 0 && (candidateDropdown ? (
         <Popover open={dropdownOpen} onOpenChange={setDropdownOpen}>
           <PopoverTrigger className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-background p-2 text-left hover:border-accent">

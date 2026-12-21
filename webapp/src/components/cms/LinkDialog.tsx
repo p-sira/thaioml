@@ -14,6 +14,7 @@ export interface LinkDialogSnapshot {
 }
 
 interface LinkDialogProps {
+  resumeFailed?: boolean;
   initialSearch?: TermSearchSnapshot;
   searchSnapshotRef?: RefObject<TermSearchSnapshot | null>;
   initialDialog?: LinkDialogSnapshot;
@@ -35,7 +36,7 @@ interface LinkDialogProps {
 
 const tabClass = 'rounded-md px-3 py-1.5 text-sm font-medium text-foreground-muted hover:text-foreground data-[state=active]:bg-surface data-[state=active]:text-foreground';
 
-export default function LinkDialog({ inline, mapping, onClose, candidateDropdown, initialSearch, searchSnapshotRef, initialDialog, dialogSnapshotRef }: LinkDialogProps) {
+export default function LinkDialog({ inline, mapping, onClose, candidateDropdown, initialSearch, resumeFailed, searchSnapshotRef, initialDialog, dialogSnapshotRef }: LinkDialogProps) {
   const initialUrl = inline?.initialUrl ?? '';
   const isSnomedLink = /^snomed:/i.test(initialUrl);
   const currentId = snomedLinkId(initialUrl);
@@ -80,6 +81,7 @@ export default function LinkDialog({ inline, mapping, onClose, candidateDropdown
       )}
       <TermSearchForm
         initialSearch={initialSearch}
+        resumeFailed={resumeFailed}
         searchSnapshotRef={searchSnapshotRef}
         initialQuery={mapping?.phrase ?? inline?.selectedText?.trim() ?? ''}
         current={current}
