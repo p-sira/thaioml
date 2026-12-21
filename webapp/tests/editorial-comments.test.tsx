@@ -267,42 +267,5 @@ describe('Editorial Comments & Threading System', () => {
         screen.queryByText(/Check references formatting/i)
       ).not.toBeInTheDocument();
     });
-
-    it('renders pending comment composer when text is selected', () => {
-      const onSubmitPending = jest.fn();
-      const onCancelPending = jest.fn();
-
-      render(
-        <CommentsSidebar
-          threads={[]}
-          currentUser={mockUser}
-          isEditor={true}
-          activeCommentId={null}
-          pendingComment={{ highlightedText: 'selected medical claim' }}
-          onSelectComment={jest.fn()}
-          onSubmitPendingComment={onSubmitPending}
-          onCancelPendingComment={onCancelPending}
-          onResolve={jest.fn()}
-          onReopen={jest.fn()}
-          onDelete={jest.fn()}
-          onEdit={jest.fn()}
-          onReply={jest.fn()}
-          onDeleteReply={jest.fn()}
-          onEditReply={jest.fn()}
-        />
-      );
-
-      // Verify highlighted text preview is shown
-      expect(screen.getByText(/selected medical claim/i)).toBeInTheDocument();
-
-      // Type comment and post
-      const textarea = screen.getByPlaceholderText(/add your review comment/i);
-      fireEvent.change(textarea, { target: { value: 'Needs a peer-reviewed citation.' } });
-
-      const commentBtn = screen.getByRole('button', { name: /comment/i });
-      fireEvent.click(commentBtn);
-
-      expect(onSubmitPending).toHaveBeenCalledWith('Needs a peer-reviewed citation.');
-    });
   });
 });

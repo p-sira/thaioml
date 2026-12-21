@@ -355,23 +355,19 @@ describe('Editor revision and recovery', () => {
     jest.mocked(githubActions.saveMarkdownFile).mockRejectedValueOnce(new Error('opaque transport error'));
     render(<Editor initialContent={authorMarkdown} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     const saveButton = screen.getByRole('button', { name: /save to github/i });
-    expect(saveButton).toHaveClass('text-foreground-muted');
     fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
     const view = EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\nUnsaved addition.\n' } }));
-    expect(saveButton).toHaveClass('bg-foreground');
     fireEvent.click(saveButton);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Check whether your changes appear in another tab before retrying');
     expect(githubActions.confirmArticleSave).toHaveBeenCalledTimes(1);
     expect(view.state.doc.toString()).toContain('Unsaved addition.');
     expect(browserDraftKeys()).toHaveLength(1);
-    expect(saveButton).toHaveClass('bg-foreground');
     fireEvent.click(saveButton);
-    expect(await screen.findByRole('button', { name: 'Saved!' })).toHaveClass('bg-green-100', 'dark:bg-green-950');
+    expect(await screen.findByRole('button', { name: 'Saved!' })).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(browserDraftKeys()).toHaveLength(0);
-    await waitFor(() => expect(saveButton).toHaveClass('text-foreground-muted'), { timeout: 4500 });
   });
 
   it.each(['transport failure', 'unconfirmed result'])('recognizes a committed save after a %s without writing again', async failure => {

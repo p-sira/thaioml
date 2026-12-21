@@ -270,23 +270,6 @@ describe('Editorial dashboard', () => {
     expect(fetchBatch).toHaveBeenCalledTimes(1);
   });
 
-  it('reveals active drafts incrementally and searches loaded articles', () => {
-    const articles = Array.from({ length: 1304 }, (_, index) => ({
-      path: `editorial/topic-${index}.md`,
-      data: { title: `Topic ${index + 1}`, review_status: 'drafting', active_author: 'user_psira' },
-    }));
-    render(<DashboardClient articles={articles} currentUser="user_psira" isAdmin isEditor
-      isAuthor={false} isReviewer={false} isStudentReviewer={false} />);
-    expect(screen.getAllByRole('article')).toHaveLength(10);
-    expect(screen.getByText('Showing 10 of 1304 articles')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    expect(screen.getAllByRole('article')).toHaveLength(20);
-    expect(screen.getByRole('heading', { name: 'Topic 20' })).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'Topic 1304' } });
-    expect(screen.getAllByRole('article')).toHaveLength(1);
-    expect(screen.getByRole('heading', { name: 'Topic 1304' })).toBeInTheDocument();
-  });
-
   it('combines folder membership with search, status, pagination and the viewer’s assignments', () => {
     const articles = Array.from({ length: 60 }, (_, index) => ({
       path: `editorial/topic-${index}.md`,

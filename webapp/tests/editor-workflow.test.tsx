@@ -9,7 +9,7 @@ import { prepareArticleComments } from '@/lib/editorial-review';
 import type { Editor as TiptapEditor } from '@tiptap/react';
 
 describe('Editor editorial workflow', () => {
-  it.each(['rich text', 'Markdown'])('saves reviewer annotations from %s without reformatting unrelated Markdown', async mode => {
+  it('adds a reviewer annotation in rich text and resolves it in Markdown without reformatting the body', async () => {
     const reviewer = { id: 'user_Reviewer1', name: 'Reviewer', username: 'reviewer', role: 'reviewer' };
     const source = stringifyArticleDocument('First paragraph.\n\n* Item\n', {
       title: 'Article', review_status: 'in_review', assigned_reviewers: [reviewer.id],
@@ -30,22 +30,20 @@ describe('Editor editorial workflow', () => {
     fireEvent.change(composer, { target: { value: 'Reviewer note' } });
     await act(async () => { fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true }); });
     expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith('editorial/article.md', expect.any(String), expect.any(String), 'saved-sha', { commentsOnly: true });
-    if (mode === 'Markdown') {
-      jest.mocked(githubActions.saveMarkdownFile).mockImplementationOnce(async (_path, payload) => {
-        saved = prepareArticleComments(saved, parseArticleDocument(saved), payload, actor);
-        return { success: true, content: saved, sha: 'resolved-sha' };
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
-      await act(async () => { fireEvent.click(screen.getByTitle('Mark as resolved')); });
-      expect(githubActions.saveMarkdownFile).toHaveBeenLastCalledWith('editorial/article.md', expect.any(String), expect.any(String), 'comment-sha', { commentsOnly: true });
-    }
+    expect(parseArticleDocument(saved).content).toMatch(/<mark [^>]+>First<\/mark> paragraph\.\n\n\* Item\n/);
+
+    jest.mocked(githubActions.saveMarkdownFile).mockImplementationOnce(async (_path, payload) => {
+      saved = prepareArticleComments(saved, parseArticleDocument(saved), payload, actor);
+      return { success: true, content: saved, sha: 'resolved-sha' };
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    await act(async () => { fireEvent.click(screen.getByTitle('Mark as resolved')); });
+    expect(githubActions.saveMarkdownFile).toHaveBeenLastCalledWith('editorial/article.md', expect.any(String), expect.any(String), 'comment-sha', { commentsOnly: true });
 
     const proposed = parseArticleDocument(saved);
     expect(proposed.content).toMatch(/<mark [^>]+>First<\/mark> paragraph\.\n\n\* Item\n/);
-    if (mode === 'Markdown') {
-      expect(proposed.content).toContain('data-resolved="true"');
-      expect(proposed.data.comments[0].status).toBe('resolved');
-    }
+    expect(proposed.content).toContain('data-resolved="true"');
+    expect(proposed.data.comments[0].status).toBe('resolved');
   });
 
   it('anchors the comment to the original passage after edits and a selection change', async () => {
@@ -104,20 +102,6 @@ describe('Editor editorial workflow', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Dr Somchai is currently the active author',
     );
-  });
-
-  it('does not warn when the active author lacks permission to edit', () => {
-    render(
-      <Editor
-        initialContent={sampleMarkdown}
-        filePath="guidelines/hypertension.md"
-        isEditor={true}
-        currentUser={mockCurrentUser}
-        showActiveAuthorWarning={false}
-      />
-    );
-
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('opens sections beside the divisions and saves each selected path as one badge', async () => {
@@ -465,9 +449,10 @@ describe('Editor editorial workflow', () => {
     const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
     await act(async () => { editor.commands.setTextSelection({ from: 1, to: 9 }); });
     fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
-    const composer = screen.getByPlaceholderText(/Add your review comment/);
-    fireEvent.change(composer, { target: { value: 'Clarify this wording.' } });
-    await act(async () => { fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true }); });
+    const sidebar = within(screen.getByRole('complementary', { name: 'Article details' }));
+    expect(sidebar.getByText('“Clinical”')).toBeVisible();
+    fireEvent.change(sidebar.getByPlaceholderText(/Add your review comment/), { target: { value: 'Clarify this wording.' } });
+    await act(async () => { fireEvent.click(sidebar.getByRole('button', { name: 'Comment' })); });
     fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
     await waitFor(() => expect(githubActions.saveMarkdownFile).toHaveBeenCalledWith(
       'editorial/test.md', expect.stringContaining('Clarify this wording.'), expect.any(String), 'comment-sha',

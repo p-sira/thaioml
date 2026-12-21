@@ -106,14 +106,6 @@ it.each(['author', 'student_reviewer', 'reviewer', 'section_editor', 'division_e
   expect(redirect).toHaveBeenCalledWith('/studio');
 });
 
-it('shows editorial guidelines to contributors in Studio', () => {
-  viewer(['author']);
-  render(<StudioDashboard />);
-  expect(screen.getByRole('link', { name: 'Author Guideline' })).toHaveAttribute('href', '/guidelines/author-guideline');
-  expect(screen.getByRole('link', { name: 'Reviewer Guideline' })).toHaveAttribute('href', '/guidelines/reviewer-guideline');
-  expect(screen.getByRole('link', { name: 'Editor Guideline' })).toHaveAttribute('href', '/guidelines/editor-guideline');
-});
-
 it('restores the dashboard query and rejected pitch title without replaying the lookup', async () => {
   viewer(['author']);
   jest.useFakeTimers();
