@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { clerkClient, type User } from '@clerk/nextjs/server';
-import { ArrowLeft, Users } from 'lucide-react';
+import { Users } from 'lucide-react';
 import { requireEditorialUser, getUserRoles } from '@/lib/auth';
 import { editorialFolderValues } from '@/lib/editorial-folders';
 import { assignableEditorialRoles, canAssignEditorialRole, canManageEditorialUsers } from '@/lib/editorial-roles';
@@ -39,7 +39,7 @@ export default async function StudioUsersPage({ searchParams }: { searchParams: 
 
   return (
     <main className="max-w-3xl mx-auto w-full px-6 py-8 space-y-6">
-      <Link href="/studio" className="inline-flex items-center gap-2 text-sm text-accent"><ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Studio</Link>
+      <Link href="/studio" className="text-sm text-accent">&lt; Back to Studio</Link>
       <div className="space-y-2">
         <h1 className="text-xl font-bold text-foreground-strong flex items-center gap-2"><Users className="w-5 h-5" aria-hidden="true" /> Manage Users</h1>
         <p className="text-sm text-foreground-muted">Assign contributor roles and editorial sections, and verify medical credentials. Verify medical student status or relevant professional qualifications before assigning review roles. Inform contributors that published credits make their names and profiles public; see the <Link href="/privacy-policy" className="underline">Privacy Policy</Link>.</p>

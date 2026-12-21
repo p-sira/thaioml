@@ -46,7 +46,7 @@ it.each(['forbidden', 'missing', 'upstream error'])('offers the same public link
   render(await openArticle(revise));
   expect(screen.getByRole('heading', { name: 'Revision unavailable' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'View published article' })).toHaveAttribute('href', '/articles/asthma');
-  expect(screen.getByRole('link', { name: 'Back to Studio' })).toHaveAttribute('href', '/studio');
+  expect(screen.getByRole('link', { name: '< Back to Studio' })).toHaveAttribute('href', '/studio');
   expect(screen.queryByText('Private draft details')).not.toBeInTheDocument();
   expect(screen.queryByText(/Editing:/)).not.toBeInTheDocument();
 });

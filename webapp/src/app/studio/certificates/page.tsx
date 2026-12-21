@@ -14,7 +14,7 @@ export default async function StudioCertificatesPage() {
   if (!user) notFound();
   const signingEnabled = await certificateSigningKey().then(() => true, () => false);
   return <div className="mx-auto w-full max-w-3xl space-y-6 px-6 py-8">
-    <Link href="/studio" className="text-accent">Back to Studio</Link>
+    <Link href="/studio" className="text-accent">&lt; Back to Studio</Link>
     <h1 className="text-2xl font-bold">Certificates</h1>
     <div className="flex flex-wrap gap-4">
       <Link href="/studio/certificates/signature" prefetch={false} className="text-accent underline">Signature settings</Link>

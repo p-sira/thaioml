@@ -34,7 +34,7 @@ export default async function StudioConcept({ params }: { params: Promise<{ id: 
     <main className="mx-auto max-w-xl p-8 space-y-4 text-foreground">
       <h1 className="text-xl font-semibold">SNOMED CT {id}</h1>
       <p>{unavailable ? 'The editorial index is temporarily unavailable. Please try again.' : 'No accessible ThaiOML article was found for this concept.'}</p>
-      <Link href="/studio" className="text-accent underline">Back to Studio</Link>
+      <Link href="/studio" className="text-accent underline">&lt; Back to Studio</Link>
     </main>
   );
 }

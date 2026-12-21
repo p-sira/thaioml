@@ -1,7 +1,6 @@
 import Editor from '@/components/cms/Editor';
 import { getMarkdownFile } from '@/lib/studio-github';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
 import { clerkClient } from '@clerk/nextjs/server';
 import { requireEditorialUser } from '@/lib/auth';
 import { ArticleInputError } from '@/lib/article-input-error';
@@ -77,7 +76,7 @@ export default async function EditorRoute({
         <p>Studio couldn’t open this article for revision.</p>
         <nav aria-label="Article navigation" className="flex flex-wrap gap-4">
           <Link href={`/${published.path.replace(/\.md$/, '')}`} className="text-accent underline">View published article</Link>
-          <Link href="/studio" className="text-accent underline">Back to Studio</Link>
+          <Link href="/studio" className="text-accent underline">&lt; Back to Studio</Link>
         </nav>
       </main>
     );
@@ -142,8 +141,8 @@ export default async function EditorRoute({
       <RecordStudioVisit userId={user.id} path={filePath} />
       <header className="bg-background border-b border-border px-3 sm:px-6 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3 min-w-0">
-          <Link href="/studio" aria-label="Back to Studio" className="p-2 text-foreground-muted hover:text-foreground hover:bg-surface rounded-md transition shrink-0">
-            <ArrowLeft className="w-5 h-5" />
+          <Link href="/studio" className="p-2 text-sm whitespace-nowrap text-foreground-muted hover:text-foreground hover:bg-surface rounded-md transition shrink-0">
+            &lt; Back to Studio
           </Link>
           <div className="min-w-0">
             <h1 className="text-lg font-semibold text-foreground-strong">ThaiOML Studio</h1>
