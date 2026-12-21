@@ -3,20 +3,29 @@ import { ArticleInputError } from './article-input-error';
 import { renamedArticles } from './renamed-articles';
 
 export const libraryRedirectsPath = 'redirects.json';
+export const libraryRedirectLimit = 500;
 
 const articleSlug = '[A-Za-z0-9][A-Za-z0-9_-]{0,159}';
 const conceptId = '[0-9]{6,18}';
 const section = '(?:#[a-z0-9][a-z0-9_-]{0,159})?';
 
-function redirectList(identifier: string) {
-  return z.array(z.strictObject({
+function redirectRule(identifier: string) {
+  return z.strictObject({
     from: z.string().trim().regex(new RegExp(`^${identifier}$`)),
     to: z.string().trim().regex(new RegExp(`^${identifier}${section}$`)),
-  })).max(500);
+  });
 }
 
-const schema = z.strictObject({ articles: redirectList(articleSlug), concepts: redirectList(conceptId) });
+const rules = { articles: redirectRule(articleSlug), concepts: redirectRule(conceptId) };
+const schema = z.strictObject({
+  articles: z.array(rules.articles).max(libraryRedirectLimit),
+  concepts: z.array(rules.concepts).max(libraryRedirectLimit),
+});
 export type LibraryRedirects = z.infer<typeof schema>;
+
+export function parseLibraryRedirectRule(group: keyof LibraryRedirects, input: unknown) {
+  return rules[group].safeParse(input);
+}
 
 export const defaultLibraryRedirects: LibraryRedirects = {
   articles: Object.entries(renamedArticles).map(([from, to]) => ({ from, to })),
@@ -33,10 +42,13 @@ export function parseLibraryRedirects(input: unknown): LibraryRedirects {
   if (!parsed.success) {
     throw new ArticleInputError('Enter valid article slugs or SNOMED CT IDs. A destination can end with a section such as #ascending-colon.');
   }
-  for (const rules of Object.values(parsed.data)) {
-    const sources = new Set(rules.map(rule => rule.from));
-    if (sources.size !== rules.length) throw new ArticleInputError('Each source can have only one redirect.');
-    for (const { from, to } of rules) {
+  for (const list of Object.values(parsed.data)) {
+    const sources = new Set<string>();
+    for (const { from } of list) {
+      if (sources.has(from)) throw new ArticleInputError(`Source ${from} can have only one redirect.`);
+      sources.add(from);
+    }
+    for (const { from, to } of list) {
       if (sources.has(redirectDestination(to).target)) {
         throw new ArticleInputError(`Redirect ${from} must point directly to its final destination.`);
       }

@@ -1,0 +1,49 @@
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import RedirectForm from '@/app/studio/redirects/RedirectForm';
+import { saveRedirects } from '@/app/studio/redirects/actions';
+
+jest.mock('@/app/studio/redirects/actions', () => ({ saveRedirects: jest.fn() }));
+
+it('stages changes across pages, searches and redirect types and saves the complete registry', async () => {
+  const redirects = {
+    articles: Array.from({ length: 21 }, (_, index) => ({
+      from: `old-${String(index + 1).padStart(2, '0')}`,
+      to: 'published',
+    })),
+    concepts: [{ from: '244261004', to: '7832008' }],
+  };
+  const revision = 'a'.repeat(40);
+  const expected = {
+    articles: [...redirects.articles.slice(0, 20), { from: 'old-21', to: 'published#section' }],
+    concepts: [{ from: '244261004', to: '7832008' }, { from: '9040008', to: '71854001' }],
+  };
+  jest.mocked(saveRedirects).mockResolvedValue({ data: { redirects: expected, revision: 'b'.repeat(40) } });
+  render(<RedirectForm redirects={redirects} revision={revision} />);
+
+  expect(screen.getAllByRole('row')).toHaveLength(21);
+  expect(screen.queryByRole('button', { name: 'Edit old-21' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit old-21' }));
+  let dialog = within(screen.getByRole('dialog'));
+  fireEvent.change(dialog.getByLabelText('Destination article slug'), { target: { value: 'published#section' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply changes' }));
+
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'PUBLISHED#SECTION' } });
+  expect(screen.getAllByRole('row')).toHaveLength(2);
+  expect(screen.getByRole('cell', { name: 'old-21' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'SNOMED CT aliases (1)' }));
+  expect(screen.getByText('No matching redirects.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Add SNOMED CT alias' }));
+  dialog = within(screen.getByRole('dialog'));
+  fireEvent.change(dialog.getByLabelText('Source SNOMED CT ID'), { target: { value: '9040008' } });
+  fireEvent.change(dialog.getByLabelText('Destination SNOMED CT ID'), { target: { value: '71854001' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Add redirect' }));
+
+  expect(saveRedirects).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Save redirects' }));
+  expect(await screen.findByText(/Saved\. Public redirects/)).toBeInTheDocument();
+  expect(saveRedirects).toHaveBeenCalledWith(expected, revision);
+});
