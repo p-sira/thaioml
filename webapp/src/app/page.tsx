@@ -5,14 +5,9 @@ import { TrendingArticles } from '@/components/TrendingArticles'
 import { source } from '@/lib/source'
 import { homeMetadata } from '@/lib/social-metadata'
 import { TRENDING_ARTICLE_LIMIT } from '@/lib/trending-articles'
+import { disciplineHubs } from '@/lib/discipline-hubs'
 import type { ArticlePublication } from '@/lib/article-publication'
 import publications from '../../.source/article-publications.json'
-
-const disciplines = [
-  { title: 'Clinical Microbiology', href: '/articles/medical-microbiology-394820005' },
-  { title: 'Infectious Disease', href: '/articles/infectious-diseases-40733004' },
-  { title: 'Obstetrics and Gynecology', href: '/articles/obstetrics-and-gynecology-394585009' },
-];
 
 export const dynamic = 'force-static';
 export const revalidate = 86400;
@@ -20,6 +15,13 @@ export const metadata = homeMetadata;
 
 export default async function Home() {
   const articles = source.getPages().filter(page => page.url.startsWith('/articles/'));
+  const articleUrls = new Set(articles.map(article => article.url));
+  const divisions = disciplineHubs.map(({ division, overview, sections, collections }) => ({
+    division,
+    hubs: [{ ...overview, title: 'Overview' }, ...sections, ...collections]
+      .map(({ title, slug }) => ({ title, href: `/articles/${slug}` }))
+      .filter(({ href }) => articleUrls.has(href)),
+  })).filter(({ hubs }) => hubs.length > 0);
   const suggestedArticles = articles
     .map(({ path, url, data }) => ({
       url,
@@ -69,22 +71,30 @@ export default async function Home() {
 
         <TrendingArticles suggestedArticles={suggestedArticles} />
 
-        <nav aria-labelledby="disciplines-heading" className="mt-12 w-full max-w-2xl">
+        {divisions.length > 0 && <nav aria-labelledby="disciplines-heading" className="mt-12 w-full max-w-2xl">
           <h2 id="disciplines-heading" className="mb-4 text-lg font-semibold text-foreground">
             Browse by discipline
           </h2>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {disciplines.map(({ title, href }) => (
-              <Link
-                key={href}
-                href={href}
-                className="flex min-h-16 items-center justify-center rounded-lg border border-foreground/15 px-4 py-3 text-sm font-medium text-foreground transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
-              >
-                {title}
-              </Link>
+          <div className="space-y-6 text-left">
+            {divisions.map(({ division, hubs }) => (
+              <section key={division}>
+                <h3 className="mb-2 text-sm font-semibold text-foreground">{division}</h3>
+                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+                  {hubs.map(({ title, href }) => (
+                    <Link
+                      key={href}
+                      href={href}
+                      aria-label={title === 'Overview' ? `${division} overview` : undefined}
+                      className="flex min-h-16 items-center justify-center rounded-lg border border-foreground/15 px-4 py-3 text-center text-sm font-medium text-foreground transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+                    >
+                      {title}
+                    </Link>
+                  ))}
+                </div>
+              </section>
             ))}
           </div>
-        </nav>
+        </nav>}
       </main>
 
       {/* Contributors and Sponsors */}
