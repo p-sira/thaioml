@@ -53,7 +53,8 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
     const term = query.trim().toLowerCase();
     return activeRules
       .map((rule, index) => ({ rule, index }))
-      .filter(({ rule }) => rule.from.toLowerCase().includes(term) || rule.to.toLowerCase().includes(term))
+      .filter(({ rule }) => endpoints.some(({ id, term: label }) =>
+        rule[id].toLowerCase().includes(term) || rule[label]?.toLowerCase().includes(term)))
       .sort((a, b) => a.rule.from.localeCompare(b.rule.from, 'en'));
   }, [activeRules, query]);
   const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
@@ -136,7 +137,7 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
     <div className="flex flex-wrap items-end gap-3">
       <FormField label="Search redirects" htmlFor="redirect-search" className="min-w-44 flex-1">
         <input ref={searchRef} id="redirect-search" type="search" className={fieldStyles}
-          placeholder="Search source or destination" value={query}
+          placeholder={group === 'concepts' ? 'Search by ID or term' : 'Search source or destination'} value={query}
           onChange={event => { setQuery(event.target.value); setPage(1); }} />
       </FormField>
       <Button variant="secondary" disabled={pending || activeRules.length >= libraryRedirectLimit}

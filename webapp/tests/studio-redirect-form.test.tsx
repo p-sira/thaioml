@@ -75,6 +75,14 @@ it('reads saved terms without a lookup and fills a missing term only on request'
   expect(screen.getAllByText('No saved term')).toHaveLength(2);
   expect(getSnomedLabels).not.toHaveBeenCalled();
 
+  const search = screen.getByRole('searchbox');
+  for (const value of ['  SOURCE CONCEPT  ', 'Destination CONCEPT', '123456']) {
+    fireEvent.change(search, { target: { value } });
+    expect(screen.getByRole('button', { name: 'Edit 123456' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit 999999' })).not.toBeInTheDocument();
+  }
+  expect(getSnomedLabels).not.toHaveBeenCalled();
+
   fireEvent.click(row.getByRole('button', { name: 'Edit 123456' }));
   const dialog = within(screen.getByRole('dialog'));
   const destination = dialog.getByLabelText('Destination SNOMED CT ID');
