@@ -7,6 +7,8 @@ jest.mock('@/lib/source', () => ({
       { url: '/articles/beta', data: { title: 'Beta' } },
       { url: '/articles/gamma', data: { title: 'Gamma' } },
       { url: '/articles/delta', data: { title: 'Delta' } },
+      { url: '/articles/epsilon', data: { title: 'Epsilon' } },
+      { url: '/articles/zeta', data: { title: 'Zeta' } },
       { url: '/guidelines/alpha', data: { title: 'Guideline' } },
     ],
   },
@@ -46,6 +48,8 @@ test('ranks current-week article views, combines trailing slashes and caches the
     ['/articles/beta', 7, 0],
     ['/articles/gamma', 6, 200],
     ['/articles/delta', 5, 500],
+    ['/articles/epsilon', 4, 0],
+    ['/articles/zeta', 3, 0],
     ['/articles/deleted', 1000, 0],
     ['/guidelines/alpha', 1000, 0],
   ]);
@@ -54,6 +58,8 @@ test('ranks current-week article views, combines trailing slashes and caches the
     { url: '/articles/alpha', title: 'Alpha' },
     { url: '/articles/beta', title: 'Beta' },
     { url: '/articles/gamma', title: 'Gamma' },
+    { url: '/articles/delta', title: 'Delta' },
+    { url: '/articles/epsilon', title: 'Epsilon' },
   ];
   expect(await (await GET()).json()).toEqual(expected);
   expect(await (await GET()).json()).toEqual(expected);
@@ -90,6 +96,7 @@ test('fills a sparse current week with distinct articles from the preceding week
     { url: '/articles/alpha', title: 'Alpha' },
     { url: '/articles/beta', title: 'Beta' },
     { url: '/articles/gamma', title: 'Gamma' },
+    { url: '/articles/delta', title: 'Delta' },
   ]);
 });
 
