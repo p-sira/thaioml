@@ -17,7 +17,7 @@ function openArticleActions() {
 }
 
 function toggleComparison() {
-  fireEvent.click(screen.queryByRole('button', { name: 'Exit comparison mode' }) ??
+  fireEvent.click(screen.queryByRole('button', { name: 'Exit comparison' }) ??
     openArticleActions().getByRole('button', { name: 'Show comparison' }));
 }
 
@@ -198,7 +198,7 @@ describe('Editor revision and recovery', () => {
     toggleComparison();
     fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
     const comparison = await screen.findByLabelText('Markdown comparison');
-    const exit = screen.getByRole('button', { name: 'Exit comparison mode' });
+    const exit = screen.getByRole('button', { name: 'Exit comparison' });
     expect(exit).toBeVisible();
     expect(within(comparison).getByText('Use **aspirin**.')).toBeVisible();
     expect(within(comparison).getByText('Use *aspirin*.')).toBeVisible();

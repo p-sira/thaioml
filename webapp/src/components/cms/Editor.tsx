@@ -2789,7 +2789,7 @@ export default function Editor({
           />
         )}
         <div
-          className={`bg-surface border-b border-border p-2 flex flex-wrap items-center gap-1 shrink-0 relative z-20 ${richMode ? "" : "justify-end"}`}
+          className={`bg-surface border-b border-border p-2 flex flex-wrap gap-1 shrink-0 relative z-20 ${diffMode ? "items-stretch" : "items-center"} ${richMode ? "" : "justify-end"}`}
         >
           {(!previewMode || diffMode) && (
             <div
@@ -3120,16 +3120,17 @@ export default function Editor({
             </>
           )}
           {diffMode && (
-            <Button
-              size="sm"
+            <button
+              type="button"
+              className="flex items-center gap-1.5 rounded-md border border-transparent bg-foreground px-2.5 py-1.5 text-xs font-medium text-background transition hover:opacity-90"
               onClick={() => {
                 toggleDiffMode();
                 closeArticleActions();
               }}
             >
               <X aria-hidden="true" className="h-4 w-4" />
-              Exit comparison mode
-            </Button>
+              Exit comparison
+            </button>
           )}
           {(!previewMode || diffMode) && (
             <button
