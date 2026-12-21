@@ -1,4 +1,5 @@
 import { source } from '@/lib/source';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ArticleCredits from '@/components/ArticleCredits';
 import ShareLink from '@/components/ShareLink';
@@ -13,7 +14,7 @@ import ManagedArticleImage from '@/components/ArticleImage';
 import ContributorRedirect from '@/components/ContributorRedirect';
 import CookiePreferences from '@/components/CookiePreferences';
 import { currentTermsVersion } from '@/lib/legal-terms';
-import { articlePreviewAttributes } from '@/lib/article-preview';
+import { articlePreviewAttributes, articlePreviewPath } from '@/lib/article-preview';
 import { parseArticleImagePath, publicMediaPath } from '@/lib/article-media';
 import { articleSocialMetadata } from '@/lib/social-metadata';
 import { studioRevisionHref } from '@/lib/studio-article-route';
@@ -47,12 +48,15 @@ export default async function Page(props: {
       {props.id && <ShareLink title={page!.data.title} path={`${page!.url}#${encodeURIComponent(props.id)}`} mode="section" />}
     </Heading>;
   }
-  function ArticleLink(props: ComponentPropsWithoutRef<'a'>) {
-    const attributes = articlePreviewAttributes(props.href, page!.url, path => {
+  function ArticleLink({ href, ...props }: ComponentPropsWithoutRef<'a'>) {
+    const attributes = articlePreviewAttributes(href, page!.url, path => {
       const target = source.getPageByUrl(path);
       return target?.data;
     });
-    return <a {...props} {...attributes} />;
+    if (href?.startsWith('/articles/') && articlePreviewPath(href, page!.url)) {
+      return <Link {...props} {...attributes} href={href} prefetch={false} />;
+    }
+    return <a {...props} {...attributes} href={href} />;
   }
   function ArticleImage(props: ComponentPropsWithoutRef<'img'>) {
     const { src, alt, title } = props;

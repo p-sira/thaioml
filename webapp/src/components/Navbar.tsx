@@ -9,7 +9,7 @@ export default function Navbar() {
       {/* Left: Logo & Text */}
       <div className="flex items-center min-w-0">
         <Link href="/" draggable={false} className="flex items-center gap-3 group no-underline select-none">
-          <Image src="/logo.svg" loading="eager" alt="ThaiOML Logo" width={64} height={64} draggable={false} className="theme-logo-invert group-hover:opacity-80 transition" />
+          <Image src="/logo.svg" loading="eager" fetchPriority="high" decoding="sync" alt="ThaiOML Logo" width={64} height={64} draggable={false} className="theme-logo-invert group-hover:opacity-80 transition-opacity" />
         </Link>
       </div>
 
