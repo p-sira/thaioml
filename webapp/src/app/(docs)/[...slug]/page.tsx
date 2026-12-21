@@ -16,7 +16,12 @@ import { currentTermsVersion } from '@/lib/legal-terms';
 import { articlePreviewAttributes } from '@/lib/article-preview';
 import { parseArticleImagePath, publicMediaPath } from '@/lib/article-media';
 import { articleSocialMetadata } from '@/lib/social-metadata';
+import { studioRevisionHref } from '@/lib/studio-article-route';
+import type { canEditEditorialMetadata } from '@/lib/editorial-access';
+import publishedArticles from '../../../../public/studio-articles.json';
 import type { ComponentPropsWithoutRef } from 'react';
+
+const publishedCatalog = publishedArticles as readonly { path: string; data: Parameters<typeof canEditEditorialMetadata>[0] }[];
 
 export default async function Page(props: {
   params: Promise<{ slug: string[] }>;
@@ -27,6 +32,7 @@ export default async function Page(props: {
 
   const MDX = page.data.body;
   const isArticle = params.slug[0] === 'articles';
+  const published = isArticle ? publishedCatalog.find(article => article.path === page.path) : undefined;
   const isPrivacyPolicy = params.slug.length === 1 && ['privacy-policy', 'privacy-policy-th'].includes(params.slug[0]);
   const isTerms = params.slug.length === 1 && ['terms-of-use', 'terms-of-use-th'].includes(params.slug[0]);
   const wideLayout = isArticle || isPrivacyPolicy || isTerms;
@@ -80,7 +86,21 @@ export default async function Page(props: {
         ${isArticle ? 'prose-h1:mb-5 prose-h2:mt-7 prose-h2:mb-3 prose-h3:mt-5 prose-h3:mb-2 prose-li:my-1' : ''}`}>
         {isArticle && <>
           <h1>{page.data.title}</h1>
-          <ArticleCredits metadata={page.data} publication={publication} compact actions={<ArticleTools title={page.data.title} path={page.url} citation={citation} version={publication?.version} />}>
+          <ArticleCredits metadata={page.data} publication={publication} compact actions={
+            <ArticleTools
+              title={page.data.title}
+              path={page.url}
+              citation={citation}
+              version={publication?.version}
+              revision={published && {
+                href: studioRevisionHref(published.path),
+                scope: {
+                  editorial_division: published.data.editorial_division,
+                  editorial_section: published.data.editorial_section,
+                },
+              }}
+            />
+          }>
             <ShareLink title={page.data.title} path={page.url} />
             <PrintArticle />
           </ArticleCredits>

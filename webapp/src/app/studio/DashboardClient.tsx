@@ -15,7 +15,7 @@ import { canUseCertificates } from '@/lib/certificate-policy';
 import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { useRecentArticlePaths } from './studio-history';
 import { useDashboardView, useDashboardScroll } from './dashboard-view';
-import { studioArticleHref } from '@/lib/studio-article-route';
+import { studioArticleHref, studioRevisionHref } from '@/lib/studio-article-route';
 import MissingArticles, { useMissingArticles } from './MissingArticles';
 
 export interface DashboardClientProps {
@@ -40,7 +40,7 @@ export interface DashboardClientProps {
 
 const isPublished = (article: EditorialArticle) => article.path.startsWith('articles/');
 const revisionPath = (article: EditorialArticle) => article.path.replace('articles/', 'editorial/');
-const articleHref = (article: EditorialArticle) => `${studioArticleHref(revisionPath(article))}${isPublished(article) ? '?revise=1' : ''}`;
+const articleHref = (article: EditorialArticle) => isPublished(article) ? studioRevisionHref(article.path) : studioArticleHref(article.path);
 
 // Keep the dashboard available while editing articles in separate tabs.
 function ArticleCard({ article, currentUser }: { article: EditorialArticle; currentUser: string }) {

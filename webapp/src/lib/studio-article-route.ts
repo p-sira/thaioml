@@ -6,6 +6,10 @@ export function studioArticleHref(filePath: string) {
   return `/studio/${filePath.replace(/\.md$/, '')}`;
 }
 
+export function studioRevisionHref(publishedPath: string) {
+  return `${studioArticleHref(publishedPath.replace(/^articles\//, `${editorialDirectory}/`))}?revise=1`;
+}
+
 export function studioNewArticleHref(concept: { id: string; label: string }, title = concept.label) {
   const slug = concept.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
   return `${studioArticleHref(`${editorialDirectory}/${slug || 'article'}-${concept.id}.md`)}?title=${encodeURIComponent(title)}&snomed_id=${concept.id}`;
