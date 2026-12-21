@@ -116,6 +116,36 @@ def test_auto_link_endpoint(mock_auto_link, client):
     )
 
 
+@pytest.mark.parametrize(
+    ("roles", "status"),
+    [
+        (None, 401),
+        (["author"], 403),
+        (["editor_in_chief"], 200),
+        (["admin"], 200),
+    ],
+)
+@patch("backend.api.routes.lookup_snomed_ids")
+def test_snomed_labels_requires_redirect_editor(lookup, client, roles, status):
+    if roles is None:
+        app.dependency_overrides.pop(get_current_user)
+    else:
+        app.dependency_overrides[get_current_user] = lambda: {
+            "public_metadata": {"roles": roles},
+            "sub": "test-user",
+        }
+    lookup.return_value = [SnomedCandidate("123456", "Example", "Example (disorder)")]
+
+    response = client.post("/snomed-labels", json={"ids": ["123456", "654321"]})
+
+    assert response.status_code == status
+    if status == 200:
+        assert response.json() == {"123456": "Example (disorder)"}
+        lookup.assert_called_once_with(["123456", "654321"], "mocked_db_session")
+    else:
+        lookup.assert_not_called()
+
+
 @pytest.mark.parametrize("consent", [None, "denied", "granted"])
 @patch("backend.api.routes.posthog.capture")
 @patch("backend.api.routes.suggest_snomed_term", return_value=([], "none"))

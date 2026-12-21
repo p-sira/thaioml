@@ -11,6 +11,7 @@ from backend.services.snomed import (
     FSN_TYPE_ID,
     SnomedCandidate,
     _search_snomed_term,
+    lookup_snomed_ids,
     search_snomed_picker,
     suggest_snomed_term,
 )
@@ -135,6 +136,14 @@ def test_direct_ambiguous_search_does_not_use_llm(terminology):
     assert [candidate.id for candidate in candidates] == ["1", "2"]
     assert match_type == "direct"
     model.assert_not_called()
+
+
+def test_lookup_multiple_ids_returns_only_exact_active_concepts(terminology):
+    ids = ["1", "3", "4", "12345678901234567", "123456789012345678", "1"]
+    assert [candidate.id for candidate in lookup_snomed_ids(ids, terminology)] == [
+        "1",
+        "123456789012345678",
+    ]
 
 
 def test_translation_preserves_multiple_meanings_and_prefers_exact_lookup():

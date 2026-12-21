@@ -1,9 +1,11 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { getSnomedLabels } from '@/app/actions/medical';
 import RedirectForm from '@/app/studio/redirects/RedirectForm';
 import { saveRedirects } from '@/app/studio/redirects/actions';
 
 jest.mock('@/app/studio/redirects/actions', () => ({ saveRedirects: jest.fn() }));
+jest.mock('@/app/actions/medical', () => ({ getSnomedLabels: jest.fn() }));
 
 it('stages changes across pages, searches and redirect types and saves the complete registry', async () => {
   const redirects = {
@@ -46,4 +48,28 @@ it('stages changes across pages, searches and redirect types and saves the compl
   fireEvent.click(screen.getByRole('button', { name: 'Save redirects' }));
   expect(await screen.findByText(/Saved\. Public redirects/)).toBeInTheDocument();
   expect(saveRedirects).toHaveBeenCalledWith(expected, revision);
+});
+
+it('shows exact source and destination labels while preserving the section fragment', async () => {
+  jest.mocked(getSnomedLabels).mockResolvedValue({
+    '123456': 'Source concept (finding)',
+    '654321': 'Destination concept (disorder)',
+  });
+  render(<RedirectForm redirects={{
+    articles: [],
+    concepts: [{ from: '123456', to: '654321#section' }, { from: '999999', to: '654321' }],
+  }} revision={null} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'SNOMED CT aliases (2)' }));
+  const row = within(screen.getByRole('row', { name: /^123456\b/ }));
+  expect(await row.findByText('Source concept (finding)')).toBeInTheDocument();
+  expect(row.getByText('654321#section')).toBeInTheDocument();
+  expect(row.getByText('Destination concept (disorder)')).toBeInTheDocument();
+  expect(screen.getByText('No active term found')).toBeInTheDocument();
+  expect(getSnomedLabels).toHaveBeenCalledTimes(1);
+  expect(getSnomedLabels).toHaveBeenCalledWith(['123456', '654321', '999999']);
+
+  fireEvent.click(row.getByRole('button', { name: 'Edit 123456' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByLabelText('Destination SNOMED CT ID')).toHaveAccessibleDescription('Destination concept (disorder)');
 });

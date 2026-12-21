@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { getSnomedLabels } from '@/app/actions/medical';
 import { Button } from '@/components/ui/Button';
 import { fieldStyles, FormField } from '@/components/ui/FormField';
 import { Modal } from '@/components/ui/Modal';
 import { paginationPageNumbers } from '@/lib/article-pagination';
-import { libraryRedirectLimit, parseLibraryRedirectRule, type LibraryRedirects } from '@/lib/library-redirects';
+import { libraryRedirectLimit, parseLibraryRedirectRule, redirectDestination, type LibraryRedirects } from '@/lib/library-redirects';
 import { saveRedirects } from './actions';
 
 const groups = {
@@ -16,6 +17,48 @@ const groups = {
 type Group = keyof typeof groups;
 type Rule = LibraryRedirects[Group][number];
 const pageSize = 20;
+
+function lookupId(value: string) {
+  const { target } = redirectDestination(value.trim());
+  return /^[0-9]{6,18}$/.test(target) ? target : undefined;
+}
+
+function useSnomedLabels(values: string[]) {
+  const [terms, setTerms] = useState<Record<string, string | null>>({});
+  const [failedBatch, setFailedBatch] = useState('');
+  const batch = [...new Set(values.map(lookupId).filter(id => id && terms[id] === undefined))].sort().join(',');
+
+  useEffect(() => {
+    if (!batch || batch === failedBatch) return;
+    const ids = batch.split(',');
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const result = await getSnomedLabels(ids).catch(() => null);
+      if (cancelled) return;
+      if (result) {
+        setTerms(current => ({ ...current, ...Object.fromEntries(ids.map(id => [id, result[id] ?? null])) }));
+      } else {
+        setFailedBatch(batch);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [batch, failedBatch]);
+
+  return {
+    failed: Boolean(batch && batch === failedBatch),
+    retry: () => setFailedBatch(''),
+    label(value: string) {
+      const id = lookupId(value);
+      if (!id) return undefined;
+      const term = terms[id];
+      if (term === null) return 'No active term found';
+      return term ?? (batch === failedBatch ? 'Term lookup unavailable' : 'Looking up term…');
+    },
+  };
+}
 
 export default function RedirectForm({ redirects, revision }: { redirects: LibraryRedirects; revision: string | null }) {
   const [saved, setSaved] = useState({ redirects, revision });
@@ -47,6 +90,10 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
   const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const start = (currentPage - 1) * pageSize;
+  const visibleRows = matches.slice(start, start + pageSize);
+  const conceptValues = group === 'concepts' ? visibleRows.flatMap(({ rule }) => [rule.from, rule.to]) : [];
+  if (group === 'concepts' && editor) conceptValues.push(editor.rule.from, editor.rule.to);
+  const terminology = useSnomedLabels(conceptValues);
 
   useEffect(() => {
     if (!dirty) return;
@@ -110,6 +157,7 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
     </div>
     {activeRules.length >= libraryRedirectLimit &&
       <p className="text-sm text-foreground-muted">Maximum of {libraryRedirectLimit} redirects reached for this type.</p>}
+    {terminology.failed && <Button size="sm" variant="secondary" onClick={terminology.retry}>Retry term lookup</Button>}
 
     <div className="overflow-hidden rounded-lg border border-border">
       <table className="w-full table-fixed text-left text-sm" aria-label={labels.title}>
@@ -121,9 +169,11 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
-          {matches.slice(start, start + pageSize).map(({ rule, index }) => <tr key={index}>
-            <td className="px-3 py-2 wrap-anywhere">{rule.from}</td>
-            <td className="px-3 py-2 wrap-anywhere">{rule.to}</td>
+          {visibleRows.map(({ rule, index }) => <tr key={index}>
+            {(['from', 'to'] as const).map(field => <td key={field} className="px-3 py-2 wrap-anywhere">
+              {rule[field]}
+              {group === 'concepts' && <div className="text-xs text-foreground-muted">{terminology.label(rule[field])}</div>}
+            </td>)}
             <td className="px-3 py-2 text-right">
               <Button size="sm" variant="ghost" disabled={pending} aria-label={`Edit ${rule.from}`}
                 onClick={event => openEditor(index, event.currentTarget)}>Edit</Button>
@@ -181,11 +231,15 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
       }}>
         {(['from', 'to'] as const).map(field => <FormField key={field} label={labels[field]} htmlFor={`redirect-${field}`}>
           <input id={`redirect-${field}`} className={fieldStyles} value={editor.rule[field]}
+            aria-describedby={group === 'concepts' ? `redirect-${field}-term` : undefined}
             data-dialog-focus={field === 'from' ? '' : undefined} required maxLength={field === 'from' ? 160 : 321}
             onChange={event => {
               setFieldError('');
               setEditor({ ...editor, rule: { ...editor.rule, [field]: event.target.value } });
             }} />
+          {group === 'concepts' && <p id={`redirect-${field}-term`} aria-live="polite" className="mt-1 text-xs text-foreground-muted">
+            {terminology.label(editor.rule[field])}
+          </p>}
         </FormField>)}
         {fieldError && <p role="alert" className="text-red-700 dark:text-red-400">{fieldError}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">

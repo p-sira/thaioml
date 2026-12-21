@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from posthog import Posthog
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -15,6 +15,7 @@ from backend.core.db import get_db
 from backend.services.snomed import (
     SnomedCandidate,
     auto_link_terms,
+    lookup_snomed_ids,
     search_snomed_picker,
     suggest_snomed_term,
     translate_snomed_term,
@@ -23,6 +24,7 @@ from backend.services.snomed import (
 logger = logging.getLogger(__name__)
 router = APIRouter()
 require_terminology_role = require_role(["org:author", "org:admin", "author", "admin"])
+require_redirect_editor = require_role(["admin", "editor_in_chief"])
 posthog = Posthog(
     project_api_key=os.environ.get("POSTHOG_API_KEY", "disabled"),
     host=os.environ.get("POSTHOG_HOST", "https://app.posthog.com"),
@@ -63,6 +65,22 @@ class SnomedSuggestResponse(BaseModel):
     candidates: list[SnomedCandidate]
     id: str | None = None
     term: str | None = None
+
+
+class SnomedLabelsRequest(BaseModel):
+    ids: list[Annotated[str, StringConstraints(pattern=r"^[0-9]{6,18}$")]] = Field(
+        min_length=1, max_length=42
+    )
+
+
+@router.post("/snomed-labels", dependencies=[Depends(require_redirect_editor)])
+def snomed_labels(
+    request: SnomedLabelsRequest,
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, str]:
+    return {
+        candidate.id: candidate.fsn for candidate in lookup_snomed_ids(request.ids, db)
+    }
 
 
 @router.post(

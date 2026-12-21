@@ -27,6 +27,33 @@ def _strip_semantic_tag(text: str) -> str:
     return re.sub(r"\s*\([^)]*\)$", "", text).strip()
 
 
+def lookup_snomed_ids(ids: list[str], db: Session) -> list[SnomedCandidate]:
+    concept_ids = {
+        int(value)
+        for value in ids
+        if re.fullmatch(r"[1-9][0-9]{0,18}", value) and int(value) <= 2**63 - 1
+    }
+    if not concept_ids:
+        return []
+    description = SnomedDescription
+    stmt = (
+        select(description.concept_id, func.min(description.term))
+        .join(SnomedConcept, SnomedConcept.concept_id == description.concept_id)
+        .where(
+            description.concept_id.in_(concept_ids),
+            description.active.is_(True),
+            description.type_id == FSN_TYPE_ID,
+            SnomedConcept.active.is_(True),
+        )
+        .group_by(description.concept_id)
+        .order_by(description.concept_id)
+    )
+    return [
+        SnomedCandidate(str(concept_id), _strip_semantic_tag(name), name)
+        for concept_id, name in db.execute(stmt)
+    ]
+
+
 def _search_snomed_term(
     term: str,
     db: Session,
@@ -39,6 +66,9 @@ def _search_snomed_term(
     if not term:
         return []
 
+    if match == "id":
+        return lookup_snomed_ids([term], db)
+
     description = SnomedDescription
     matches = select(description.concept_id).where(description.active.is_(True))
     score = None
@@ -48,15 +78,7 @@ def _search_snomed_term(
         escaped = (
             lowercase.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         )
-    if match == "id":
-        # Bound conversion to the canonical positive bigint IDs used by RF2 ingestion.
-        if not re.fullmatch(r"[1-9][0-9]{0,18}", term):
-            return []
-        concept_id = int(term)
-        if concept_id > 2**63 - 1:
-            return []
-        matches = matches.where(description.concept_id == concept_id)
-    elif match == "exact":
+    if match == "exact":
         # Both branches can seek into the same index. Check the semantic tag
         # only for FSNs whose prefix matches literally.
         matches = matches.where(normalized == lowercase).union_all(

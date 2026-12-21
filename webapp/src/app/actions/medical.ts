@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { backendConfigurationError, getBackendUrl } from '@/lib/backend-url';
 import { analyticsConsentCookie } from '@/lib/browserCookies';
 import { conceptId } from '@/lib/terminology';
+import { z } from 'zod';
 
 export interface SnomedCandidate {
   id: string;
@@ -68,6 +69,31 @@ export async function getSnomedSuggestion(query: string, mode?: 'database' | 'tr
   } catch (error) {
     console.error('SNOMED suggestion failed');
     throw error;
+  }
+}
+
+export async function getSnomedLabels(ids: unknown): Promise<Record<string, string> | null> {
+  const id = z.string().regex(/^[0-9]{6,18}$/);
+  const parsed = z.array(id).min(1).max(42).safeParse(ids);
+  const backendUrl = getBackendUrl();
+  if (!parsed.success || !backendUrl) return null;
+
+  try {
+    const response = await fetch(`${backendUrl}/snomed-labels`, {
+      method: 'POST',
+      headers: await getHeaders(),
+      body: JSON.stringify({ ids: parsed.data }),
+      signal: AbortSignal.timeout(15_000),
+      redirect: 'error',
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    const labels = z.record(id, z.string().trim().min(1)).safeParse(await response.json());
+    return labels.success ? labels.data : null;
+  } catch {
+    return null;
   }
 }
 
