@@ -44,7 +44,7 @@ const mockThread: CommentThread = {
 
 describe('Editorial Comments & Threading System', () => {
   describe('CommentCard Component', () => {
-    it('renders author info, quote snippet, comment content, and replies', () => {
+    it('opens author profiles separately and selects the comment from the quote', () => {
       const onSelect = jest.fn();
       const onResolve = jest.fn();
       const onReopen = jest.fn();
@@ -71,14 +71,18 @@ describe('Editorial Comments & Threading System', () => {
         />
       );
 
-      // Verify author identity is displayed
-      expect(screen.getByText('Dr. Somchai Dee')).toBeInTheDocument();
-      expect(screen.getByText('@somchai')).toBeInTheDocument();
+      const author = screen.getByRole('link', { name: 'Dr. Somchai Dee @somchai' });
+      const replyAuthor = screen.getByRole('link', { name: 'Dr. Sarah Connor' });
+      expect(author).toHaveAttribute('href', '/user/user_reviewer_2');
+      expect(replyAuthor).toHaveAttribute('href', '/user/user_editor_1');
+      for (const profile of [author, replyAuthor]) {
+        expect(profile).toHaveAttribute('target', '_blank');
+        fireEvent.click(profile);
+      }
+      expect(onSelect).not.toHaveBeenCalled();
 
-      // Verify highlighted text snippet
-      expect(
-        screen.getByText(/50mg hydrochlorothiazide once daily/i)
-      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /50mg hydrochlorothiazide once daily/i }));
+      expect(onSelect).toHaveBeenCalledTimes(1);
 
       // Verify comment content
       expect(
@@ -89,7 +93,6 @@ describe('Editorial Comments & Threading System', () => {
       expect(
         screen.getByText(/Updated to standard 25mg initial dose/i)
       ).toBeInTheDocument();
-      expect(screen.getByText('Dr. Sarah Connor')).toBeInTheDocument();
     });
 
     it('requires confirmation before deleting a thread or reply', () => {

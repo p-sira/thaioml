@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, type ReactNode } from 'react';
+import Link from 'next/link';
 import { MessageDialog } from '@/components/ui/Modal';
 import { scrollWithinPane } from '../editor-scroll';
 import {
@@ -35,6 +36,25 @@ interface CommentCardProps {
   onReply: (threadId: string, replyContent: string) => void;
   onDeleteReply: (threadId: string, replyId: string) => void;
   onEditReply: (threadId: string, replyId: string, newContent: string) => void;
+}
+
+function CommentProfileLink({ userId, className, children }: {
+  userId: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={`/user/${encodeURIComponent(userId)}`}
+      prefetch={false}
+      target="_blank"
+      rel="noopener"
+      onClick={event => event.stopPropagation()}
+      className={`hover:underline underline-offset-2 ${className ?? ''}`}
+    >
+      {children}
+    </Link>
+  );
 }
 
 export default function CommentCard({
@@ -100,13 +120,14 @@ export default function CommentCard({
         /* eslint-disable-next-line @next/next/no-img-element */
         <img
           src={author.avatar}
-          alt={author.name}
+          alt=""
           className="w-7 h-7 rounded-full object-cover shrink-0 ring-1 ring-border"
         />
       );
     }
     return (
       <div
+        aria-hidden="true"
         className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 shadow-xs ${getAvatarColor(
           author.name
         )}`}
@@ -140,21 +161,21 @@ export default function CommentCard({
         }} />}
       {/* Thread Header */}
       <div className="flex items-start justify-between gap-2 mb-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {renderAvatar(thread.author)}
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="min-w-0">
+          <CommentProfileLink userId={thread.author.id} className="flex items-center gap-2 min-w-0">
+            {renderAvatar(thread.author)}
+            <span className="flex items-center gap-1.5 flex-wrap min-w-0">
               <span className="font-semibold text-xs text-foreground truncate">
                 {thread.author.name}
               </span>
               <span className="text-[11px] text-foreground-muted">
                 @{thread.author.username}
               </span>
-            </div>
-            <div className="text-[10px] text-foreground-muted">
-              {formatRelativeTime(thread.createdAt)}
-              {thread.updatedAt && <span className="ml-1 italic">(edited)</span>}
-            </div>
+            </span>
+          </CommentProfileLink>
+          <div className="pl-9 text-[10px] text-foreground-muted">
+            {formatRelativeTime(thread.createdAt)}
+            {thread.updatedAt && <span className="ml-1 italic">(edited)</span>}
           </div>
         </div>
 
@@ -210,13 +231,17 @@ export default function CommentCard({
 
       {/* Quoted highlighted text */}
       {thread.highlightedText && (
-        <div
-          onClick={onSelect}
-          className="mb-2.5 pl-2.5 border-l-2 border-amber-400 bg-amber-50/50 dark:bg-amber-950/20 py-1 pr-2 rounded-r text-xs text-foreground-muted italic line-clamp-2 hover:text-foreground transition cursor-pointer"
+        <button
+          type="button"
+          onClick={event => {
+            event.stopPropagation();
+            onSelect();
+          }}
+          className="w-full text-left mb-2.5 pl-2.5 border-l-2 border-amber-400 bg-amber-50/50 dark:bg-amber-950/20 py-1 pr-2 rounded-r text-xs text-foreground-muted italic line-clamp-2 hover:text-foreground transition cursor-pointer"
           title="Click to jump to highlighted text in article"
         >
           &ldquo;{thread.highlightedText}&rdquo;
-        </div>
+        </button>
       )}
 
       {/* Main Comment Content */}
@@ -257,7 +282,11 @@ export default function CommentCard({
           <span>
             Resolved by{' '}
             <strong className="font-semibold">
-              {thread.resolvedBy?.name || 'Reviewer'}
+              {thread.resolvedBy ? (
+                <CommentProfileLink userId={thread.resolvedBy.id}>
+                  {thread.resolvedBy.name || 'Reviewer'}
+                </CommentProfileLink>
+              ) : 'Reviewer'}
             </strong>{' '}
             {formatRelativeTime(thread.resolvedAt)}
           </span>
@@ -279,10 +308,12 @@ export default function CommentCard({
               >
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    {renderAvatar(reply.author)}
-                    <span className="font-semibold text-[11px] text-foreground truncate">
-                      {reply.author.name}
-                    </span>
+                    <CommentProfileLink userId={reply.author.id} className="flex items-center gap-1.5 min-w-0">
+                      {renderAvatar(reply.author)}
+                      <span className="font-semibold text-[11px] text-foreground truncate">
+                        {reply.author.name}
+                      </span>
+                    </CommentProfileLink>
                     <span className="text-[10px] text-foreground-muted">
                       {formatRelativeTime(reply.createdAt)}
                     </span>
