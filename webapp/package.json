@@ -18,7 +18,7 @@
     "migrate:article-containers": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/migrate-article-containers.ts",
     "migrate:ai-declarations": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/migrate-ai-declarations.ts",
     "build:worker": "opennextjs-cloudflare build",
-    "postbuild:worker": "node -e \"require('node:fs').copyFileSync('.next/server/app/search-index.json.body', '.open-next/assets/search-index.json')\"",
+    "postbuild:worker": "node scripts/package-search-index.mjs",
     "deploy": "npm run build:worker && opennextjs-cloudflare deploy",
     "preview": "npm run build:worker && wrangler dev"
   },

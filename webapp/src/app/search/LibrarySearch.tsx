@@ -49,8 +49,8 @@ export default function LibrarySearch({ articleCount }: { articleCount: number }
   useEffect(() => {
     if (!query) return;
     let stale = false;
-    import('fumadocs-core/search/client/orama-static')
-      .then(({ staticClient }) => staticClient({ from: '/search-index.json' }).search(query))
+    import('@/lib/library-search-client')
+      .then(({ searchLibrary }) => searchLibrary(query))
       .then(results => {
         if (!stale) setResult({ query, groups: groupResults(results) });
       })
