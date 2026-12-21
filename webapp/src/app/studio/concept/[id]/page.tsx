@@ -3,9 +3,10 @@ import { notFound, redirect } from 'next/navigation';
 import { requireEditorialUser } from '@/lib/auth';
 import { editorialActor } from '@/lib/editorial-access';
 import { findEditorialConcept } from '@/lib/editorial-concept';
-import { articleConceptAliases } from '@/lib/renamed-articles';
+import { redirectDestination } from '@/lib/library-redirects';
 import { conceptId, type TerminologyIndex } from '@/lib/terminology';
 import terminology from '../../../../../.source/terminology.json';
+import aliases from '../../../../../.source/concept-redirects.json';
 import { studioArticleHref } from '@/lib/studio-article-route';
 
 export default async function StudioConcept({ params }: { params: Promise<{ id: string }> }) {
@@ -16,8 +17,8 @@ export default async function StudioConcept({ params }: { params: Promise<{ id: 
   let unavailable = false;
   try {
     const actor = editorialActor(user.id, user.publicMetadata);
-    const canonicalId = articleConceptAliases[id];
-    path = canonicalId ? await findEditorialConcept(canonicalId, actor) : undefined;
+    const alias = aliases.find(rule => rule.from === id);
+    path = alias ? await findEditorialConcept(redirectDestination(alias.to).target, actor) : undefined;
     path ??= await findEditorialConcept(id, actor);
   } catch (error) {
     console.error('Studio concept lookup failed', error instanceof Error ? error.message : 'Unknown error');

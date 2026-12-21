@@ -80,7 +80,8 @@ const worker = {
       request = new Request(url, { headers, method: request.method, redirect: 'manual' });
     }
     const studioRoute = pathname.startsWith('/studio/editorial/') || pathname.startsWith('/studio/concept/') ||
-      pathname === '/studio/certificates' || pathname.startsWith('/studio/certificates/') || pathname === '/studio/users';
+      pathname === '/studio/certificates' || pathname.startsWith('/studio/certificates/') ||
+      pathname === '/studio/users' || pathname === '/studio/redirects';
     const mediaRead = read && pathname.startsWith('/api/media/');
     if (mediaRead) {
       const redirect = publishedMediaRedirect(pathname, url.searchParams);

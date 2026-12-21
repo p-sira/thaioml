@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       skip_if_unchanged:
-        description: Skip deployment if this code and publication history were already deployed
+        description: Skip deployment if this code and published library were already deployed
         type: boolean
         default: false
   schedule:
@@ -57,7 +57,7 @@ jobs:
           git -C "$repo" -c "http.extraHeader=AUTHORIZATION: basic $auth" fetch --no-tags "https://github.com/$CONTENT_REPOSITORY.git" refs/heads/editorial
           git -C "$repo" update-ref HEAD "$(git -C "$repo" rev-parse FETCH_HEAD)"
           # Include publication history as well as the current tree in the deployment identity.
-          digest=$(git -C "$repo" log --first-parent --format=%H -- articles media/articles | sha256sum | cut -d' ' -f1)
+          digest=$(git -C "$repo" log --first-parent --format=%H -- articles media/articles redirects.json | sha256sum | cut -d' ' -f1)
           echo "THAIOML_CONTENT_REPOSITORY_DIR=$repo" >> "$GITHUB_ENV"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 

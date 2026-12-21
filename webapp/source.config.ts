@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { buildTerminologyIndex } from './src/lib/terminology-index';
+import { buildLibraryRedirects } from './src/lib/build-library-redirects';
 import { buildPublishedMediaIndex } from './src/lib/published-media';
 import { articleRevisionDates, buildContributionIndex, writeContributionAssets } from './src/lib/contribution-index';
 import { CONTRIBUTION_ASSET_DIRECTORY } from './src/lib/contributions';
@@ -21,8 +22,14 @@ import { pageSchema } from 'fumadocs-core/source/schema';
 import { z } from 'zod';
 import { aiAssistanceDeclaration, aiAssistanceValues } from './src/lib/ai-assistance';
 
-const terminology = buildTerminologyIndex(path.resolve('content/docs'));
+const redirects = buildLibraryRedirects();
+const terminology = buildTerminologyIndex(path.resolve('content/docs'), redirects);
 fs.mkdirSync('.source', { recursive: true });
+const aliasesPath = path.resolve('.source/concept-redirects.json');
+const aliases = JSON.stringify(redirects.concepts);
+if (!fs.existsSync(aliasesPath) || fs.readFileSync(aliasesPath, 'utf8') !== aliases) {
+  fs.writeFileSync(aliasesPath, aliases);
+}
 const termsVersionPath = path.resolve('.source/terms-version.json');
 const termsVersion = JSON.stringify(createHash('sha256').update(JSON.stringify(
   ['terms-of-use.md', 'terms-of-use-th.md'].map(file => fs.readFileSync(path.join('content/docs', file), 'utf8'))

@@ -6,6 +6,7 @@ import { buildTerminologyIndex } from '@/lib/terminology-index';
 import { defaultMatchCase, mergeTerminologySuggestions, terminologyLinks, terminologyMatcher } from '@/lib/terminology';
 import { explicitSnomedLinks } from '@/lib/explicit-snomed-links';
 import { stringifyArticleDocument } from '@/lib/article-document';
+import { defaultLibraryRedirects, parseLibraryRedirects } from '@/lib/library-redirects';
 
 describe('Build-time terminology index', () => {
   let dir: string;
@@ -58,6 +59,31 @@ describe('Build-time terminology index', () => {
       article: '/articles/aorta',
       references: [{ url: '/articles/source', title: 'Source' }],
     });
+  });
+
+  it('preserves the built-in redirects and supports a shared article section', () => {
+    expect(defaultLibraryRedirects.articles).toEqual(expect.arrayContaining([
+      { from: 'menstrual-bleeding-patterns', to: 'finding-of-pattern-of-menstrual-cycle-248968007' },
+      { from: 'abdominal-visceral-artery-244261004', to: 'abdominal-aorta-7832008' },
+    ]));
+    article('articles/source.md', '---\ntitle: Source\n---\n[Ascending colon](snomed:9040008)');
+    article('articles/colon.md', '---\nsnomed_id: "71854001"\ntitle: Colon\n---\n## Ascending colon\n');
+    const rules = parseLibraryRedirects({ articles: [], concepts: [{ from: '9040008', to: '71854001#ascending-colon' }] });
+    expect(buildTerminologyIndex(dir, rules)['9040008']).toMatchObject({
+      label: 'Ascending colon', article: '/articles/colon#ascending-colon',
+    });
+  });
+
+  it('rejects unsafe article targets, redirect chains, loops, and duplicate sources', () => {
+    for (const articles of [
+      [{ from: 'a', to: '//example.com' }],
+      [{ from: 'a', to: '../studio' }],
+      [{ from: 'a', to: 'a#section' }],
+      [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }],
+      [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }],
+    ]) {
+      expect(() => parseLibraryRedirects({ articles, concepts: [] })).toThrow();
+    }
   });
 
   it('rejects duplicate concept destinations and invalid mappings', () => {

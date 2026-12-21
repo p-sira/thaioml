@@ -8,6 +8,7 @@ on:
     paths:
       - 'articles/**'
       - 'media/articles/**'
+      - 'redirects.json'
 
 permissions: {}
 

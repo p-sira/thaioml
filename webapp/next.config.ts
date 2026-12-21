@@ -3,7 +3,8 @@ import type { NextConfig } from "next";
 import { getDeploymentId } from "@opennextjs/cloudflare";
 import { existsSync } from "node:fs";
 import path from "path";
-import { renamedArticles } from './src/lib/renamed-articles';
+import { buildLibraryRedirects } from './src/lib/build-library-redirects';
+import { redirectDestination } from './src/lib/library-redirects';
 
 const withMDX = createMDX();
 
@@ -46,13 +47,12 @@ const nextConfig: NextConfig = {
       { source: '/editorial/:path*', destination: '/studio/:path*', permanent: true },
       { source: '/:slug([A-Za-z0-9][A-Za-z0-9_-]*).md', destination: '/:slug', permanent: true },
       { source: '/:section(guidelines|articles|stub)/:path+.md', destination: '/:section/:path+', permanent: true },
-      ...Object.entries(renamedArticles)
-        .filter(([, slug]) => existsSync(path.join(__dirname, 'content/docs/articles', `${slug}.md`)))
-        .map(([oldSlug, slug]) => ({
-          source: `/articles/${oldSlug}`,
-          destination: `/articles/${slug}`,
-          permanent: true,
-        })),
+      ...buildLibraryRedirects().articles.flatMap(({ from, to }) => {
+        const { target, fragment } = redirectDestination(to);
+        return existsSync(path.join(__dirname, 'content/docs/articles', `${target}.md`))
+          ? [{ source: `/articles/${from}`, destination: `/articles/${target}${fragment}`, permanent: true }]
+          : [];
+      }),
     ];
   },
   turbopack: {

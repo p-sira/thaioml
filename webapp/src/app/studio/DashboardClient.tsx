@@ -10,7 +10,7 @@ import { fieldStyles } from '@/components/ui/FormField';
 import { buttonStyles } from '@/components/ui/Button';
 import { classNames } from '@/lib/classNames';
 import { ALL_ARTICLES, buildEditorialFolders, editorialFolderValues, findEditorialFolder, type EditorialFolder } from '@/lib/editorial-folders';
-import { canEditEditorialMetadata, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from '@/lib/editorial-access';
+import { canEditEditorialMetadata, canManageLibraryRedirects, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from '@/lib/editorial-access';
 import { canUseCertificates } from '@/lib/certificate-policy';
 import { canManageEditorialUsers } from '@/lib/editorial-roles';
 import { useRecentArticlePaths } from './studio-history';
@@ -275,6 +275,8 @@ export default function DashboardClient({ articles, publishedArticles, published
           {canManageUsers && <Link href="/studio/users" prefetch={false} className={buttonStyles({ variant: 'secondary' })}>
             <Users className="w-4 h-4" aria-hidden="true" /> Manage Users
           </Link>}
+          {actor && canManageLibraryRedirects(actor.roles) &&
+            <Link href="/studio/redirects" prefetch={false} className={buttonStyles({ variant: 'secondary' })}>Redirects</Link>}
           {newArticleForm}
         </div>
       </header>

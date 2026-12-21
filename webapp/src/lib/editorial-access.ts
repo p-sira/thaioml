@@ -22,6 +22,8 @@ export const isScopedEditor = (roles: string[]) => roles.some(isScopedEditorRole
 export const canOverrideEditorialStage = (roles: string[]) =>
   roles.includes('admin') || roles.includes('editor_in_chief');
 
+export const canManageLibraryRedirects = canOverrideEditorialStage;
+
 export const isUnrestrictedEditor = (roles: string[]) =>
   canOverrideEditorialStage(roles) ||
   (roles.includes('editor') && !isScopedEditor(roles));
