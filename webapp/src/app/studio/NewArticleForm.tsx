@@ -1,7 +1,7 @@
 'use client';
 
-import { needsReload, reloadMessage } from '@/lib/studio-version';
-import { useState } from 'react';
+import { needsReload, requestStudioReload } from '@/lib/studio-version';
+import { useEffect, useImperativeHandle, useState, type Ref } from 'react';
 import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import SnomedCandidateList from '@/components/cms/SnomedCandidateList';
 import { Loader2, Plus } from 'lucide-react';
@@ -10,12 +10,38 @@ import { Modal, MessageDialog } from '@/components/ui/Modal';
 import { FormField, fieldStyles } from '@/components/ui/FormField';
 import { studioNewArticleHref } from '@/lib/studio-article-route';
 
-export default function NewArticleForm() {
+export default function NewArticleForm({ viewer, ref }: { viewer?: string; ref?: Ref<() => boolean> }) {
+  const key = `thaioml.studio.newArticle.${viewer}`;
+  const [updated, setUpdated] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [title, setTitle] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [candidates, setCandidates] = useState<SnomedCandidate[]>([]);
+
+  useImperativeHandle(ref, () => () => {
+    if (isCreating || candidates.length || message) return false;
+    if (!title) return true;
+    try {
+      sessionStorage.setItem(key, title);
+      return sessionStorage.getItem(key) === title;
+    } catch {
+      return false;
+    }
+  }, [key, title, isCreating, candidates.length, message]);
+
+  useEffect(() => {
+    if (!viewer) return;
+    try {
+      const saved = sessionStorage.getItem(key);
+      if (!saved) return;
+      sessionStorage.removeItem(key);
+      queueMicrotask(() => {
+        setTitle(saved);
+        setIsOpen(true);
+      });
+    } catch { /* Storage may be unavailable. */ }
+  }, [viewer, key]);
 
   const createArticle = (candidate: SnomedCandidate, tab: Window | null) => {
     if (!tab || tab.closed) {
@@ -54,7 +80,10 @@ export default function NewArticleForm() {
         setMessage('Failed to find a confident SNOMED CT concept for this title. Article creation is blocked to maintain strictness.');
       }
     } catch (error) {
-      if (needsReload(error)) return setMessage(reloadMessage);
+      if (needsReload(error)) {
+        setUpdated(true);
+        return requestStudioReload();
+      }
       console.error(error);
       setMessage('Error resolving SNOMED ID. Make sure the RAG backend is running.');
     } finally {
@@ -67,7 +96,7 @@ export default function NewArticleForm() {
   return (
     <>
       <Button
-        data-studio-pending={title ? '' : undefined}
+        data-studio-pending={isCreating || candidates.length || message ? '' : undefined}
         onClick={() => setIsOpen(true)}
         className="shadow-sm"
       >
@@ -77,7 +106,11 @@ export default function NewArticleForm() {
       {isOpen && <Modal title="Create New Article" description="Enter a descriptive title and choose the intended SNOMED CT concept if several meanings match."
         onClose={close} dismissible={!isCreating} closeOnOutside={false}>
         
-        <form onSubmit={handleSubmit} className="p-6">
+        <form onSubmit={handleSubmit} className="p-6" data-studio-resumable>
+          {updated && <p role="status" className="mb-4 text-sm">
+            Studio has updated. Pause to reload and restore your title, then try again.
+            If the tab stays open, copy the title and close this dialog to reload manually.
+          </p>}
           <FormField label="Article Title" htmlFor="article-title" className="mb-6">
             <input
               id="article-title"

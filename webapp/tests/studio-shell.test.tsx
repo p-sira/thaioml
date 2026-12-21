@@ -1,5 +1,7 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { getSnomedSuggestion } from '@/app/actions/medical';
+import { reloadMessage } from '@/lib/studio-version';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useUser } from '@clerk/nextjs';
 import { redirect } from 'next/navigation';
 import StudioDashboard from '@/app/studio/StudioDashboard';
@@ -7,7 +9,7 @@ import ContributorRedirect from '@/components/ContributorRedirect';
 
 jest.mock('@clerk/nextjs', () => ({ useUser: jest.fn() }));
 jest.mock('next/navigation', () => ({ redirect: jest.fn(() => { throw new Error('redirect'); }), useRouter: jest.fn() }));
-jest.mock('@/app/actions/medical', () => ({}));
+jest.mock('@/app/actions/medical', () => ({ getSnomedSuggestion: jest.fn() }));
 
 const originalFetch = global.fetch;
 beforeEach(() => {
@@ -110,4 +112,36 @@ it('shows editorial guidelines to contributors in Studio', () => {
   expect(screen.getByRole('link', { name: 'Author Guideline' })).toHaveAttribute('href', '/guidelines/author-guideline');
   expect(screen.getByRole('link', { name: 'Reviewer Guideline' })).toHaveAttribute('href', '/guidelines/reviewer-guideline');
   expect(screen.getByRole('link', { name: 'Editor Guideline' })).toHaveAttribute('href', '/guidelines/editor-guideline');
+});
+
+it('restores the dashboard query and rejected pitch title without replaying the lookup', async () => {
+  viewer(['author']);
+  jest.useFakeTimers();
+  const open = jest.spyOn(window, 'open').mockReturnValue(null);
+  jest.mocked(getSnomedSuggestion).mockRejectedValueOnce(new Error(reloadMessage));
+  try {
+    const first = render(<StudioDashboard />);
+    fireEvent.change(screen.getByLabelText('Search articles'), { target: { value: 'heart' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New Article' }));
+    fireEvent.change(screen.getByLabelText('Article Title'), { target: { value: 'Heart failure' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create & Edit' }));
+    await screen.findByText(/restore your title/);
+    fireEvent.change(screen.getByLabelText('Article Title'), { target: { value: 'Heart failure revised' } });
+    act(() => jest.advanceTimersByTime(14_000));
+    expect(sessionStorage.getItem('thaioml.studio.lastAutoReload')).toBeNull();
+    act(() => jest.advanceTimersByTime(2_000));
+    expect(sessionStorage.getItem('thaioml.studio.lastAutoReload')).toBeTruthy();
+    first.unmount();
+
+    render(<StudioDashboard />);
+    await act(async () => jest.advanceTimersByTimeAsync(30));
+    expect(screen.getByLabelText('Article Title')).toHaveValue('Heart failure revised');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Search articles')).toHaveValue('heart');
+    expect(getSnomedSuggestion).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
+  } finally {
+    open.mockRestore();
+    jest.useRealTimers();
+  }
 });

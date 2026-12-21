@@ -769,7 +769,9 @@ export default function Editor({
   const dialogSnapshotRef = useRef<LinkDialogSnapshot | null>(null);
   type ReloadState = {
     version: 1;
-    sha: string;
+    sha: string | null;
+    pitchSource?: string;
+    sidebar?: { tab: typeof sidebarTab; open: boolean };
     draft: { key: string; value: string } | null;
     rich: {
       body: string;
@@ -1255,7 +1257,8 @@ export default function Editor({
       if (!value) return;
       sessionStorage.removeItem(reloadKey);
       const saved: ReloadState = JSON.parse(value);
-      if (saved.version !== 1 || saved.sha !== savedSha || !canEditBody) {
+      if (saved.version !== 1 || saved.sha !== savedSha || !canEditContent ||
+          (!savedSha && (!workflow.editPitch || saved.pitchSource !== savedContent))) {
         if (saved.draft) setResumeWarning("Studio reopened the saved article. Check Browser drafts for your unsaved edits.");
         return;
       }
@@ -1269,6 +1272,10 @@ export default function Editor({
         throw new Error("The browser draft could not be restored");
       }
 
+      if (saved.sidebar && ["metadata", "comments", "references"].includes(saved.sidebar.tab)) {
+        setSidebarTab(saved.sidebar.tab);
+        setIsSidebarOpen(Boolean(saved.sidebar.open));
+      }
       if (saved.raw) {
         setResumeRaw(saved.raw);
         if (!draft) setRawMarkdown(rawMarkdownBody(body));
@@ -1326,7 +1333,7 @@ export default function Editor({
   }, [editor, reloadKey]);
 
   function prepareResume() {
-    if (!editor || !reloadKey || !savedSha || !canEditBody || editor.view.composing) return false;
+    if (!editor || !reloadKey || !canEditContent || (!savedSha && !workflow.editPitch) || editor.view.composing) return false;
     const view = markdownViewRef.current;
     if (view?.composing || (rawMode && !view)) return false;
     if ((termSearchOpen || linkDialog) && !searchSnapshotRef.current) return false;
@@ -1339,6 +1346,9 @@ export default function Editor({
       const snapshot: ReloadState = {
         version: 1,
         sha: savedSha,
+        // A new pitch has no Git revision. Match the complete generated template.
+        pitchSource: savedSha ? undefined : savedContent,
+        sidebar: { tab: sidebarTab, open: isNarrow ? mobileSidebarOpen : desktopSidebarOpen },
         draft,
         rich: {
           body: richBody,
@@ -2788,12 +2798,11 @@ export default function Editor({
         inert={isOverlayOpen}
       >
         <StudioReload
-          busy={isSaving || isLinking || isSuggesting || Boolean(commentSaveRetry)}
-          prepareResume={canEditBody ? prepareResume : undefined}
-          resumeFailed={resumeFailed}
+          busy={isSaving || isLinking || isSuggesting || Boolean(commentSaveRetry || printDocument)}
+          prepareResume={canEditContent ? prepareResume : undefined}
           onResumeFailure={() => setResumeFailed(true)}
           dirty={hasUnsavedChanges}
-          hold={Boolean(hasMetadataDraft || pendingComment || infoDialog || importOpen || mediaOpen || messageDialog || saveError || diffMode)}
+          hold={Boolean(overrideStatus || hasMetadataDraft || pendingComment || infoDialog || importOpen || mediaOpen || messageDialog || saveError || diffMode)}
           backupFailed={browserDrafts.backupFailed}
           verifyBackup={browserDrafts.verifyBackup}
           download={() => {

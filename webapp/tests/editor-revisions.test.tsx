@@ -723,6 +723,35 @@ describe('Editor revision and recovery', () => {
     }
   });
 
+  it.each(['new', 'saved', 'changed template'])('protects pitch edits across a deployment (%s)', async scenario => {
+    const props = {
+      initialContent: stringifyArticleDocument('Pitch body', { title: 'Pitch', review_status: 'pitch', active_author: mockCurrentUser.id }),
+      initialSha: scenario === 'saved' ? 'original' : null,
+      filePath: 'editorial/test.md', isEditor: true, isAuthor: true, currentUser: mockCurrentUser,
+    };
+    jest.useFakeTimers();
+    try {
+      const first = render(<Editor {...props} />);
+      fireEvent.change(screen.getByPlaceholderText('Short list of key clinical points...'), { target: { value: 'My abstract' } });
+      act(() => window.dispatchEvent(new Event(reloadEvent)));
+      act(() => jest.advanceTimersByTime(16_000));
+      expect(sessionStorage.getItem('thaioml.studio.lastAutoReload')).toBeTruthy();
+      first.unmount();
+
+      if (scenario === 'changed template') props.initialContent += 'Changed';
+      render(<Editor {...props} />);
+      await act(async () => jest.advanceTimersByTimeAsync(30));
+      if (scenario === 'changed template') {
+        expect(screen.getByRole('dialog', { name: 'Recover unsaved edits' })).toBeVisible();
+      } else {
+        expect(screen.getByPlaceholderText('Short list of key clinical points...')).toHaveValue('My abstract');
+      }
+      expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('resumes unsaved assignment and credit changes for an authorized editor', async () => {
     const { content, data } = parseArticleDocument(authorMarkdown);
     const contributor = { id: 'user_newEditor', name: 'New Editor' };

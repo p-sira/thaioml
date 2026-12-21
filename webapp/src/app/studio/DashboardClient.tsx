@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import StudioReload from '@/components/cms/StudioReload';
 import Link from 'next/link';
 import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen, Users } from 'lucide-react';
 import { editorialSearchTerms, MAX_EDITORIAL_QUERY_LENGTH, normalizeEditorialSearch } from '@/lib/editorial-search';
@@ -31,7 +32,7 @@ export interface DashboardClientProps {
   isReviewer: boolean;
   isStudentReviewer: boolean;
   browseOnly?: boolean;
-  newArticleForm?: React.ReactNode;
+  NewArticleForm?: typeof import('./NewArticleForm').default;
   onSearch?: (filters: { query: string; status?: string }) => void;
   foldersComplete?: boolean;
   pagination?: { hasMore: boolean; loading: boolean; error: boolean; paused?: boolean; loadMore: () => void };
@@ -136,8 +137,9 @@ function FolderNavigation({ folder, selected, onSelect, showCounts, depth = 0 }:
   );
 }
 
-export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, browseOnly = false, newArticleForm, pagination, onSearch, foldersComplete }: DashboardClientProps) {
-  const [{ searchQuery, statusFilter, activeTab, visibleCount, folderId }, updateView] = useDashboardView(currentUser);
+export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, browseOnly = false, NewArticleForm, pagination, onSearch, foldersComplete }: DashboardClientProps) {
+  const [{ searchQuery, statusFilter, activeTab, visibleCount, folderId }, updateView, prepareView] = useDashboardView(currentUser);
+  const prepareTitle = useRef<(() => boolean) | null>(null);
   const missing = browseOnly || activeTab === 'missing';
   const missingArticles = useMissingArticles(missing, currentUser);
   useEffect(() => {
@@ -229,6 +231,7 @@ export default function DashboardClient({ articles, publishedArticles, published
 
   return (
     <>
+      <StudioReload dashboard prepareResume={() => prepareView() && (!NewArticleForm || Boolean(prepareTitle.current?.()))} />
       <header className="bg-background border-b border-border px-4 sm:px-6 py-4 grid sm:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 xl:sticky top-0 z-10 shadow-sm">
         <div className="flex items-center gap-6">
           <div>
@@ -276,7 +279,7 @@ export default function DashboardClient({ articles, publishedArticles, published
           </Link>}
           {actor && canManageLibraryRedirects(actor.roles) &&
             <Link href="/studio/redirects" prefetch={false} className={buttonStyles({ variant: 'secondary' })}>Redirects</Link>}
-          {newArticleForm}
+          {NewArticleForm && <NewArticleForm viewer={currentUser} ref={prepareTitle} />}
         </div>
       </header>
 
@@ -337,7 +340,7 @@ export default function DashboardClient({ articles, publishedArticles, published
         </nav>
       </div>
 
-      {missing ? <MissingArticles {...missingArticles} query={query} visibleCount={visibleCount} canPitch={Boolean(newArticleForm)}
+      {missing ? <MissingArticles {...missingArticles} query={query} visibleCount={visibleCount} canPitch={Boolean(NewArticleForm)}
         revealMore={() => updateView({ visibleCount: visibleCount + EDITORIAL_DISPLAY_SIZE })} /> : <>
       {searching && <h2 className="font-semibold text-foreground-strong">{query ? 'Search results' : 'Published articles'}</h2>}
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">

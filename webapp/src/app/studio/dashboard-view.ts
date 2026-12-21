@@ -45,7 +45,12 @@ export function useDashboardView(viewer: string) {
     setOverride(next);
     write(storageKey, JSON.stringify(next));
   }, [view, storageKey]);
-  return [view, update] as const;
+  function prepareResume() {
+    const snapshot = JSON.stringify(view);
+    write(storageKey, snapshot);
+    return read(storageKey) === snapshot;
+  }
+  return [view, update, prepareResume] as const;
 }
 
 export function useDashboardScroll(viewer: string, ready: boolean, needsMore: boolean, restoreCards: boolean, loadMore?: () => void) {

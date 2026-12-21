@@ -106,7 +106,7 @@ export default function UserAutocomplete({ label, value, labels, onSelect, onCha
 
   return (
     <FormField label={label} htmlFor={inputId} className="relative">
-      <div ref={wrapperRef} role="group" aria-label={label}>
+      <div ref={wrapperRef} data-studio-pending={query ? '' : undefined} role="group" aria-label={label}>
       <div 
         className={`w-full min-h-[38px] p-1.5 border border-border rounded-md shadow-sm flex flex-wrap gap-1.5 items-center ${readOnly ? 'bg-surface' : 'bg-background focus-within:ring-1 focus-within:ring-accent focus-within:border-accent'}`}
         onClick={() => !readOnly && setIsOpen(true)}

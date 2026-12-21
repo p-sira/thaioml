@@ -27,7 +27,7 @@ function SignedInDashboard() {
       currentUser={user.id}
       actor={actor}
       {...permissions}
-      newArticleForm={newEditorialArticleLabels(actor) !== null ? <NewArticleForm /> : undefined}
+      NewArticleForm={newEditorialArticleLabels(actor) !== null ? NewArticleForm : undefined}
     />
   );
 }
