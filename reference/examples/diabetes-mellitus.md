@@ -16,7 +16,7 @@ editorial_division:
 editorial_section:
   - Medicine / Endocrinology and Metabolism
 review_status: drafting
-ai_assistance: unknown
+ai_assistance: unknown # Use ai_generated when AI produced the entire initial draft.
 abstract: >-
   Internal format example: diagnosis, insulin physiology and complication
   prevention. Editorial identities are fictional; clinical review is pending.

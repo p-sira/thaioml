@@ -261,7 +261,9 @@ describe('Editorial server actions', () => {
     signIn('sira', ['admin']);
     for (const page of [0, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
       await expect(listArticleRevisions(draftPath, page)).resolves.toMatchObject({ success: false });
-      await expect(loadArticleRevision(draftPath, page)).resolves.toMatchObject({ success: false });
+    }
+    for (const version of [-1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      await expect(loadArticleRevision(draftPath, version)).resolves.toMatchObject({ success: false });
     }
     await expect(listArticleRevisions('../private.md', 1)).resolves.toMatchObject({ success: false });
     await expect(loadArticleRevision('../private.md', 1)).resolves.toMatchObject({ success: false });

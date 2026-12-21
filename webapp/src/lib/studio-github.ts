@@ -527,7 +527,7 @@ export async function listArticleRevisions(filePath: string, page: number): Prom
 }
 
 export async function loadArticleRevision(filePath: string, version: number): Promise<ArticleComparison | null> {
-  if (!Number.isSafeInteger(version) || version < 1) throw new ArticleInputError('Invalid comparison revision.');
+  if (!Number.isSafeInteger(version) || version < 0) throw new ArticleInputError('Invalid comparison revision.');
   const { octokit, repository, actor, publishedPath } = await authorizedComparisonSource(filePath);
   // Only the build-time published version for this authorized exact path is
   // eligible for lookup. No client-supplied Git identifiers are accepted.

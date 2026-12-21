@@ -55,6 +55,16 @@ test('uses main merge dates and counts only substantive published revisions', ()
     expect(articleRevisionDates(directory, history).get('topic.md')).toBe(Date.parse('2026-01-08T12:00:00Z'));
     fs.writeFileSync(path.join(directory, 'topic.md'), matter.stringify('Uncommitted content', { title: 'Topic', review_status: 'published', authors: ['user_author'] }));
     expect(buildArticlePublicationIndex(directory)).toEqual({});
+    const autonomousArticle = path.join(directory, 'autonomous.md');
+    const autonomous = { title: 'Autonomous topic', review_status: 'published', ai_assistance: 'ai_generated' };
+    fs.writeFileSync(autonomousArticle, stringifyArticleDocument('AI draft', autonomous));
+    git(['add', 'articles/autonomous.md']);
+    git(['commit', '-m', 'Publish autonomous release'], '2026-01-09T12:00:00Z');
+    expect(buildArticlePublicationIndex(directory)['autonomous.md']).toEqual({ version: 0, first_published: '2026-01-09', last_modified: '2026-01-09' });
+    fs.writeFileSync(autonomousArticle, stringifyArticleDocument('AI draft', { ...autonomous, authors: ['user_author'] }));
+    git(['add', 'articles/autonomous.md']);
+    git(['commit', '-m', 'Publish human-authored release'], '2026-01-10T12:00:00Z');
+    expect(buildArticlePublicationIndex(directory)['autonomous.md']).toEqual({ version: 1, first_published: '2026-01-09', last_modified: '2026-01-10' });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

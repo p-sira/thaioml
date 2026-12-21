@@ -88,6 +88,9 @@ export default function ArticleCredits({ metadata, publication, compact = false,
           </div>
         </>}
         {children}
+        {publication?.version === 0 && (
+          <p className="basis-full rounded-md border border-border bg-surface px-3 py-2 text-foreground">{disclosure}</p>
+        )}
       </div>
     );
   }

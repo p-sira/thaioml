@@ -25,7 +25,7 @@ export default function ArticleTools({ title, path, citation, version, revision 
   title: string; path: string; citation: string; version?: number; revision?: RevisionProps;
 }) {
   const subject = `Article error: ${title}`;
-  const report = (url: string) => `mailto:info@thaioml.org?${new URLSearchParams({ subject, body: `Article: ${title}\n${version ? `Version: ${version}\n` : ''}URL: ${url}\n\nPlease describe the error and, if possible, provide a supporting reference:\n` }).toString().replace(/\+/g, '%20')}`;
+  const report = (url: string) => `mailto:info@thaioml.org?${new URLSearchParams({ subject, body: `Article: ${title}\n${version !== undefined ? `Version: ${version}\n` : ''}URL: ${url}\n\nPlease describe the error and, if possible, provide a supporting reference:\n` }).toString().replace(/\+/g, '%20')}`;
   return <div className="article-ui mt-3 flex flex-col items-start gap-2 border-t border-border pt-3">
     {revision && process.env.NEXT_PUBLIC_CLERK_ENABLED !== 'false' && <ReviseArticle {...revision} />}
     <ShareLink title={title} path={path} mode="citation" citation={citation} />

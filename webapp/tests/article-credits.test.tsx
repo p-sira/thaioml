@@ -15,6 +15,13 @@ describe('Public article credits', () => {
     expect(screen.queryByRole('button', { name: 'Article details' })).not.toBeInTheDocument();
   });
 
+  it('makes the autonomous release disclosure visible above the article', () => {
+    const publication = { version: 0, first_published: '2026-12-21', last_modified: '2026-12-21' };
+    render(<ArticleCredits metadata={{ ai_assistance: 'ai_generated' }} publication={publication} compact />);
+    expect(screen.getByText('Version 0 · Updated')).toBeVisible();
+    expect(screen.getByText('thaiomlbot generated this article entirely using AI. It was published without human verification or medical review.', { selector: 'p' })).toBeVisible();
+  });
+
   it('shows publication details and credits in the popover with the concept ID', () => {
     const metadata = { snomed_id: '38341003', authors: ['user_Sira'], contributor_names: { user_Sira: 'Sira' } };
     const publication = { version: 2, first_published: '2026-10-15', last_modified: '2026-12-01' };

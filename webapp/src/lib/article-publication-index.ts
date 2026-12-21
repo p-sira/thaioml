@@ -107,7 +107,9 @@ export function buildArticlePublicationData(directory: string, history = publicA
       if (data.review_status !== 'published') { delete result[file]; continue; }
       const fingerprint = articleRevisionFingerprint(content, data);
       const prior = state.get(file);
-      const publication = !prior ? { version: 1, first_published: date, last_modified: date }
+      const autonomous = data.ai_assistance === 'ai_generated' && !(Array.isArray(data.authors) && data.authors.length);
+      const publication = !prior ? { version: autonomous ? 0 : 1, first_published: date, last_modified: date }
+        : prior.publication.version === 0 && autonomous ? prior.publication
         : prior.fingerprint === fingerprint ? prior.publication
         : { ...prior.publication, version: prior.publication.version + 1, last_modified: date };
       if (!prior || publication.version !== prior.publication.version) {

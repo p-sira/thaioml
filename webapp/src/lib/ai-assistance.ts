@@ -1,10 +1,11 @@
-export const aiAssistanceValues = ['none', 'assisted', 'ai_drafted', 'unknown'] as const;
+export const aiAssistanceValues = ['none', 'assisted', 'ai_drafted', 'ai_generated', 'unknown'] as const;
 export type AiAssistance = typeof aiAssistanceValues[number];
 
 export const aiAssistanceLabels: Record<AiAssistance, string> = {
   none: 'No substantive AI assistance',
   assisted: 'AI assistance',
   ai_drafted: 'AI contributed to drafting or synthesis',
+  ai_generated: 'Initial draft generated entirely by AI',
   unknown: 'Not documented',
 };
 
@@ -35,6 +36,9 @@ export function aiAssistanceDisclosure(value: AiAssistance, hasAuthors: boolean)
     case 'none': return 'No substantive AI assistance declared.';
     case 'assisted': return 'AI contributed to the development of this article.' + responsibility;
     case 'ai_drafted': return 'AI contributed to initial drafting or evidence synthesis.' + responsibility;
+    case 'ai_generated': return hasAuthors
+      ? 'AI generated the entire initial draft.' + responsibility
+      : 'thaiomlbot generated this article entirely using AI. It was published without human verification or medical review.';
     case 'unknown': return 'AI assistance not documented.';
   }
 }
