@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { needsReload, requestStudioReload } from '@/lib/studio-version';
 import { listArticleRevisions } from '@/app/actions/github';
 import type { ArticleRevision } from '@/lib/article-comparison';
 
@@ -28,6 +29,7 @@ export function useArticleRevisionHistory(filePath: string) {
         return { revisions: [...previous.revisions, ...result.history.revisions.filter(revision => !seen.has(revisionValue(revision)))], nextPage: result.history.hasMore ? page + 1 : null, loading: false };
       });
     } catch (error) {
+      if (needsReload(error)) requestStudioReload();
       if (request !== generation.current) return;
       setHistory(previous => ({ ...previous, loading: false, error: error instanceof Error ? error.message : 'Unable to load published versions.' }));
     }

@@ -23,7 +23,7 @@ export interface DashboardClientProps {
   articles: EditorialArticle[];
   publishedArticles?: EditorialArticle[];
   publishedLoading?: boolean;
-  publishedError?: boolean;
+  retryPublished?: () => void;
   historyUserId?: string;
   currentUser: string;
   actor?: EditorialActor;
@@ -138,7 +138,7 @@ function FolderNavigation({ folder, selected, onSelect, showCounts, depth = 0 }:
   );
 }
 
-export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, publishedError = false, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, browseOnly = false, NewArticleForm, pagination, onSearch, foldersComplete }: DashboardClientProps) {
+export default function DashboardClient({ articles, publishedArticles, publishedLoading = false, retryPublished, historyUserId, currentUser, actor, isAdmin, isEditor, isAuthor, isReviewer, isStudentReviewer, browseOnly = false, NewArticleForm, pagination, onSearch, foldersComplete }: DashboardClientProps) {
   const [{ searchQuery, statusFilter, activeTab, visibleCount, folderId }, updateView, prepareView] = useDashboardView(currentUser);
   const prepareTitle = useRef<(() => boolean) | null>(null);
   const missing = browseOnly || activeTab === 'missing';
@@ -208,7 +208,7 @@ export default function DashboardClient({ articles, publishedArticles, published
   const shouldRefill = displayedArticles.length <= visibleCount + EDITORIAL_DISPLAY_SIZE;
   const { hasMore = false, loading = false, error = false, loadMore } = pagination ?? {};
   const draftsComplete = !hasMore && !loading && !error;
-  const catalogComplete = draftsComplete && !publishedLoading && !publishedError;
+  const catalogComplete = draftsComplete && !publishedLoading && !retryPublished;
   useDashboardScroll(currentUser, missing ? Boolean(missingArticles.articles) : !loading && !publishedLoading,
     !missing && hasMore && !error && displayedArticles.length < visibleCount, visibleCount > EDITORIAL_DISPLAY_SIZE, loadMore);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -340,7 +340,7 @@ export default function DashboardClient({ articles, publishedArticles, published
         revealMore={() => updateView({ visibleCount: visibleCount + EDITORIAL_DISPLAY_SIZE })} /> : <>
       {searching && <h2 className="font-semibold text-foreground-strong">{query ? 'Search results' : 'Published articles'}</h2>}
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-        {displayedArticles.length === 0 && !hasMore && !error && !(showPublishedState && (publishedLoading || publishedError)) && <p className="text-sm text-foreground-muted italic col-span-full">No articles found.</p>}
+        {displayedArticles.length === 0 && !hasMore && !error && !(showPublishedState && (publishedLoading || retryPublished)) && <p className="text-sm text-foreground-muted italic col-span-full">No articles found.</p>}
         {pageArticles.map(article => <ArticleCard key={article.path} article={article} currentUser={currentUser} />)}
       </div>
       <div ref={sentinel} className="flex flex-col items-center gap-2 text-sm text-foreground-muted" aria-live="polite">
@@ -348,8 +348,8 @@ export default function DashboardClient({ articles, publishedArticles, published
         {displayedArticles.length > 0 && <span>Showing {pageArticles.length}{(showPublishedState ? catalogComplete : draftsComplete) ? ` of ${displayedArticles.length}` : ''} articles</span>}
         {loading && <span>Loading more articles…</span>}
         {showPublishedState && publishedLoading && <span>Loading published articles…</span>}
-        {showPublishedState && publishedError && <span>Unable to load published articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
-        {error && <span>Unable to load articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
+        {showPublishedState && retryPublished && <span>Unable to load published articles. <button type="button" className="text-accent underline" onClick={retryPublished}>Retry published articles</button></span>}
+        {error && <span>Unable to load articles. <button type="button" className="text-accent underline" onClick={loadMore}>Retry articles</button></span>}
         {(canReveal || (hasMore && !loading && !error)) && <button type="button" className="rounded-md border border-border px-3 py-2" onClick={revealMore}>Load more</button>}
       </div>
       </>}

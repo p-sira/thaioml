@@ -219,18 +219,66 @@ describe('Editorial dashboard', () => {
     expect(within(recent).getAllByRole('link').map(link => link.textContent)).toEqual(['Topic 1']);
   });
 
-  it('shows a reload control when the batch request fails', async () => {
+  it('retries only failed drafts and preserves the search', async () => {
     fetchBatch.mockResolvedValueOnce({ ok: false });
     render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
-    expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeInTheDocument();
+    const retry = await screen.findByRole('button', { name: 'Retry articles' });
+    const search = screen.getByPlaceholderText('Search articles...');
+    fireEvent.change(search, { target: { value: 'glaucoma' } });
+    fetchBatch.mockResolvedValueOnce(json({ articles: [draft], hubs: [], nextCursor: null }));
+    fireEvent.click(retry);
+    expect(await screen.findByRole('heading', { name: 'Glaucoma' })).toBeVisible();
+    expect(search).toHaveValue('glaucoma');
+    expect(fetchPublished).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failed catalog independently of drafts', async () => {
+    fetchPublished.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce(json(published));
+    fetchBatch.mockResolvedValueOnce(json({ articles: [draft], hubs: [], nextCursor: null }));
+    render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+    await screen.findByRole('heading', { name: 'Glaucoma' });
+    chooseSelectOption(screen.getByRole('combobox', { name: 'Article status' }), 'Published');
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry published articles' }));
+    expect(await screen.findByRole('heading', { name: 'Asthma' })).toBeVisible();
     expect(fetchBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes once per compatible deployment and recovers on an app change', async () => {
+    const app = 's1-' + 'a'.repeat(64);
+    process.env.NEXT_PUBLIC_STUDIO_BUILD = app + '-1-1';
+    let build = process.env.NEXT_PUBLIC_STUDIO_BUILD;
+    const fetchData = globalThis.fetch;
+    globalThis.fetch = (input, init) => input === '/api/studio/version'
+      ? Promise.resolve({ ok: true, headers: { get: () => build } } as unknown as Response)
+      : fetchData(input, init);
+    fetchBatch.mockResolvedValue(json({ articles: [draft], hubs: [], nextCursor: null }));
+    try {
+      render(<DashboardLoader currentUser="user_psira" isAdmin isEditor isAuthor isReviewer={false} isStudentReviewer={false} />);
+      await screen.findByRole('heading', { name: 'Glaucoma' });
+      const search = screen.getByPlaceholderText('Search articles...');
+      fireEvent.change(search, { target: { value: 'asthma' } });
+      fetchPublished.mockResolvedValue(json(published));
+      build = app + '-2-1';
+      fireEvent(window, new Event('online'));
+      expect(await screen.findByRole('heading', { name: 'Asthma' })).toBeVisible();
+      expect(screen.queryByText('Reload the tab')).toBeNull();
+      expect(search).toHaveValue('asthma');
+      fireEvent(window, new Event('online'));
+      await waitFor(() => expect(fetchBatch).toHaveBeenCalledTimes(2));
+      build = 's1-' + 'b'.repeat(64) + '-3-1';
+      fireEvent(window, new Event('online'));
+      expect(await screen.findByText('Reload the tab')).toBeVisible();
+      expect(fetchPublished).toHaveBeenCalledTimes(2);
+    } finally {
+      delete process.env.NEXT_PUBLIC_STUDIO_BUILD;
+    }
   });
 
   it('does not retry a scoped dashboard HTTP failure as a paged request', async () => {
     fetchBatch.mockResolvedValueOnce({ ok: false, status: 503 });
     render(<DashboardLoader actor={{ userId: 'user_psira', roles: ['division_editor'], scope: { divisions: ['Medicine'], sections: [] } }}
       currentUser="user_psira" isAdmin={false} isEditor isAuthor={false} isReviewer={false} isStudentReviewer={false} />);
-    expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Retry articles' })).toBeInTheDocument();
     expect(fetchBatch).toHaveBeenCalledTimes(1);
   });
 
@@ -535,18 +583,23 @@ describe('Studio dashboard session cache', () => {
     expect(fetchBatch).toHaveBeenCalledTimes(5);
   });
 
-  it.each(['failed', 'unchanged'] as const)('shows reload and keeps search pagination paused after a %s revision check', async outcome => {
+  it.each(['failed', 'unchanged'] as const)('offers a retry and keeps search pagination paused after a %s revision check', async outcome => {
     const search = await conflictDuringSearch(async () => outcome === 'unchanged' ? unchanged : { ok: false, status: 503 });
-    expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Retry articles' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Second topic' })).toBeVisible();
     expect(search).toHaveValue('topic');
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
     expect(fetchBatch).toHaveBeenCalledTimes(4);
+    fetchBatch.mockResolvedValueOnce(batch({ articles: [first], hubs: [], nextCursor: null }, newer));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry articles' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Second topic' })).toBeNull());
+    expect(fetchBatch.mock.lastCall[0]).toBe('/api/studio/articles');
+    expect(search).toHaveValue('topic');
   });
 
   it.each([401, 403])('clears protected search results and cache when revalidation returns %s', async status => {
     const search = await conflictDuringSearch(async () => ({ ok: false, status }));
-    expect(await screen.findByRole('button', { name: 'Reload dashboard' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Retry articles' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Second topic' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'First topic' })).not.toBeInTheDocument();
     expect(window.sessionStorage.getItem('thaioml.studio.index')).toBeNull();

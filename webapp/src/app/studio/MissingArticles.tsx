@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { normalizeEditorialSearch } from '@/lib/editorial-search';
+import { contentEvent } from '@/lib/studio-version';
 import { studioDashboardChangeKey } from '@/lib/studio-dashboard-events';
 import { studioNewArticleHref } from '@/lib/studio-article-route';
 import type { TerminologyConcept } from '@/lib/terminology';
@@ -43,12 +44,14 @@ export function useMissingArticles(active: boolean, viewer: string) {
     }
     const timer = window.setTimeout(() => void load(), 0);
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener(contentEvent, load);
     window.addEventListener('storage', onStorage);
     window.addEventListener('pageshow', onPageShow);
     return () => {
       window.clearTimeout(timer);
       request?.abort();
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener(contentEvent, load);
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('pageshow', onPageShow);
     };

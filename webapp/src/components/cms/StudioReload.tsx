@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { reloadEvent, studioChanged } from '@/lib/studio-version';
+import { contentEvent, liveStudioBuild, reloadEvent, sameStudioApp } from '@/lib/studio-version';
 
 type Props = {
   dashboard?: boolean;
@@ -47,14 +47,19 @@ export default function StudioReload({ dashboard, busy, dirty, hold, backupFaile
 
   useEffect(() => {
     let active = true;
+    const initial = process.env.NEXT_PUBLIC_STUDIO_BUILD;
+    let observed = initial;
     let checking = false;
     let changed = false;
     async function check() {
       if (checking || document.hidden || changed) return;
       checking = true;
-      const different = await studioChanged();
+      const current = await liveStudioBuild();
       checking = false;
-      if (active && different) warn();
+      if (!active || changed || !current || !initial || current === observed) return;
+      if (!sameStudioApp(initial, current)) return warn();
+      observed = current;
+      if (dashboard) window.dispatchEvent(new Event(contentEvent));
     }
     function protect() { lastActivity.current = Date.now(); }
     function startComposition() { composing.current = true; protect(); }
@@ -81,7 +86,7 @@ export default function StudioReload({ dashboard, busy, dirty, hold, backupFaile
       window.removeEventListener('pageshow', check);
       window.removeEventListener(reloadEvent, warn);
     };
-  }, []);
+  }, [dashboard]);
 
   useEffect(() => {
     if (!stale) return;
