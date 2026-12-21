@@ -26,7 +26,7 @@ const redirects = buildLibraryRedirects();
 const terminology = buildTerminologyIndex(path.resolve('content/docs'), redirects);
 fs.mkdirSync('.source', { recursive: true });
 const aliasesPath = path.resolve('.source/concept-redirects.json');
-const aliases = JSON.stringify(redirects.concepts);
+const aliases = JSON.stringify(redirects.concepts.map(({ from, to }) => ({ from, to })));
 if (!fs.existsSync(aliasesPath) || fs.readFileSync(aliasesPath, 'utf8') !== aliases) {
   fs.writeFileSync(aliasesPath, aliases);
 }

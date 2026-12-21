@@ -15,49 +15,16 @@ const groups = {
 } as const;
 
 type Group = keyof typeof groups;
-type Rule = LibraryRedirects[Group][number];
+type Rule = LibraryRedirects['concepts'][number];
+const endpoints = [
+  { id: 'from', term: 'fromTerm', termLabel: 'Source term' },
+  { id: 'to', term: 'toTerm', termLabel: 'Destination term' },
+] as const;
 const pageSize = 20;
 
 function lookupId(value: string) {
   const { target } = redirectDestination(value.trim());
   return /^[0-9]{6,18}$/.test(target) ? target : undefined;
-}
-
-function useSnomedLabels(values: string[]) {
-  const [terms, setTerms] = useState<Record<string, string | null>>({});
-  const [failedBatch, setFailedBatch] = useState('');
-  const batch = [...new Set(values.map(lookupId).filter(id => id && terms[id] === undefined))].sort().join(',');
-
-  useEffect(() => {
-    if (!batch || batch === failedBatch) return;
-    const ids = batch.split(',');
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      const result = await getSnomedLabels(ids).catch(() => null);
-      if (cancelled) return;
-      if (result) {
-        setTerms(current => ({ ...current, ...Object.fromEntries(ids.map(id => [id, result[id] ?? null])) }));
-      } else {
-        setFailedBatch(batch);
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [batch, failedBatch]);
-
-  return {
-    failed: Boolean(batch && batch === failedBatch),
-    retry: () => setFailedBatch(''),
-    label(value: string) {
-      const id = lookupId(value);
-      if (!id) return undefined;
-      const term = terms[id];
-      if (term === null) return 'No active term found';
-      return term ?? (batch === failedBatch ? 'Term lookup unavailable' : 'Looking up term…');
-    },
-  };
 }
 
 export default function RedirectForm({ redirects, revision }: { redirects: LibraryRedirects; revision: string | null }) {
@@ -66,18 +33,20 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
   const [group, setGroup] = useState<Group>('articles');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  const [editor, setEditor] = useState<{ index: number | null; rule: Rule }>();
+  const [editor, setEditor] = useState<{ index: number | null; rule: Rule; lookupError?: string }>();
   const [fieldError, setFieldError] = useState('');
   const [message, setMessage] = useState<{ error?: string; status?: string }>({});
   const [pending, startTransition] = useTransition();
+  const [lookupPending, startLookup] = useTransition();
   const searchRef = useRef<HTMLInputElement>(null);
   const editTrigger = useRef<HTMLElement | null>(null);
-  const activeRules = rules[group];
+  const activeRules: Rule[] = rules[group];
   const labels = groups[group];
   const dirty = (['articles', 'concepts'] as const).some(key => {
-    const baseline = saved.redirects[key];
-    return rules[key].length !== baseline.length || rules[key].some((rule, index) =>
-      rule.from !== baseline[index].from || rule.to !== baseline[index].to);
+    const baseline: Rule[] = saved.redirects[key];
+    const current: Rule[] = rules[key];
+    return current.length !== baseline.length || current.some((rule, index) =>
+      endpoints.some(({ id, term }) => rule[id] !== baseline[index][id] || rule[term] !== baseline[index][term]));
   });
 
   const matches = useMemo(() => {
@@ -91,9 +60,10 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
   const currentPage = Math.min(page, totalPages);
   const start = (currentPage - 1) * pageSize;
   const visibleRows = matches.slice(start, start + pageSize);
-  const conceptValues = group === 'concepts' ? visibleRows.flatMap(({ rule }) => [rule.from, rule.to]) : [];
-  if (group === 'concepts' && editor) conceptValues.push(editor.rule.from, editor.rule.to);
-  const terminology = useSnomedLabels(conceptValues);
+  const missingTerms = editor && group === 'concepts' ? endpoints.flatMap(({ id, term }) => {
+    const concept = lookupId(editor.rule[id]);
+    return concept && !editor.rule[term]?.trim() ? [{ concept, term }] : [];
+  }) : [];
 
   useEffect(() => {
     if (!dirty) return;
@@ -113,6 +83,23 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
     setPage(currentPage);
     setEditor(undefined);
     setMessage({});
+  }
+
+  function fillTerms() {
+    if (!editor || lookupPending || !missingTerms.length) return;
+    const draft = editor;
+    startLookup(async () => {
+      const result = await getSnomedLabels([...new Set(missingTerms.map(({ concept }) => concept))]).catch(() => null);
+      setEditor(current => {
+        if (current !== draft) return current;
+        if (!result) return { ...draft, lookupError: 'Term lookup unavailable. You can enter the terms manually.' };
+        const rule = { ...draft.rule };
+        for (const { concept, term } of missingTerms) rule[term] = result[concept];
+        const lookupError = missingTerms.some(({ term }) => !rule[term])
+          ? 'Some IDs have no active term. Enter the remaining terms manually.' : undefined;
+        return { ...draft, rule, lookupError };
+      });
+    });
   }
 
   function save() {
@@ -157,7 +144,6 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
     </div>
     {activeRules.length >= libraryRedirectLimit &&
       <p className="text-sm text-foreground-muted">Maximum of {libraryRedirectLimit} redirects reached for this type.</p>}
-    {terminology.failed && <Button size="sm" variant="secondary" onClick={terminology.retry}>Retry term lookup</Button>}
 
     <div className="overflow-hidden rounded-lg border border-border">
       <table className="w-full table-fixed text-left text-sm" aria-label={labels.title}>
@@ -170,9 +156,9 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
         </thead>
         <tbody className="divide-y divide-border">
           {visibleRows.map(({ rule, index }) => <tr key={index}>
-            {(['from', 'to'] as const).map(field => <td key={field} className="px-3 py-2 wrap-anywhere">
-              {rule[field]}
-              {group === 'concepts' && <div className="text-xs text-foreground-muted">{terminology.label(rule[field])}</div>}
+            {endpoints.map(({ id, term }) => <td key={id} className="px-3 py-2 wrap-anywhere">
+              {rule[id]}
+              {group === 'concepts' && <div className="text-xs text-foreground-muted">{rule[term] ?? 'No saved term'}</div>}
             </td>)}
             <td className="px-3 py-2 text-right">
               <Button size="sm" variant="ghost" disabled={pending} aria-label={`Edit ${rule.from}`}
@@ -222,25 +208,38 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
         event.preventDefault();
         const parsed = parseLibraryRedirectRule(group, editor.rule);
         if (!parsed.success) {
-          setFieldError(`Enter a valid ${labels.from.toLowerCase()} and ${labels.to.toLowerCase()}. A destination may include a heading anchor.`);
+          setFieldError(group === 'concepts'
+            ? 'Enter valid SNOMED CT IDs and a term for each ID. A destination may include a heading anchor.'
+            : 'Enter valid article slugs. A destination may include a heading anchor.');
           return;
         }
         const next = activeRules.slice();
         next[editor.index ?? next.length] = parsed.data;
         apply(next);
       }}>
-        {(['from', 'to'] as const).map(field => <FormField key={field} label={labels[field]} htmlFor={`redirect-${field}`}>
-          <input id={`redirect-${field}`} className={fieldStyles} value={editor.rule[field]}
-            aria-describedby={group === 'concepts' ? `redirect-${field}-term` : undefined}
-            data-dialog-focus={field === 'from' ? '' : undefined} required maxLength={field === 'from' ? 160 : 321}
-            onChange={event => {
-              setFieldError('');
-              setEditor({ ...editor, rule: { ...editor.rule, [field]: event.target.value } });
-            }} />
-          {group === 'concepts' && <p id={`redirect-${field}-term`} aria-live="polite" className="mt-1 text-xs text-foreground-muted">
-            {terminology.label(editor.rule[field])}
-          </p>}
-        </FormField>)}
+        {endpoints.map(({ id, term, termLabel }) => <div key={id} className="space-y-2">
+          <FormField label={labels[id]} htmlFor={`redirect-${id}`}>
+            <input id={`redirect-${id}`} className={fieldStyles} value={editor.rule[id]}
+              data-dialog-focus={id === 'from' ? '' : undefined} required maxLength={id === 'from' ? 160 : 321}
+              onChange={event => {
+                setFieldError('');
+                const value = event.target.value;
+                const rule = { ...editor.rule, [id]: value };
+                if (group === 'concepts' && lookupId(value) !== lookupId(editor.rule[id])) delete rule[term];
+                setEditor({ index: editor.index, rule });
+              }} />
+          </FormField>
+          {group === 'concepts' && <FormField label={termLabel} htmlFor={`redirect-${term}`}>
+            <input id={`redirect-${term}`} className={fieldStyles} value={editor.rule[term] ?? ''} required
+              onChange={event => {
+                setFieldError('');
+                setEditor({ index: editor.index, rule: { ...editor.rule, [term]: event.target.value } });
+              }} />
+          </FormField>}
+        </div>)}
+        {group === 'concepts' && <Button variant="secondary" disabled={lookupPending || !missingTerms.length}
+          onClick={fillTerms}>{lookupPending ? 'Looking up terms…' : 'Look up missing terms'}</Button>}
+        {editor.lookupError && <p role="status" className="text-sm text-foreground-muted">{editor.lookupError}</p>}
         {fieldError && <p role="alert" className="text-red-700 dark:text-red-400">{fieldError}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {editor.index !== null && <Button variant="ghost" className="mr-auto"
@@ -249,7 +248,7 @@ export default function RedirectForm({ redirects, revision }: { redirects: Libra
               apply(activeRules.filter((_, index) => index !== editor.index));
             }}>Remove</Button>}
           <Button variant="ghost" onClick={() => setEditor(undefined)}>Cancel</Button>
-          <Button type="submit">{editor.index === null ? 'Add redirect' : 'Apply changes'}</Button>
+          <Button type="submit" disabled={lookupPending}>{editor.index === null ? 'Add redirect' : 'Apply changes'}</Button>
         </div>
       </form>
     </Modal>}

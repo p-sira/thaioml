@@ -16,7 +16,13 @@ function redirectRule(identifier: string) {
   });
 }
 
-const rules = { articles: redirectRule(articleSlug), concepts: redirectRule(conceptId) };
+const term = z.string().trim().min(1).refine(value =>
+  new Blob([JSON.stringify(value)]).size <= 512);
+const conceptRule = redirectRule(conceptId).extend({ fromTerm: term, toTerm: term });
+const rules = {
+  articles: redirectRule(articleSlug),
+  concepts: conceptRule.partial({ fromTerm: true, toTerm: true }),
+};
 const schema = z.strictObject({
   articles: z.array(rules.articles).max(libraryRedirectLimit),
   concepts: z.array(rules.concepts).max(libraryRedirectLimit),
@@ -24,12 +30,17 @@ const schema = z.strictObject({
 export type LibraryRedirects = z.infer<typeof schema>;
 
 export function parseLibraryRedirectRule(group: keyof LibraryRedirects, input: unknown) {
-  return rules[group].safeParse(input);
+  return (group === 'concepts' ? conceptRule : rules.articles).safeParse(input);
 }
 
 export const defaultLibraryRedirects: LibraryRedirects = {
   articles: Object.entries(renamedArticles).map(([from, to]) => ({ from, to })),
-  concepts: [{ from: '244261004', to: '7832008' }],
+  concepts: [{
+    from: '244261004',
+    to: '7832008',
+    fromTerm: 'Structure of abdominal visceral artery (body structure)',
+    toTerm: 'Abdominal aorta structure (body structure)',
+  }],
 };
 
 export function redirectDestination(to: string) {
@@ -40,7 +51,7 @@ export function redirectDestination(to: string) {
 export function parseLibraryRedirects(input: unknown): LibraryRedirects {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    throw new ArticleInputError('Enter valid article slugs or SNOMED CT IDs. A destination can end with a section such as #ascending-colon.');
+    throw new ArticleInputError('Enter valid article slugs, SNOMED CT IDs and terms. A destination can end with a section such as #ascending-colon.');
   }
   for (const list of Object.values(parsed.data)) {
     const sources = new Set<string>();

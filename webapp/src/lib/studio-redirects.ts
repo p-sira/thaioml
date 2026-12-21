@@ -40,6 +40,17 @@ export async function saveStudioRedirects(input: unknown, revision: unknown) {
     if ((saved?.sha ?? null) !== revision) {
       throw new ArticleInputError('Someone updated the redirects while you were editing. Reload to see the latest rules.', 409);
     }
+    const incomplete = redirects.concepts.filter(rule => !rule.fromTerm || !rule.toTerm);
+    if (incomplete.length) {
+      const previous = saved ? parseLibraryRedirects(JSON.parse(saved.content)) : defaultLibraryRedirects;
+      const previousBySource = new Map(previous.concepts.map(rule => [rule.from, rule]));
+      for (const rule of incomplete) {
+        const original = previousBySource.get(rule.from);
+        if (!original || original.to !== rule.to || original.fromTerm !== rule.fromTerm || original.toTerm !== rule.toTerm) {
+          throw new ArticleInputError(`Save a source and destination term for SNOMED CT alias ${rule.from}.`);
+        }
+      }
+    }
     const { data: commit } = await octokit.rest.git.getCommit({ ...repository, commit_sha: head });
     await commitFiles(octokit, repository, editorialBranch, { head, baseTree: commit.tree.sha },
       [{ path: libraryRedirectsPath, content }], 'Update library redirects via ThaiOML Studio',

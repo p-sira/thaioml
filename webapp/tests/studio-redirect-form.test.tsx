@@ -18,7 +18,10 @@ it('stages changes across pages, searches and redirect types and saves the compl
   const revision = 'a'.repeat(40);
   const expected = {
     articles: [...redirects.articles.slice(0, 20), { from: 'old-21', to: 'published#section' }],
-    concepts: [{ from: '244261004', to: '7832008' }, { from: '9040008', to: '71854001' }],
+    concepts: [
+      { from: '244261004', to: '7832008' },
+      { from: '9040008', to: '71854001', fromTerm: 'Ascending colon', toTerm: 'Colon' },
+    ],
   };
   jest.mocked(saveRedirects).mockResolvedValue({ data: { redirects: expected, revision: 'b'.repeat(40) } });
   render(<RedirectForm redirects={redirects} revision={revision} />);
@@ -42,6 +45,8 @@ it('stages changes across pages, searches and redirect types and saves the compl
   dialog = within(screen.getByRole('dialog'));
   fireEvent.change(dialog.getByLabelText('Source SNOMED CT ID'), { target: { value: '9040008' } });
   fireEvent.change(dialog.getByLabelText('Destination SNOMED CT ID'), { target: { value: '71854001' } });
+  fireEvent.change(dialog.getByLabelText('Source term'), { target: { value: 'Ascending colon' } });
+  fireEvent.change(dialog.getByLabelText('Destination term'), { target: { value: 'Colon' } });
   fireEvent.click(dialog.getByRole('button', { name: 'Add redirect' }));
 
   expect(saveRedirects).not.toHaveBeenCalled();
@@ -50,26 +55,38 @@ it('stages changes across pages, searches and redirect types and saves the compl
   expect(saveRedirects).toHaveBeenCalledWith(expected, revision);
 });
 
-it('shows exact source and destination labels while preserving the section fragment', async () => {
-  jest.mocked(getSnomedLabels).mockResolvedValue({
-    '123456': 'Source concept (finding)',
-    '654321': 'Destination concept (disorder)',
-  });
+it('reads saved terms without a lookup and fills a missing term only on request', async () => {
+  jest.mocked(getSnomedLabels).mockClear().mockResolvedValue({ '999999': 'New destination' });
   render(<RedirectForm redirects={{
     articles: [],
-    concepts: [{ from: '123456', to: '654321#section' }, { from: '999999', to: '654321' }],
+    concepts: [{
+      from: '123456',
+      to: '654321#section',
+      fromTerm: 'Source concept (finding)',
+      toTerm: 'Destination concept (disorder)',
+    }, { from: '999999', to: '654321' }],
   }} revision={null} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'SNOMED CT aliases (2)' }));
   const row = within(screen.getByRole('row', { name: /^123456\b/ }));
-  expect(await row.findByText('Source concept (finding)')).toBeInTheDocument();
+  expect(row.getByText('Source concept (finding)')).toBeInTheDocument();
   expect(row.getByText('654321#section')).toBeInTheDocument();
   expect(row.getByText('Destination concept (disorder)')).toBeInTheDocument();
-  expect(screen.getByText('No active term found')).toBeInTheDocument();
-  expect(getSnomedLabels).toHaveBeenCalledTimes(1);
-  expect(getSnomedLabels).toHaveBeenCalledWith(['123456', '654321', '999999']);
+  expect(screen.getAllByText('No saved term')).toHaveLength(2);
+  expect(getSnomedLabels).not.toHaveBeenCalled();
 
   fireEvent.click(row.getByRole('button', { name: 'Edit 123456' }));
   const dialog = within(screen.getByRole('dialog'));
-  expect(dialog.getByLabelText('Destination SNOMED CT ID')).toHaveAccessibleDescription('Destination concept (disorder)');
+  const destination = dialog.getByLabelText('Destination SNOMED CT ID');
+  const term = dialog.getByLabelText('Destination term');
+  expect(term).toHaveValue('Destination concept (disorder)');
+  fireEvent.change(destination, { target: { value: '654321#another-section' } });
+  expect(term).toHaveValue('Destination concept (disorder)');
+  fireEvent.change(destination, { target: { value: '999999#another-section' } });
+  expect(term).toHaveValue('');
+  expect(getSnomedLabels).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('button', { name: 'Look up missing terms' }));
+  expect(await dialog.findByDisplayValue('New destination')).toBe(term);
+  expect(getSnomedLabels).toHaveBeenCalledTimes(1);
+  expect(getSnomedLabels).toHaveBeenCalledWith(['999999']);
 });
