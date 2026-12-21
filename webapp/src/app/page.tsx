@@ -2,8 +2,11 @@ import Link from 'next/link'
 import { goToRandomArticle } from './actions/randomArticle'
 import { LibrarySearchBox } from '@/components/LibrarySearchBox'
 import { TrendingArticles } from '@/components/TrendingArticles'
-import { getPublishedArticleCount } from '@/lib/source'
+import { source } from '@/lib/source'
 import { homeMetadata } from '@/lib/social-metadata'
+import { TRENDING_ARTICLE_LIMIT } from '@/lib/trending-articles'
+import type { ArticlePublication } from '@/lib/article-publication'
+import publications from '../../.source/article-publications.json'
 
 const disciplines = [
   { title: 'Clinical Microbiology', href: '/articles/medical-microbiology-394820005' },
@@ -16,6 +19,17 @@ export const revalidate = 86400;
 export const metadata = homeMetadata;
 
 export default async function Home() {
+  const articles = source.getPages().filter(page => page.url.startsWith('/articles/'));
+  const suggestedArticles = articles
+    .map(({ path, url, data }) => ({
+      url,
+      title: data.title,
+      published: (publications as Record<string, ArticlePublication>)[path.slice('articles/'.length)]?.first_published ?? '',
+    }))
+    .sort((a, b) => b.published.localeCompare(a.published) || a.title.localeCompare(b.title) || a.url.localeCompare(b.url))
+    .slice(0, TRENDING_ARTICLE_LIMIT)
+    .map(({ url, title }) => ({ url, title }));
+
   return (
     <div className="flex-1 flex flex-col items-center bg-background min-h-screen">
       {/* Main Hero / Search Area */}
@@ -29,7 +43,7 @@ export default async function Home() {
 
         {/* Search and Random Article */}
         <div className="flex w-full max-w-2xl items-stretch gap-3">
-          <LibrarySearchBox articleCount={getPublishedArticleCount()} />
+          <LibrarySearchBox articleCount={articles.length} />
 
           <form action={goToRandomArticle} className="flex shrink-0 items-center">
             <button
@@ -53,7 +67,7 @@ export default async function Home() {
           </form>
         </div>
 
-        <TrendingArticles />
+        <TrendingArticles suggestedArticles={suggestedArticles} />
 
         <nav aria-labelledby="disciplines-heading" className="mt-12 w-full max-w-2xl">
           <h2 id="disciplines-heading" className="mb-4 text-lg font-semibold text-foreground">

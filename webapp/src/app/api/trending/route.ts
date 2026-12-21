@@ -1,9 +1,8 @@
 import { source } from '@/lib/source';
+import { TRENDING_ARTICLE_LIMIT, type TrendingArticle } from '@/lib/trending-articles';
 
 const CACHE_SECONDS = 3600;
-const ARTICLE_LIMIT = 2;
 
-type TrendingArticle = { url: string; title: string };
 let cached: { articles: TrendingArticle[]; expiresAt: number } | undefined;
 
 export const dynamic = 'force-dynamic';
@@ -26,11 +25,11 @@ function rankArticles(rows: unknown[]): TrendingArticle[] {
     counts.set(path, [oldRecent + recent, oldPrevious + previous]);
   }
 
-  const week = [...counts.values()].some(([recent]) => recent > 0) ? 0 : 1;
   return [...counts.entries()]
-    .filter(([, views]) => views[week] > 0)
-    .sort(([pathA, a], [pathB, b]) => b[week] - a[week] || pathA.localeCompare(pathB))
-    .slice(0, ARTICLE_LIMIT)
+    .filter(([, [recent, previous]]) => recent > 0 || previous > 0)
+    .sort(([pathA, a], [pathB, b]) =>
+      b[0] - a[0] || (a[0] === 0 ? b[1] - a[1] : 0) || pathA.localeCompare(pathB))
+    .slice(0, TRENDING_ARTICLE_LIMIT)
     .map(([path]) => pages.get(path)!);
 }
 

@@ -6,6 +6,7 @@ jest.mock('@/lib/source', () => ({
       { url: '/articles/alpha', data: { title: 'Alpha' } },
       { url: '/articles/beta', data: { title: 'Beta' } },
       { url: '/articles/gamma', data: { title: 'Gamma' } },
+      { url: '/articles/delta', data: { title: 'Delta' } },
       { url: '/guidelines/alpha', data: { title: 'Guideline' } },
     ],
   },
@@ -44,6 +45,7 @@ test('ranks current-week article views, combines trailing slashes and caches the
     ['/articles/alpha/', 5, 0],
     ['/articles/beta', 7, 0],
     ['/articles/gamma', 6, 200],
+    ['/articles/delta', 5, 500],
     ['/articles/deleted', 1000, 0],
     ['/guidelines/alpha', 1000, 0],
   ]);
@@ -51,6 +53,7 @@ test('ranks current-week article views, combines trailing slashes and caches the
   const expected = [
     { url: '/articles/alpha', title: 'Alpha' },
     { url: '/articles/beta', title: 'Beta' },
+    { url: '/articles/gamma', title: 'Gamma' },
   ];
   expect(await (await GET()).json()).toEqual(expected);
   expect(await (await GET()).json()).toEqual(expected);
@@ -75,10 +78,19 @@ test('falls back to the preceding week when no published article has recent acti
   ]);
 });
 
-test('does not mix the previous week into a sparse current week', async () => {
-  respond([['/articles/alpha', 1, 0], ['/articles/beta', 0, 100]]);
+test('fills a sparse current week with distinct articles from the preceding week', async () => {
+  respond([
+    ['/articles/alpha', 1, 200],
+    ['/articles/beta', 0, 100],
+    ['/articles/gamma', 0, 50],
+    ['/articles/delta', 0, 10],
+  ]);
   const { GET } = await import('@/app/api/trending/route');
-  expect(await (await GET()).json()).toEqual([{ url: '/articles/alpha', title: 'Alpha' }]);
+  expect(await (await GET()).json()).toEqual([
+    { url: '/articles/alpha', title: 'Alpha' },
+    { url: '/articles/beta', title: 'Beta' },
+    { url: '/articles/gamma', title: 'Gamma' },
+  ]);
 });
 
 test('returns no trending articles when both weeks are empty', async () => {
