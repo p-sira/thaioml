@@ -84,7 +84,7 @@ export async function getSnomedLabels(ids: unknown): Promise<Record<string, stri
       headers: await getHeaders(),
       body: JSON.stringify({ ids: parsed.data }),
       signal: AbortSignal.timeout(15_000),
-      redirect: 'error',
+      redirect: 'manual',
     });
     if (!response.ok) {
       await response.body?.cancel();
