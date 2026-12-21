@@ -6,6 +6,7 @@ import { ChevronDown } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
+import { needsReload, requestStudioReload, studioChanged } from '@/lib/studio-version';
 import SnomedCandidateList, { SnomedCandidateLabel } from './SnomedCandidateList';
 import { markSnomedRequest } from './useSnomedWarmup';
 
@@ -83,8 +84,13 @@ export function TermSearchForm({
         setCandidates(data.candidates);
         if (data.candidates.length === 1) setSelectedId(data.candidates[0].id);
       }
-    } catch {
-      setError('SNOMED CT search failed. Try another term or try again later.');
+    } catch (error) {
+      if (needsReload(error) || await studioChanged()) {
+        requestStudioReload();
+        setError('Studio has updated. Close this dialog and use Studio’s reload prompt to continue searching.');
+      } else {
+        setError('SNOMED CT search failed. Try another term or try again later.');
+      }
     } finally {
       setIsSearching(false);
     }
