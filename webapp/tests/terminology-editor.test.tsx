@@ -130,7 +130,7 @@ describe('Terminology editor integration', () => {
 
     const drugStart = dom.editor.state.doc.textContent.indexOf('drug') + 1;
     act(() => { dom.editor.commands.setTextSelection({ from: drugStart, to: drugStart + 4 }); });
-    fireEvent.click(screen.getByTitle('Insert / Edit Link'));
+    fireEvent.click(screen.getByTitle(/^Insert \/ Edit Link/));
     expect(screen.getByRole('tab', { name: 'SNOMED CT', selected: true })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Link all occurrences' })).toBeChecked();
     expect(screen.getByLabelText('Text to link')).toHaveValue('drug');
@@ -170,7 +170,12 @@ describe('Terminology editor integration', () => {
       return element;
     });
     act(() => { dom.editor.commands.setTextSelection({ from: 1, to: 6 }); });
-    fireEvent.click(screen.getByRole('button', { name: 'Insert / Edit Link' }));
+    const title = screen.getByLabelText('Article heading');
+    title.focus();
+    expect(fireEvent.keyDown(title, { key: 'k', ctrlKey: true })).toBe(true);
+    dom.focus();
+    expect(fireEvent.keyDown(dom, { key: 'k', ctrlKey: true, isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(dom, { key: 'k', ctrlKey: true })).toBe(false);
     const dialog = screen.getByRole('dialog', { name: 'Insert Link' });
     fireEvent.change(within(dialog).getByLabelText('Medical term or SNOMED CT ID'), { target: { value: 'Hypertension' } });
 
@@ -189,9 +194,10 @@ describe('Terminology editor integration', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Insert link' }));
     expect(dom.querySelector('a[href="https://example.com"]')).toHaveTextContent('Claim');
     expect(screen.queryByRole('dialog', { name: 'Insert Link' })).toBeNull();
+    await waitFor(() => expect(dom).toHaveFocus());
 
     act(() => { dom.editor.commands.setTextSelection({ from: 7, to: 11 }); });
-    fireEvent.click(screen.getByTitle('Insert / Edit Link'));
+    fireEvent.click(screen.getByTitle(/^Insert \/ Edit Link/));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Link all occurrences' }));
     const termInput = screen.getByLabelText('Medical term or SNOMED CT ID');
     expect(termInput).toHaveValue('drug');

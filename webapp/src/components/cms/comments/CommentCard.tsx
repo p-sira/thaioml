@@ -419,6 +419,7 @@ export default function CommentCard({
               </button>
               <button
                 onClick={handleSendReply}
+                aria-keyshortcuts="Control+Enter Meta+Enter"
                 disabled={!replyText.trim()}
                 className="px-3 py-1 text-xs rounded bg-foreground text-background font-medium hover:opacity-90 disabled:opacity-50 transition flex items-center gap-1 shadow-xs"
               >

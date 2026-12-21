@@ -9,6 +9,23 @@ import { EditorState } from '@codemirror/state';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 
 describe('Editor content and interface', () => {
+  it('shows the shortcuts for the current editor mode and restores focus on close', async () => {
+    render(<Editor initialContent={authorMarkdown} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
+    const help = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    help.focus();
+    fireEvent.click(help);
+    const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(within(dialog).getByText('Insert or edit link')).toBeVisible();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(help).toHaveFocus());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+    fireEvent.click(help);
+    const markdownHelp = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(within(markdownHelp).getByText('Move focus out of Markdown')).toBeVisible();
+    expect(within(markdownHelp).queryByText('Insert or edit link')).not.toBeInTheDocument();
+  });
+
   it('transfers the visible article section between rich text and Markdown', () => {
     const body = 'Introduction.\n\n<!-- A source-only comment. -->\n\n## Evaluation\n\nEvaluation text.\n\n## Treatment\n\nTreatment text.\n';
     const source = stringifyArticleDocument(body, { title: 'Draft', review_status: 'drafting', active_author: mockCurrentUser.id });

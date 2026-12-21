@@ -113,6 +113,8 @@ import {
 import { escapeMarkerMarkdown, markerNoteCitationGroups, type MarkerNoteFormat } from "@/lib/marker-note";
 import MarkerNoteEditor, { MarkerNotePreview } from "./MarkerNoteEditor";
 import InlineFormatButtons from "./InlineFormatButtons";
+import KeyboardShortcutsDialog from "./KeyboardShortcutsDialog";
+import { ariaShortcut, commentShortcut, linkShortcut, saveShortcut, shortcutLabel, useAppleShortcuts } from "./editor-shortcuts";
 import { articleInfoKind, articleInfoMarkers, type ArticleInfoKind } from "@/lib/article-info";
 import ReferencesPanel from "./ReferencesPanel";
 import TermSearchDialog, { termSearchSnapshot, type TermSearchSnapshot } from "./TermSearchDialog";
@@ -218,6 +220,7 @@ import {
   GitCompare,
   Menu,
   Printer,
+  Keyboard,
 } from "lucide-react";
 
 type MarkerDialog = {
@@ -706,6 +709,8 @@ export default function Editor({
     ...(revisionHistory.revisions.length ? [{ label: "Published versions", options: revisionOptions(revisionHistory.revisions) }] : []),
   ];
   const [importOpen, setImportOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const appleShortcuts = useAppleShortcuts();
   const [articleActionsOpen, setArticleActionsOpen] = useState(false);
   const [printDocument, setPrintDocument] = useState<ArticleDocument | null>(null);
   const finishPrinting = useCallback((error?: string) => {
@@ -860,6 +865,7 @@ export default function Editor({
     {
       extensions: articleEditorExtensions(),
       content: initialBody,
+      coreExtensionOptions: { tabindex: { value: "0" } },
       editorProps: {
         attributes: {
           class: articleEditorClass,
@@ -1164,6 +1170,7 @@ export default function Editor({
   }, [editor, setIsSidebarOpen, frontmatter.review_status, richMode]);
 
   const commentsBusy = isSaving || Boolean(saveConflict || commentSaveRetry);
+  const canCommentOnSelection = richMode && workflow.canAnnotate && !commentsBusy && !pendingComment;
 
   // Trigger creating a comment from current selection
   const handleTriggerAddComment = useCallback(() => {
@@ -1183,24 +1190,6 @@ export default function Editor({
     setSidebarTab("comments");
     setIsSidebarOpen(true);
   }, [editor, commentsBusy, richMode, setIsSidebarOpen, workflow.canAnnotate]);
-
-  // Keyboard shortcut Ctrl/Cmd+Alt+M to add comment on selection
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        richMode &&
-        (e.ctrlKey || e.metaKey) &&
-        e.altKey &&
-        (e.key === "m" || e.key === "M")
-      ) {
-        e.preventDefault();
-        handleTriggerAddComment();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleTriggerAddComment, richMode]);
 
   // Preserve the exact saved body when the editor has not changed it. The
   // Markdown serializer cannot round-trip every supported article construct.
@@ -1396,7 +1385,7 @@ export default function Editor({
         !(event.ctrlKey || event.metaKey) ||
         event.altKey ||
         event.shiftKey ||
-        event.key.toLowerCase() !== "s"
+        event.key.toUpperCase() !== saveShortcut
       ) return;
 
       event.preventDefault();
@@ -2667,6 +2656,26 @@ export default function Editor({
     });
   };
 
+  const handleBodyShortcut = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      !richMode || event.target !== editor.view.dom || !editor.view.hasFocus() ||
+      event.defaultPrevented || event.nativeEvent.isComposing || editor.view.composing ||
+      event.shiftKey || event.ctrlKey === event.metaKey || event.getModifierState("AltGraph")
+    ) return;
+
+    const keys = `${event.altKey ? "Alt+" : ""}${event.key.toUpperCase()}`;
+    const action = keys === linkShortcut && canEditBody && editor.isEditable ? handleAddLink
+      : keys === commentShortcut && canCommentOnSelection ? handleTriggerAddComment
+      : null;
+    if (!action) return;
+    event.preventDefault();
+    if (!event.repeat) action();
+  };
+
+  function shortcutHint(label: string, keys: string) {
+    return `${label} (${shortcutLabel(keys, appleShortcuts)})`;
+  }
+
   const handleArticleInfo = (kind: ArticleInfoKind) => {
     const selection = editor.state.selection;
     const existing =
@@ -3083,7 +3092,9 @@ export default function Editor({
                     onClick={() => editor.chain().focus().undo().run()}
                     disabled={!editor.can().undo()}
                     className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-border/60 disabled:opacity-40 transition"
-                    title="Undo (Ctrl+Z)"
+                    aria-label="Undo"
+                    aria-keyshortcuts={ariaShortcut("Z", appleShortcuts)}
+                    title={shortcutHint("Undo", "Z")}
                   >
                     <Undo2 className="w-4 h-4" />
                   </button>
@@ -3092,7 +3103,9 @@ export default function Editor({
                     onClick={() => editor.chain().focus().redo().run()}
                     disabled={!editor.can().redo()}
                     className="p-1.5 rounded text-foreground-muted hover:text-foreground hover:bg-border/60 disabled:opacity-40 transition"
-                    title="Redo (Ctrl+Y)"
+                    aria-label="Redo"
+                    aria-keyshortcuts={ariaShortcut(appleShortcuts ? "Shift+Z" : "Y", appleShortcuts)}
+                    title={shortcutHint("Redo", appleShortcuts ? "Shift+Z" : "Y")}
                   >
                     <Redo2 className="w-4 h-4" />
                   </button>
@@ -3104,7 +3117,7 @@ export default function Editor({
                   className="mr-1 flex flex-wrap items-center gap-1 border-r border-border pr-1"
                 >
                   <InlineFormatButtons
-                    showShortcuts
+                    appleShortcuts={appleShortcuts}
                     bold={editor.isActive("bold")}
                     italic={editor.isActive("italic")}
                     onBold={() => editor.chain().focus().toggleBold().run()}
@@ -3118,7 +3131,9 @@ export default function Editor({
                         ? "bg-border text-foreground-strong"
                         : "text-foreground-muted hover:text-foreground hover:bg-border/60"
                     }`}
-                    title="Strikethrough"
+                    aria-label="Strikethrough"
+                    aria-keyshortcuts={ariaShortcut("Shift+S", appleShortcuts)}
+                    title={shortcutHint("Strikethrough", "Shift+S")}
                   >
                     <Strikethrough className="w-4 h-4" />
                   </button>
@@ -3162,7 +3177,9 @@ export default function Editor({
                         ? "bg-border text-foreground-strong"
                         : "text-foreground-muted hover:text-foreground hover:bg-border/60"
                     }`}
-                    title="Heading 2"
+                    aria-label="Heading 2"
+                    aria-keyshortcuts={ariaShortcut("Alt+2", appleShortcuts)}
+                    title={shortcutHint("Heading 2", "Alt+2")}
                   >
                     <Heading2 className="w-4 h-4" />
                   </button>
@@ -3176,7 +3193,9 @@ export default function Editor({
                         ? "bg-border text-foreground-strong"
                         : "text-foreground-muted hover:text-foreground hover:bg-border/60"
                     }`}
-                    title="Heading 3"
+                    aria-label="Heading 3"
+                    aria-keyshortcuts={ariaShortcut("Alt+3", appleShortcuts)}
+                    title={shortcutHint("Heading 3", "Alt+3")}
                   >
                     <Heading3 className="w-4 h-4" />
                   </button>
@@ -3190,7 +3209,9 @@ export default function Editor({
                         ? "bg-border text-foreground-strong"
                         : "text-foreground-muted hover:text-foreground hover:bg-border/60"
                     }`}
-                    title="Bullet List"
+                    aria-label="Bullet List"
+                    aria-keyshortcuts={ariaShortcut("Shift+8", appleShortcuts)}
+                    title={shortcutHint("Bullet List", "Shift+8")}
                   >
                     <List className="w-4 h-4" />
                   </button>
@@ -3204,7 +3225,9 @@ export default function Editor({
                         ? "bg-border text-foreground-strong"
                         : "text-foreground-muted hover:text-foreground hover:bg-border/60"
                     }`}
-                    title="Ordered List"
+                    aria-label="Ordered List"
+                    aria-keyshortcuts={ariaShortcut("Shift+7", appleShortcuts)}
+                    title={shortcutHint("Ordered List", "Shift+7")}
                   >
                     <ListOrdered className="w-4 h-4" />
                   </button>
@@ -3218,7 +3241,9 @@ export default function Editor({
                         ? "bg-border text-foreground-strong"
                         : "text-foreground-muted hover:text-foreground hover:bg-border/60"
                     }`}
-                    title="Blockquote"
+                    aria-label="Blockquote"
+                    aria-keyshortcuts={ariaShortcut("Shift+B", appleShortcuts)}
+                    title={shortcutHint("Blockquote", "Shift+B")}
                   >
                     <Quote className="w-4 h-4" />
                   </button>
@@ -3265,7 +3290,8 @@ export default function Editor({
                       ? "bg-border text-foreground-strong"
                       : "text-foreground-muted hover:text-foreground hover:bg-border/60"
                   }`}
-                  title="Insert / Edit Link"
+                  aria-keyshortcuts={ariaShortcut(linkShortcut)}
+                  title={shortcutHint("Insert / Edit Link", linkShortcut)}
                 >
                   <LinkIcon className="w-4 h-4" />
                 </button>
@@ -3286,9 +3312,10 @@ export default function Editor({
               <button
                 type="button"
                 onClick={handleTriggerAddComment}
-                disabled={commentsBusy || !workflow.canAnnotate}
+                disabled={!canCommentOnSelection}
                 className="px-2.5 py-1.5 rounded-md border border-border transition flex items-center gap-1.5 text-xs font-medium disabled:opacity-50 text-foreground-muted hover:text-foreground hover:bg-background"
-                title="Add Comment on Selection (Ctrl+Alt+M)"
+                aria-keyshortcuts={ariaShortcut(commentShortcut)}
+                title={shortcutHint("Add Comment on Selection", commentShortcut)}
               >
                 <MessageSquarePlus className="w-4 h-4" />
                 <span className="sr-only">Comment</span>
@@ -3418,11 +3445,21 @@ export default function Editor({
 
           <button
             type="button"
+            onClick={() => setShortcutsOpen(true)}
+            aria-label="Keyboard shortcuts"
+            aria-haspopup="dialog"
+            title="Keyboard shortcuts"
+            className="rounded p-1.5 text-foreground-muted hover:bg-border/60"
+          >
+            <Keyboard aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
             onClick={() => handleSave()}
             disabled={!canSave || articleSaveBusy}
-            aria-keyshortcuts="Control+S Meta+S"
+            aria-keyshortcuts={ariaShortcut(saveShortcut)}
             title={
-              isSaving ? savingLabel : showSaved ? "Saved!" : "Save to GitHub (Ctrl/⌘+S)"
+              isSaving ? savingLabel : showSaved ? "Saved!" : shortcutHint("Save to GitHub", saveShortcut)
             }
             className={`px-4 py-1.5 text-xs rounded-md border font-semibold transition flex items-center gap-1.5 disabled:opacity-50 ${
               showSaved
@@ -3615,7 +3652,8 @@ export default function Editor({
                       ? "bg-border text-foreground-strong"
                       : "hover:bg-border/60 text-foreground-muted hover:text-foreground"
                   }`}
-                  title="Link"
+                  aria-keyshortcuts={ariaShortcut(linkShortcut)}
+                  title={shortcutHint("Link", linkShortcut)}
                 >
                   <LinkIcon className="w-3.5 h-3.5" />
                 </button>
@@ -3626,9 +3664,10 @@ export default function Editor({
               <button
                 type="button"
                 onClick={handleTriggerAddComment}
-                disabled={commentsBusy || !workflow.canAnnotate}
+                disabled={!canCommentOnSelection}
                 className="p-1.5 rounded transition hover:bg-border/60 text-foreground-muted hover:text-foreground disabled:opacity-50"
-                title="Add Comment (Ctrl+Alt+M)"
+                aria-keyshortcuts={ariaShortcut(commentShortcut)}
+                title={shortcutHint("Add Comment", commentShortcut)}
               >
                 <MessageSquarePlus className="w-3.5 h-3.5" />
                 <span className="sr-only">Comment</span>
@@ -3776,7 +3815,7 @@ export default function Editor({
               }
               className={`flex-1 min-w-0 bg-background focus:outline-none [&>div]:min-h-full ${richMode ? "studio-treatment-markers" : ""}`}
             >
-              <EditorContent editor={editor} />
+              <EditorContent editor={editor} onKeyDown={handleBodyShortcut} />
               {richMode && (
                 <ImageDetailsGestures
                   editor={editor}
@@ -4585,6 +4624,17 @@ export default function Editor({
           </fieldset>
         )}
       </aside>
+      {shortcutsOpen && (
+        <KeyboardShortcutsDialog
+          apple={appleShortcuts}
+          rich={richMode && canEditBody}
+          markdown={rawMode && !previewMode && !diffMode && canEditBody}
+          annotate={canCommentOnSelection}
+          reply={!diffMode && !previewMode && workflow.canReply}
+          save={canSave && !articleSaveBusy}
+          onClose={() => setShortcutsOpen(false)}
+        />
+      )}
       {publicationOverride !== null && (
         <PublishArticleDialog
           article={savedDocument}

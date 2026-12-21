@@ -25,7 +25,12 @@ describe('Editor editorial workflow', () => {
       filePath="editorial/article.md" isReviewer currentUser={reviewer} />);
     const editor = (container.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
     await act(async () => { editor.commands.setTextSelection({ from: 1, to: 6 }); });
-    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    const body = editor.view.dom;
+    expect(body).toHaveAttribute('contenteditable', 'false');
+    body.focus();
+    expect(body).toHaveFocus();
+    expect(fireEvent.keyDown(body, { key: 'k', ctrlKey: true })).toBe(true);
+    expect(fireEvent.keyDown(body, { key: 'm', ctrlKey: true, altKey: true })).toBe(false);
     const composer = screen.getByPlaceholderText(/Add your review comment/);
     fireEvent.change(composer, { target: { value: 'Reviewer note' } });
     await act(async () => { fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true }); });

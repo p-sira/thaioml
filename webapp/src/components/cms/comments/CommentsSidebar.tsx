@@ -239,6 +239,7 @@ export default function CommentsSidebar({
               </button>
               <button
                 onClick={handleCreateComment}
+                aria-keyshortcuts="Control+Enter Meta+Enter"
                 disabled={!newCommentText.trim()}
                 className="px-3 py-1 text-xs rounded bg-amber-600 text-white font-medium hover:bg-amber-700 disabled:opacity-50 transition flex items-center gap-1 shadow-xs"
               >
