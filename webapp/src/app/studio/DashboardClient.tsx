@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { Edit2, LayoutDashboard, Search, Filter, Folder, FolderOpen, Users } from 'lucide-react';
-import { MAX_EDITORIAL_QUERY_LENGTH, normalizeEditorialSearch } from '@/lib/editorial-search';
-import { articleSynonyms } from '@/lib/article-synonyms';
-import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, editorialConcept, isArticleAssignedTo, contributorIds, type EditorialArticle } from '@/lib/editorial';
+import { editorialSearchTerms, MAX_EDITORIAL_QUERY_LENGTH, normalizeEditorialSearch } from '@/lib/editorial-search';
+import { ARTICLE_STATUSES, EDITORIAL_DISPLAY_SIZE, isArticleAssignedTo, contributorIds, type EditorialArticle } from '@/lib/editorial';
 import { fieldStyles } from '@/components/ui/FormField';
 import { buttonStyles } from '@/components/ui/Button';
 import { classNames } from '@/lib/classNames';
@@ -165,19 +164,16 @@ export default function DashboardClient({ articles, publishedArticles, published
     (foldersComplete !== false && !publishedLoading ? folders : undefined), [folders, folderId, foldersComplete, publishedLoading]);
   const searchableArticles = useMemo(() => visibleArticles.map(article => ({
     article,
-    title: normalizeEditorialSearch(article.data.title || ''),
-    filename: normalizeEditorialSearch(article.path.split('/').pop() || ''),
-    concept: normalizeEditorialSearch(editorialConcept(article.data)),
-    synonyms: articleSynonyms(article.data.synonyms).map(normalizeEditorialSearch),
+    terms: editorialSearchTerms(article).terms,
   })), [visibleArticles]);
 
   const query = normalizeEditorialSearch(searchQuery);
   const filteredArticles = useMemo(() => {
     const matches: EditorialArticle[] = [];
-    for (const { article, title, filename, concept, synonyms } of searchableArticles) {
+    for (const { article, terms } of searchableArticles) {
       if (!selectedFolder?.articles.has(article.path)) continue;
       if (statusFilter !== 'all' && article.data.review_status !== statusFilter) continue;
-      if (query && !title.includes(query) && !filename.includes(query) && !concept.includes(query) && !synonyms.some(synonym => synonym.includes(query))) continue;
+      if (query && !terms.some(term => term.includes(query))) continue;
       matches.push(article);
     }
     return matches;

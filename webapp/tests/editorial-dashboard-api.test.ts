@@ -5,6 +5,9 @@ import { githubQuery } from '@/lib/github-query';
 import { editorialActor } from '@/lib/editorial-access';
 
 jest.mock('@/lib/github-query', () => ({ ...jest.requireActual('@/lib/github-query'), githubQuery: jest.fn() }));
+jest.mock('../public/studio-articles.json', () => [
+  { path: 'articles/renamed.md', data: { title: 'Original title', synonyms: ['Original alias'], review_status: 'published' } },
+]);
 jest.mock('@/lib/github-config', () => ({
   editorialBranch: 'editorial',
   getEditorialRepository: () => ({ owner: 'example', repo: 'editorial' }),
@@ -348,6 +351,42 @@ it('does not let an old search filter exclude a newly added matching alias', asy
     .toMatchObject({ articles: [{ path: article.path, data: { synonyms: ['Mastitis'] } }], nextCursor: null });
 });
 
+it('reads newly assigned drafts and skips inaccessible unchanged shards during a stale status search', async () => {
+  const nextTree = 'e'.repeat(40);
+  const assignedShard = 'd'.repeat(40);
+  const assigned = { path: 'editorial/retained.md', data: { active_author: 'user_viewer', review_status: 'drafting' } };
+  const prior = [
+    ...Array.from({ length: 20 }, (_, i) => treeEntry(`other-${i}.md`, '1'.repeat(40))),
+    treeEntry('retained.md', '2'.repeat(40)),
+  ];
+  const current = [treeEntry(prior[0].name, '3'.repeat(40)), ...prior.slice(1)];
+  const stale = { ...indexed, object: { oid: nextTree }, manifest: { ...indexed.manifest, text: JSON.stringify({
+    version: indexVersion, tree, count: prior.length, shards: [shard, assignedShard],
+    shardAccess: [
+      { assignments: { user_someoneelse: 1 }, divisions: [], sections: [] },
+      { assignments: { user_viewer: 1 }, divisions: [], sections: [] },
+    ],
+  }) } };
+  const trees = { current: { oid: nextTree, entries: current }, prior: { oid: tree, entries: prior } };
+  const actor = { userId: 'user_viewer', roles: ['author'] };
+  query.mockResolvedValueOnce(stale).mockResolvedValueOnce(trees).mockResolvedValueOnce({
+    a0: { text: '---\nactive_author: user_viewer\nreview_status: drafting\n---\n', isTruncated: false },
+  });
+  const first = await loadEditorialBatch(actor, null, '', false, undefined, 'drafting');
+  expect(first).toMatchObject({
+    articles: [{ ...assigned, path: 'editorial/other-0.md' }],
+    nextCursor: { tree: nextTree, offset: 40 },
+  });
+  if (!first || !('articles' in first)) throw new Error('Missing search batch');
+  query.mockResolvedValueOnce(stale).mockResolvedValueOnce(trees).mockResolvedValueOnce({
+    shard: { oid: assignedShard, text: JSON.stringify([assigned]), isTruncated: false },
+  });
+  expect(await loadEditorialBatch(actor, first.nextCursor, '', false, undefined, 'drafting'))
+    .toMatchObject({ articles: [assigned], nextCursor: null });
+  expect(query).toHaveBeenCalledTimes(6);
+  expect(query.mock.calls[5][3]).toEqual({ oid: assignedShard });
+});
+
 it('uses current draft metadata when a prior shard is missing or contains inconsistent paths', async () => {
   const nextTree = 'e'.repeat(40);
   const entries = [treeEntry('sample.md', '1'.repeat(40))];
@@ -374,6 +413,22 @@ it('skips unrelated shards for a search and authorizes the selected shard', asyn
     .toMatchObject({ articles: [match], collections: [], hubs: [], nextCursor: null });
   expect(query).toHaveBeenCalledTimes(2);
   expect(query.mock.calls[1][3]).toEqual({ oid: selected });
+});
+
+it.each(['original title', 'original alias'])('loads the renamed draft that shadows a published match for %s', async search => {
+  const { editorialSearchFilter } = await import('@/lib/editorial-search');
+  const draft = { path: 'editorial/renamed.md', data: { title: 'New draft title', review_status: 'drafting' } };
+  query.mockResolvedValueOnce({
+    ...indexed,
+    manifest: { ...indexed.manifest, text: JSON.stringify({
+      version: indexVersion, tree, count: 1, shards: [shard],
+      search: [editorialSearchFilter(['renamed.md', draft.data.title])],
+    }) },
+  }).mockResolvedValueOnce({ shard: { ...indexed.shard, text: JSON.stringify([draft]) } });
+
+  expect(await loadEditorialBatch({ userId: 'user_viewer', roles: ['editor_in_chief'] }, null, search))
+    .toMatchObject({ articles: [draft], nextCursor: null });
+  expect(query.mock.calls[1][3]).toEqual({ oid: shard });
 });
 
 it.each(['pitch', 'accepted', 'drafting', 'in_review', 'approved', 'published'])(

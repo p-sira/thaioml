@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
 import { assignmentRoleMask, canAccessEditorialMetadata, canEditEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
-import { editorialSearchCandidates, normalizeEditorialSearch, type EditorialStatusSearch } from './editorial-search';
+import { editorialSearchCandidates, editorialSearchTerms, type EditorialSearchOptions } from './editorial-search';
 import publishedCatalog from '../../public/studio-articles.json';
 
 import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, indexVersion, manifestPath, maxIndexDeltaEntries, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexEntry, type IndexManifest } from './editorial-index';
@@ -13,12 +13,15 @@ import { articleConceptId } from './terminology';
 import { readArticleFrontmatter } from './article-frontmatter';
 import publishedConcepts from '../../.source/published-concepts.json';
 
-const publishedFilenames = publishedCatalog.map(({ path }) => normalizeEditorialSearch(path.slice('articles/'.length)));
+const publishedSearch = publishedCatalog.map(article => ({ ...editorialSearchTerms(article), data: article.data }));
 
-function statusSearch(manifest: IndexManifest, status: string | undefined): EditorialStatusSearch | undefined {
-  return status ? {
-    value: status, shards: manifest.shardStatuses, filenames: status === 'published' ? publishedFilenames : undefined,
-  } : undefined;
+function searchOptions(manifest: IndexManifest, actor: EditorialActor, search: string, status?: string): EditorialSearchOptions {
+  const filenames = (status === 'published' || (search && !status)) &&
+    (isUnrestrictedEditor(actor.roles) || isScopedEditor(actor.roles))
+    ? publishedSearch.filter(({ terms, data }) =>
+      canEditEditorialMetadata(data, actor) && terms.some(term => term.includes(search))).map(({ filename }) => filename)
+    : undefined;
+  return { status, shardStatuses: manifest.shardStatuses, filenames };
 }
 
 const indexedBatchQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$shard:String!,$includeShard:Boolean!,$dashboard:String!,$includeDashboard:Boolean!){
@@ -317,7 +320,7 @@ async function batchFromDelta(repository: Repository, token: string, actor: Edit
   const start = Math.max(0, page - deltaPages);
   const candidates = search || status || excluded
     ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, start, excluded,
-      statusSearch(manifest, status))
+      searchOptions(manifest, actor, search, status))
     : [start, start + 1].filter(candidate => candidate < manifest.shards.length);
   if (page < deltaPages) {
     const next = page + 1 < deltaPages ? page + 1 : candidates[0] === undefined ? undefined : deltaPages + candidates[0];
@@ -380,12 +383,12 @@ async function searchWithoutCurrentIndex(
   const changed = files.filter(file => oldByName.get(file.name) !== file.oid);
   const unchanged = (file: TreeEntry) => currentByName.get(file.name) === file.oid;
   const deltaPages = Math.ceil(changed.length / EDITORIAL_DISPLAY_SIZE);
-  const emptyPages = new Set<number>();
+  const excluded = inaccessibleShards(manifest, actor) ?? new Set<number>();
   for (let i = 0; i < indexedFiles.length; i += EDITORIAL_BATCH_SIZE) {
-    if (!indexedFiles.slice(i, i + EDITORIAL_BATCH_SIZE).some(unchanged)) emptyPages.add(i / EDITORIAL_BATCH_SIZE);
+    if (!indexedFiles.slice(i, i + EDITORIAL_BATCH_SIZE).some(unchanged)) excluded.add(i / EDITORIAL_BATCH_SIZE);
   }
-  const candidates = editorialSearchCandidates(manifest.search, manifest.shards.length, search, Math.max(0, page - deltaPages), emptyPages,
-    statusSearch(manifest, status));
+  const candidates = editorialSearchCandidates(manifest.search, manifest.shards.length, search, Math.max(0, page - deltaPages), excluded,
+    searchOptions(manifest, actor, search, status));
 
   // Check changed and new articles first, including new aliases and assignments.
   if (page < deltaPages) {
@@ -487,7 +490,7 @@ export async function loadEditorialBatch(
       if (offset >= manifest.count) return { revision, articles: [], hubs: [], nextCursor: null };
       const candidates = filtering || excluded
         ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, page, excluded ?? cache?.skip,
-          statusSearch(manifest, status)) : null;
+          searchOptions(manifest, actor, search, status)) : null;
       const selectedPage = candidates ? candidates[0] : page;
       if (selectedPage === undefined) return { revision, articles: [], hubs: [], nextCursor: null };
       const oid = manifest.shards[selectedPage];

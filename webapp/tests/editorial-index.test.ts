@@ -62,7 +62,7 @@ it('finds draft revisions that shadow published cards even when their titles dif
     editorialSearchFilter(['existing-article.md', 'New draft title']),
     editorialSearchFilter(['Original title', 'another-article.md']),
   ];
-  const statuses = { value: 'published', shards: [['drafting'], ['in_review'], ['published']], filenames: ['existing article.md'] };
+  const statuses = { status: 'published', shardStatuses: [['drafting'], ['in_review'], ['published']], filenames: ['existing article.md'] };
   expect(editorialSearchCandidates(filters, filters.length, 'original title', 0, undefined, statuses)).toEqual([1, 2]);
 });
 
