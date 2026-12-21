@@ -408,6 +408,8 @@ describe('Editor editorial workflow', () => {
       expect(confirm).toBeDisabled();
       fireEvent.change(dialog.getByRole('textbox', { name: 'Rationale' }), { target: { value: 'Substantial teaching across multiple areas.' } });
       fireEvent.click(confirm);
+      expect(dialog.getByRole('status')).toHaveTextContent('Publishing…');
+      expect(confirm).toBeDisabled();
       expect(await screen.findByRole('alertdialog', { name: 'Article published' })).toBeInTheDocument();
       expect(githubActions.moveMarkdownFile).toHaveBeenCalledWith('editorial/test.md', 'articles/test.md', source,
         expect.any(String), 'draft-sha', null, { override: false, authorContribution: { weight: 3, rationale: 'Substantial teaching across multiple areas.' } });

@@ -2389,6 +2389,7 @@ export default function Editor({
     } finally {
       saveInFlight.current = false;
       setSaving(null);
+      if (publishing) setPublicationOverride(null);
       const end = studioSaveTime();
       performance.measure?.("studio.article.save", {
         start: started,
@@ -4640,10 +4641,10 @@ export default function Editor({
       )}
       {publicationOverride !== null && (
         <PublishArticleDialog
+          publishing={isSaving}
           article={savedDocument}
           onClose={() => setPublicationOverride(null)}
           onConfirm={authorContribution => {
-            setPublicationOverride(null);
             void handleSave(undefined, { override: publicationOverride, authorContribution });
           }}
         />

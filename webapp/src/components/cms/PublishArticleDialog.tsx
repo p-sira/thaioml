@@ -1,5 +1,6 @@
 "use client";
 
+import { Loader2 } from 'lucide-react';
 import { SelectField } from '@/components/ui/SelectField';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -8,8 +9,9 @@ import { articleBodyWordCount } from '@/lib/article-word-count';
 import type { ArticleDocument } from '@/lib/article-document';
 import { authorContributionAssessment, authorContributionLevels, wordCountContribution, type AuthorContributionAssessment } from '@/lib/author-contribution';
 
-export function PublishArticleDialog({ article, onClose, onConfirm }: {
+export function PublishArticleDialog({ article, publishing, onClose, onConfirm }: {
   article: ArticleDocument;
+  publishing: boolean;
   onClose: () => void;
   onConfirm: (assessment: AuthorContributionAssessment) => void;
 }) {
@@ -25,31 +27,33 @@ export function PublishArticleDialog({ article, onClose, onConfirm }: {
   });
 
   return (
-    <Modal title="Publish article" description="Choose the article’s authorship weight based on the scope and coverage of this revision." onClose={onClose}>
+    <Modal title="Publish article" description="Choose the article’s authorship weight based on the scope and coverage of this revision." onClose={onClose} dismissible={!publishing}>
       <form className="space-y-4 p-5" onSubmit={event => {
         event.preventDefault();
-        if (assessment.success) onConfirm(assessment.data);
+        if (!publishing && assessment.success) onConfirm(assessment.data);
       }}>
         <p id="publication-word-count" className="text-foreground-muted">
           The saved revision has {words} readable body words. The default weight is {defaultWeight}.
         </p>
         <div className="space-y-1">
           <label htmlFor="publication-weight" className="block font-medium">Significant contributions</label>
-          <SelectField id="publication-weight" data-dialog-focus required value={weight} onValueChange={setWeight}
+          <SelectField id="publication-weight" data-dialog-focus disabled={publishing} required value={weight} onValueChange={setWeight}
             aria-describedby="publication-word-count"
             options={authorContributionLevels.map(({ weight, scope }) => [String(weight), `${weight} · ${scope}`])} />
         </div>
         {needsRationale && (
           <label className="block space-y-1">
             <span className="font-medium">Rationale</span>
-            <textarea required maxLength={500} rows={3} value={rationale} onChange={event => setRationale(event.target.value)}
+            <textarea disabled={publishing} required maxLength={500} rows={3} value={rationale} onChange={event => setRationale(event.target.value)}
               placeholder="Describe the substantial areas this article covers."
               className="w-full rounded-md border border-border bg-background p-2" />
           </label>
         )}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={!assessment.success}>Confirm and publish</Button>
+          <Button type="button" variant="ghost" disabled={publishing} onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={publishing || !assessment.success}>
+            {publishing ? <span role="status" className="inline-flex items-center gap-2"><Loader2 aria-hidden className="size-4 animate-spin" />Publishing…</span> : 'Confirm and publish'}
+          </Button>
         </div>
       </form>
     </Modal>
