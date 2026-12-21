@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { contentEvent } from '@/lib/studio-version';
 import { studioDashboardChangeKey } from '@/lib/studio-dashboard-events';
 import { applyEditorialCollections, EDITORIAL_BATCH_SIZE, type EditorialBatch } from '@/lib/editorial';
 import { isScopedEditor } from '@/lib/editorial-access';
@@ -96,7 +97,7 @@ function indexedPage(response: Response, fallbackOffset?: number) {
     Number.isSafeInteger(offset) && offset % EDITORIAL_BATCH_SIZE === 0) return { shard, offset };
 }
 
-export default function DashboardLoader(props: Omit<DashboardClientProps, 'articles' | 'pagination' | 'publishedArticles' | 'publishedLoading' | 'publishedError'>) {
+export default function DashboardLoader(props: Omit<DashboardClientProps, 'articles' | 'pagination' | 'publishedArticles' | 'publishedLoading' | 'retryPublished'>) {
   const [cache, setCache] = useState<DashboardCache>();
   const current = useRef<DashboardCache | undefined>(undefined);
   const [publishedArticles, setPublishedArticles] = useState<EditorialBatch['articles']>([]);
@@ -104,7 +105,8 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const [publishedError, setPublishedError] = useState(false);
   const [browseStatus, setBrowseStatus] = useState<'loading' | 'refreshing' | 'idle'>('loading');
   const loading = browseStatus === 'loading';
-  const [error, setError] = useState(false);
+  const [failedBrowse, setFailedBrowse] = useState<'initial' | 'more' | 'background'>();
+  const error = Boolean(failedBrowse);
   const [{ query, status }, setFilters] = useState<{ query: string; status?: string }>({ query: '' });
   const [searchState, setSearchState] = useState<{ query: string; loading: boolean; error: boolean }>();
   const [searchRecovery, setSearchRecovery] = useState<'refreshing' | 'failed'>();
@@ -145,7 +147,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     };
     if (initial && !background) clearDrafts();
     setBrowseStatus(status => background && status !== 'loading' ? 'refreshing' : 'loading');
-    setError(false);
+    setFailedBrowse(undefined);
     let refresh = false;
     let resume: typeof refill;
     try {
@@ -257,7 +259,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
         resume = { ...refill, remaining: refill.remaining - 1 };
       }
     } catch {
-      if (!signal.aborted) setError(true);
+      if (!signal.aborted) setFailedBrowse(current.current ? mode : 'initial');
     } finally {
       if (browseRequest.current === controller) {
         browseRequest.current = null;
@@ -278,29 +280,30 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     else void loadBrowse('background');
   }, [loadBrowse]);
 
+  const publishedRequest = useRef<AbortController | null>(null);
+  const loadPublished = useCallback(async () => {
+    if (!isEditor) return;
+    publishedRequest.current?.abort();
+    const controller = new AbortController();
+    publishedRequest.current = controller;
+    const { signal } = controller;
+    try {
+      const response = await fetch('/studio-articles.json', { signal, cache: 'no-cache' });
+      if (!response.ok) throw new Error('Unable to load published articles.');
+      const articles: EditorialBatch['articles'] = await response.json();
+      if (signal.aborted) return;
+      setPublishedArticles(articles);
+      setPublishedError(false);
+    } catch {
+      if (!signal.aborted) setPublishedError(true);
+    } finally {
+      if (!signal.aborted) setPublishedLoading(false);
+    }
+  }, [isEditor]);
+
   useEffect(() => {
     let mounted = true;
     let refreshOnReturn = false;
-    let publishedRequest: AbortController | undefined;
-    const loadPublished = async () => {
-      if (!isEditor) return;
-      publishedRequest?.abort();
-      const controller = new AbortController();
-      publishedRequest = controller;
-      const { signal } = controller;
-      try {
-        const response = await fetch('/studio-articles.json', { signal, cache: 'no-cache' });
-        if (!response.ok) throw new Error('Unable to load published articles.');
-        const articles: EditorialBatch['articles'] = await response.json();
-        if (signal.aborted) return;
-        setPublishedArticles(articles);
-        setPublishedError(false);
-      } catch {
-        if (!signal.aborted) setPublishedError(true);
-      } finally {
-        if (!signal.aborted) setPublishedLoading(false);
-      }
-    };
     // Let a discarded Strict Mode effect clean up before opening a request.
     queueMicrotask(() => {
       if (!mounted) return;
@@ -317,14 +320,17 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
         void loadPublished();
       }
     };
+    const refreshArticles = () => {
+      refreshInBackground();
+      void loadPublished();
+    };
     const onStorage = (event: StorageEvent) => {
       if (event.key !== studioDashboardChangeKey(viewer) || !event.newValue) return;
       if (document.visibilityState !== 'visible') {
         refreshOnReturn = true;
         return;
       }
-      refreshInBackground();
-      void loadPublished();
+      refreshArticles();
     };
     const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return;
@@ -334,22 +340,24 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       }
       void loadPublished();
     };
+    window.addEventListener(contentEvent, refreshArticles);
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       mounted = false;
+      window.removeEventListener(contentEvent, refreshArticles);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      publishedRequest?.abort();
+      publishedRequest.current?.abort();
       browseRequest.current?.abort();
       browseRequest.current = null;
       pendingRefresh.current = false;
       searchRequest.current?.abort();
       searchRequest.current = null;
     };
-  }, [isEditor, loadBrowse, refreshInBackground, viewer]);
+  }, [loadPublished, loadBrowse, refreshInBackground, viewer]);
 
   const nextBrowseCursor = cache?.browse.nextCursor;
   useEffect(() => {
@@ -436,12 +444,27 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const hasMore = browse?.nextCursor !== null;
   const queryState = searchState?.query === search ? searchState : undefined;
   return <DashboardClient {...props} articles={articles} publishedArticles={publishedArticles}
-    publishedLoading={publishedLoading} publishedError={publishedError} onSearch={setFilters} foldersComplete={!hasMore && !loading && !error}
+    publishedLoading={publishedLoading} onSearch={setFilters} foldersComplete={!hasMore && !loading && !error}
+    retryPublished={publishedError ? () => {
+      setPublishedError(false);
+      setPublishedLoading(true);
+      void loadPublished();
+    } : undefined}
     pagination={search ? {
       hasMore: matched?.nextCursor !== null,
       loading: searchRecovery ? searchRecovery === 'refreshing' : queryState?.loading ?? !matched,
       error: searchRecovery ? searchRecovery === 'failed' : queryState?.error ?? false,
       paused: Boolean(searchRecovery),
-      loadMore: () => void loadSearch(search, normalizedQuery, status),
-    } : { hasMore, loading, error, loadMore: () => { if (browse?.nextCursor) void loadBrowse('more'); } }} />;
+      loadMore: () => {
+        if (!searchRecovery) return void loadSearch(search, normalizedQuery, status);
+        setSearchRecovery('refreshing');
+        refreshInBackground();
+      },
+    } : {
+      hasMore, loading, error,
+      loadMore: () => {
+        if (failedBrowse) void loadBrowse(failedBrowse);
+        else if (browse?.nextCursor) void loadBrowse('more');
+      },
+    }} />;
 }

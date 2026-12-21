@@ -7,19 +7,33 @@ export function studioHeaders(): Record<string, string> {
   return id ? { 'x-deployment-id': id } : {};
 }
 
-export async function studioChanged() {
+export const contentEvent = 'studio:content-changed';
+
+// Only the production workflow establishes this identity. Legacy and local
+// builds still require an exact deployment match.
+export function sameStudioApp(first: string, second: string) {
+  const format = /^s1-([a-f0-9]{64})-\d+-\d+$/;
+  const app = format.exec(first)?.[1];
+  return Boolean(app && app === format.exec(second)?.[1]);
+}
+
+export async function liveStudioBuild() {
   const id = process.env.NEXT_PUBLIC_STUDIO_BUILD;
-  if (!id) return false;
+  if (!id) return;
   try {
     const response = await fetch('/api/studio/version', {
       method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(5000),
     });
-    const current = response.ok && response.headers.get('x-nextjs-deployment-id');
-    return Boolean(current && current !== id);
+    if (response.ok) return response.headers.get('x-nextjs-deployment-id');
   } catch {
     // A failed probe isn't evidence of a deployment. The Worker checks the write itself.
-    return false;
   }
+}
+
+// Server Action IDs can change even when the application source is identical.
+export async function studioChanged() {
+  const current = await liveStudioBuild();
+  return Boolean(current && current !== process.env.NEXT_PUBLIC_STUDIO_BUILD);
 }
 
 export function needsReload(error: unknown) {

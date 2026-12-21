@@ -592,14 +592,19 @@ describe('Editor revision and recovery', () => {
 
   it.each(['before submission', 'during submission'])('protects unsaved edits when a deployment changes %s', async timing => {
     const originalFetch = global.fetch;
-    process.env.NEXT_PUBLIC_STUDIO_BUILD = 'first';
-    let build = 'first';
+    const app = 's1-' + 'a'.repeat(64);
+    process.env.NEXT_PUBLIC_STUDIO_BUILD = app + '-1-1';
+    let build = process.env.NEXT_PUBLIC_STUDIO_BUILD;
     global.fetch = jest.fn(async () => ({ ok: true, headers: { get: () => build } } as unknown as Response));
     try {
       render(<Editor initialContent={authorMarkdown} initialSha="original" filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
       const title = screen.getByLabelText('Article heading');
       fireEvent.change(title, { target: { value: 'Before deployment' } });
-      if (timing === 'before submission') build = 'second';
+      if (timing === 'before submission') {
+        build = app + '-2-1';
+        await act(async () => { fireEvent(window, new Event('online')); });
+        expect(screen.queryByText('Reload the tab')).toBeNull();
+      }
       else jest.mocked(githubActions.saveMarkdownFile).mockRejectedValueOnce(new Error(reloadMessage));
       fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
       const reload = await screen.findByRole('button', { name: 'Reload the tab' });

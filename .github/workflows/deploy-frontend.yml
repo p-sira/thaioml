@@ -26,8 +26,6 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    env:
-      NEXT_DEPLOYMENT_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     defaults:
       run:
         working-directory: webapp
@@ -43,12 +41,17 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           CONTENT_REPOSITORY: ${{ vars.THAIOML_EDITORIAL_REPOSITORY }}
+          CLERK_PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           CONTENT_READ_TOKEN: ${{ secrets.THAIOML_CONTENT_READ_TOKEN }}
         run: |
           set -euo pipefail
           : "${CONTENT_READ_TOKEN:?Set THAIOML_CONTENT_READ_TOKEN}"
           [[ "$CONTENT_REPOSITORY" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]]
           [[ "${CONTENT_REPOSITORY,,}" != "${GITHUB_REPOSITORY,,}" ]]
+          # Only passive Studio reads can span builds of this app and tenant.
+          : "${CLERK_PUBLIC_KEY:?Set NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}"
+          app=$(printf '%s\n' "$GITHUB_SHA" "$CONTENT_REPOSITORY" "$CLERK_PUBLIC_KEY" | sha256sum | cut -d' ' -f1)
+          echo "NEXT_DEPLOYMENT_ID=s1-${app}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
           # Fetch objects only; no checkout, hooks, submodules, or content-repository workflows.
           repo="$RUNNER_TEMP/thaioml-content.git"
           git init --bare "$repo"

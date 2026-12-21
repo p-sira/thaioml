@@ -1859,6 +1859,7 @@ export default function Editor({
           workingTarget: target === "working",
         });
     } catch (error) {
+      if (needsReload(error)) requestStudioReload();
       if (request === diffRequest.current && !editor.isDestroyed)
         setDiffResult({
           message:
@@ -2541,7 +2542,8 @@ export default function Editor({
         title: "Auto Link complete",
         message: `Identified ${Object.keys(links).length} medical terms. Save the article to publish their links.`,
       });
-    } catch {
+    } catch (error) {
+      if (needsReload(error)) return requestStudioReload();
       setMessageDialog({
         title: "Auto Link failed",
         message: "Error running Auto Link. Ensure RAG backend is running.",
@@ -2631,7 +2633,8 @@ export default function Editor({
             "No specific SNOMED concept could be confidently matched for this title.",
         });
       }
-    } catch {
+    } catch (error) {
+      if (needsReload(error)) return requestStudioReload();
       setMessageDialog({
         title: "SNOMED suggestion failed",
         message:
