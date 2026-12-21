@@ -113,6 +113,10 @@ export function indexedDraft(path: string, content: string): IndexEntry {
   return collection ? { ...article, collection } : article;
 }
 
+export function indexShardStatuses(entries: IndexEntry[]) {
+  return [...new Set(entries.flatMap(({ data }) => data.review_status ? [data.review_status] : []))].sort();
+}
+
 export async function buildEditorialIndex(
   tree: DraftTree,
   readDrafts: (files: DraftTree['files']) => Promise<string[]>,
@@ -122,6 +126,7 @@ export async function buildEditorialIndex(
   const shards: string[] = [];
   const concepts: string[][] = [];
   const search: string[] = [];
+  const shardStatuses: (string[] | undefined)[] = [];
   const shardAccess = Array.from({ length: Math.ceil(tree.files.length / EDITORIAL_BATCH_SIZE) },
     (): ShardAccess | undefined => undefined);
   const changes: IndexChange[] = [];
@@ -140,6 +145,7 @@ export async function buildEditorialIndex(
       return old?.oid === oid && old.offset === offset + index;
     })) {
       search[page] = reusable.manifest.search[page];
+      shardStatuses[page] = reusable.manifest.shardStatuses?.[page];
       shards[page] = reusable.manifest.shards[page];
       concepts[page] = reusable.manifest.concepts[page];
       shardAccess[page] = reusable.manifest.shardAccess?.[page];
@@ -194,6 +200,7 @@ export async function buildEditorialIndex(
     search[page] = editorialSearchFilter(terms, entries.some(entry => entry.collection !== undefined));
     const content = indexJson(entries);
     shardAccess[page] = indexShardAccess(entries);
+    shardStatuses[page] = indexShardStatuses(entries);
     concepts[page] = [...new Set(entries.flatMap(entry => {
       const id = conceptId(editorialConcept(entry.data));
       return id ? [id] : [];
@@ -211,6 +218,7 @@ export async function buildEditorialIndex(
     shards.every((oid, page) => oid === reusable.manifest.shards[page]) ? reusable.manifest : undefined;
   changes.push({ path: manifestPath, content: indexJson({
     version: indexVersion, tree: tree.oid, count: tree.files.length, shards, concepts, search,
+    shardStatuses: shardStatuses.every(statuses => statuses !== undefined) ? shardStatuses : undefined,
     shardAccess: shardAccess.every(access => access !== undefined) ? shardAccess : undefined,
     dashboard: current?.dashboard, assignedDashboards: current?.assignedDashboards, scopedDashboards: current?.scopedDashboards,
     dashboardFormat: current?.dashboardFormat,

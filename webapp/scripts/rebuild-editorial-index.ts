@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { buildEditorialDashboards, buildEditorialIndex, indexShardAccess, scopedDashboardPath, type DraftTree } from '../src/lib/editorial-index-build';
+import { buildEditorialDashboards, buildEditorialIndex, indexShardAccess, indexShardStatuses, scopedDashboardPath, type DraftTree } from '../src/lib/editorial-index-build';
 import { EDITORIAL_BATCH_SIZE } from '../src/lib/editorial';
 import { assignedDashboardDirectory, assignedDashboardPath, dashboardPath, draftFilename, editorialDirectory, indexDirectory, indexJson, manifestPath, parseManifest, parseShard, scopedDashboardDirectory, scopedDashboardFields, shardPath, type IndexEntry } from '../src/lib/editorial-index';
 import { gitBlobSha } from '../src/lib/git-blob';
@@ -36,7 +36,7 @@ async function main() {
   const scoped = current?.scopedDashboards;
   const scopedCurrent = scoped && scopedDashboardFields.every(field =>
     Object.entries(scoped[field]).every(([label, oid]) => indexFiles.get(scopedDashboardPath(field, label)) === oid));
-  if (scopedCurrent && current?.dashboardFormat === 1 && current.dashboard && indexFiles.get(dashboardPath) === current.dashboard && current.assignedDashboards && current.shardAccess &&
+  if (scopedCurrent && current?.dashboardFormat === 1 && current.dashboard && indexFiles.get(dashboardPath) === current.dashboard && current.assignedDashboards && current.shardAccess && current.shardStatuses &&
     Object.entries(current.assignedDashboards).every(([username, snapshots]) =>
       Object.entries(snapshots).every(([mask, oid]) => indexFiles.get(assignedDashboardPath(username, Number(mask))) === oid))) return;
 
@@ -46,6 +46,7 @@ async function main() {
   const changed = new Map(changes.map(({ path, content }) => [path, content]));
   const summaries: IndexEntry[] = [];
   const shardAccess = [];
+  const shardStatuses = [];
   for (const [page, oid] of updated.shards.entries()) {
     const text = changed.get(shardPath(page)) ?? git('cat-file', 'blob', oid);
     const offset = page * EDITORIAL_BATCH_SIZE;
@@ -56,10 +57,11 @@ async function main() {
     }
     summaries.push(...entries);
     shardAccess.push(indexShardAccess(entries));
+    shardStatuses.push(indexShardStatuses(entries));
   }
   const { files, dashboard, assignedDashboards, scopedDashboards } = buildEditorialDashboards(summaries, updated.shards);
   for (const [path, content] of files) changed.set(path, content);
-  changed.set(manifestPath, indexJson({ ...updated, dashboard, assignedDashboards, scopedDashboards, shardAccess, dashboardFormat: 1 }));
+  changed.set(manifestPath, indexJson({ ...updated, dashboard, assignedDashboards, scopedDashboards, shardAccess, shardStatuses, dashboardFormat: 1 }));
 
   if (git('rev-parse', 'HEAD').trim() !== head) throw new Error('The editorial checkout changed during generation.');
   const directory = join(cwd, indexDirectory);

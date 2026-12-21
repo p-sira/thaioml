@@ -33,17 +33,30 @@ export function validEditorialSearchFilter(value: unknown): value is string {
   return typeof value === 'string' && value.length === bytes * 2 + 1 && /^[01][\da-f]+$/.test(value);
 }
 
-export function editorialSearchCandidates(filters: string[] | undefined, count: number, query: string, start: number, skip: ReadonlySet<number> = new Set()) {
-  const bits = filters ? [...trigramBits(query)] : [];
+export type EditorialStatusSearch = { value: string; shards?: string[][]; filenames?: string[] };
+
+function hasTrigrams(filter: string, bits: ReadonlySet<number>) {
+  for (const bit of bits) {
+    const nibble = ((bit >> 2) ^ 1) + 1;
+    if ((parseInt(filter[nibble], 16) & (1 << (bit & 3))) === 0) return false;
+  }
+  return true;
+}
+
+export function editorialSearchCandidates(filters: string[] | undefined, count: number, query: string, start: number,
+  skip: ReadonlySet<number> = new Set(), status?: EditorialStatusSearch,
+) {
+  const bits = trigramBits(query);
+  const filenames = status?.filenames?.map(trigramBits);
   const pages: number[] = [];
   for (let page = start; page < count && pages.length < 2; page++) {
     if (skip.has(page)) continue;
     const filter = filters?.[page];
     // Collection hubs can establish folder membership for a hit in another shard.
-    if (!filter || filter[0] === '1' || bits.every(bit => {
-      const nibble = ((bit >> 2) ^ 1) + 1;
-      return (parseInt(filter[nibble], 16) & (1 << (bit & 3))) !== 0;
-    })) pages.push(page);
+    const matchesStatus = !status?.shards || status.shards[page].includes(status.value);
+    // Draft revisions shadow published cards by filename, even when their titles or statuses differ.
+    if (!filter || filter[0] === '1' || (matchesStatus && hasTrigrams(filter, bits)) ||
+      filenames?.some(filename => hasTrigrams(filter, filename))) pages.push(page);
   }
   return pages;
 }

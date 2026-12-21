@@ -219,7 +219,7 @@ it('uses current Clerk assignments for each batch and never caches the response'
   expect(clerk.users.getUser).toHaveBeenCalledWith('user_test');
   expect(loadEditorialBatch).toHaveBeenCalledWith({ userId: 'user_sam', roles: ['author'] }, null, '', false, {
     revision: null, differential: false, preferSnapshot: false, skip: new Set(),
-  });
+  }, undefined);
   expect((await request(api)).status).toBe(403);
   expect(loadEditorialBatch).toHaveBeenCalledTimes(1);
 });

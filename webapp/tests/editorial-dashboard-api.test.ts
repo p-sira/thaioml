@@ -376,6 +376,34 @@ it('skips unrelated shards for a search and authorizes the selected shard', asyn
   expect(query.mock.calls[1][3]).toEqual({ oid: selected });
 });
 
+it.each(['pitch', 'accepted', 'drafting', 'in_review', 'approved', 'published'])(
+  'skips shards without %s drafts and retains collection hubs',
+  async status => {
+    const { editorialSearchFilter } = await import('@/lib/editorial-search');
+    const { studioArticles } = await import('@/lib/studio-articles');
+    const selected = 'e'.repeat(40);
+    const hub = 'd'.repeat(40);
+    const match = { ...article, path: 'editorial/gram-stain.md', data: { title: 'Gram stain', active_author: 'user_viewer', review_status: status } };
+    const actor = { userId: 'user_viewer', roles: ['author'] } as const;
+    const viewer = async () => ({ id: actor.userId, publicMetadata: { roles: [...actor.roles] } });
+    query.mockResolvedValueOnce({
+      ...indexed,
+      manifest: { ...indexed.manifest, text: JSON.stringify({
+        version: indexVersion, tree, count: 41, shards: [shard, selected, hub],
+        search: [editorialSearchFilter(['gram-stain']), editorialSearchFilter(['gram-stain']), editorialSearchFilter([], true)],
+        shardStatuses: [[], [status], []],
+      }) },
+    }).mockResolvedValueOnce({
+      shard: { oid: selected, text: JSON.stringify([match, ...Array(19).fill(article)]), isTruncated: false },
+    });
+    const response = await studioArticles(new Request(`https://example.org/api/studio/articles?q=gram+stain&status=${status}`), viewer);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ articles: [match], nextCursor: { tree, offset: 40 } });
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[1][3]).toEqual({ oid: selected });
+  },
+);
+
 it('streams only scoped and assigned snapshots permitted by current Clerk metadata', async () => {
   const unrelated = 'e'.repeat(40);
   const assigned = 'd'.repeat(40);

@@ -1,7 +1,9 @@
 import { createHash, createHmac } from 'node:crypto';
 import { EDITORIAL_BATCH_SIZE, EDITORIAL_DISPLAY_SIZE, type EditorialBatch } from './editorial';
 import { assignmentRoleMask, canAccessEditorialMetadata, canEditEditorialMetadata, editorialUserId, isScopedEditor, isUnrestrictedEditor, type EditorialActor } from './editorial-access';
-import { editorialSearchCandidates } from './editorial-search';
+import { editorialSearchCandidates, normalizeEditorialSearch, type EditorialStatusSearch } from './editorial-search';
+import publishedCatalog from '../../public/studio-articles.json';
+
 import { assignedDashboardPath, dashboardMetadata, dashboardPath, draftFilename, editorialDirectory, gitOid, indexVersion, manifestPath, maxIndexDeltaEntries, parseManifest, parseShard, scopedDashboardFields, shardPath, type IndexEntry, type IndexManifest } from './editorial-index';
 import { editorialBranch, getEditorialRepository, githubToken, type Repository } from './github-config';
 import { draftSummary } from './editorial-summary';
@@ -10,6 +12,14 @@ import type { DashboardSnapshotPatch } from './studio-index-protocol';
 import { articleConceptId } from './terminology';
 import { readArticleFrontmatter } from './article-frontmatter';
 import publishedConcepts from '../../.source/published-concepts.json';
+
+const publishedFilenames = publishedCatalog.map(({ path }) => normalizeEditorialSearch(path.slice('articles/'.length)));
+
+function statusSearch(manifest: IndexManifest, status: string | undefined): EditorialStatusSearch | undefined {
+  return status ? {
+    value: status, shards: manifest.shardStatuses, filenames: status === 'published' ? publishedFilenames : undefined,
+  } : undefined;
+}
 
 const indexedBatchQuery = `query($owner:String!,$repo:String!,$ref:String!,$directory:String!,$manifest:String!,$shard:String!,$includeShard:Boolean!,$dashboard:String!,$includeDashboard:Boolean!){
   repository(owner:$owner,name:$repo){
@@ -292,7 +302,7 @@ function inaccessibleShards(manifest: IndexManifest, actor: EditorialActor, skip
 
 /** A delta is staged in the same Git commit as the changes to its exact tree. */
 async function batchFromDelta(repository: Repository, token: string, actor: EditorialActor,
-  manifest: IndexManifest, revision: string, search: string, page: number, indexedShard?: GitHubTextBlob | null,
+  manifest: IndexManifest, revision: string, search: string, page: number, indexedShard?: GitHubTextBlob | null, status?: string,
 ): Promise<DashboardResult> {
   const delta = manifest.delta!;
   const tree = delta.tree;
@@ -305,7 +315,9 @@ async function batchFromDelta(repository: Repository, token: string, actor: Edit
   const changes = excluded ? delta.entries.filter(({ data }) => canAccessEditorialMetadata(data, actor)) : delta.entries;
   const deltaPages = Math.ceil(changes.length / EDITORIAL_BATCH_SIZE);
   const start = Math.max(0, page - deltaPages);
-  const candidates = search || excluded ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, start, excluded)
+  const candidates = search || status || excluded
+    ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, start, excluded,
+      statusSearch(manifest, status))
     : [start, start + 1].filter(candidate => candidate < manifest.shards.length);
   if (page < deltaPages) {
     const next = page + 1 < deltaPages ? page + 1 : candidates[0] === undefined ? undefined : deltaPages + candidates[0];
@@ -335,7 +347,7 @@ async function batchFromDelta(repository: Repository, token: string, actor: Edit
 
 async function searchWithoutCurrentIndex(
   repository: Repository, token: string, actor: EditorialActor, tree: string | null,
-  manifest: IndexManifest | null, revision: string, search: string, page: number, invalidPage?: number,
+  manifest: IndexManifest | null, revision: string, search: string, page: number, invalidPage?: number, status?: string,
 ): Promise<DashboardResult> {
   const empty = { revision, articles: [], hubs: [], nextCursor: null };
   if (!tree) return empty;
@@ -372,7 +384,8 @@ async function searchWithoutCurrentIndex(
   for (let i = 0; i < indexedFiles.length; i += EDITORIAL_BATCH_SIZE) {
     if (!indexedFiles.slice(i, i + EDITORIAL_BATCH_SIZE).some(unchanged)) emptyPages.add(i / EDITORIAL_BATCH_SIZE);
   }
-  const candidates = editorialSearchCandidates(manifest.search, manifest.shards.length, search, Math.max(0, page - deltaPages), emptyPages);
+  const candidates = editorialSearchCandidates(manifest.search, manifest.shards.length, search, Math.max(0, page - deltaPages), emptyPages,
+    statusSearch(manifest, status));
 
   // Check changed and new articles first, including new aliases and assignments.
   if (page < deltaPages) {
@@ -396,7 +409,7 @@ async function searchWithoutCurrentIndex(
 }
 
 export async function loadEditorialBatch(
-  actor: EditorialActor, cursor: EditorialBatch['nextCursor'], search = '', paged = false, cache?: CacheRequest,
+  actor: EditorialActor, cursor: EditorialBatch['nextCursor'], search = '', paged = false, cache?: CacheRequest, status?: string,
 ): Promise<DashboardResult | { liveTree: string } | null> {
   const repository = getEditorialRepository();
   const token = githubToken();
@@ -411,14 +424,15 @@ export async function loadEditorialBatch(
   ])).digest('hex');
   const revisionFor = (result: TreeResult) => access + '.' + createHash('sha256')
     .update(JSON.stringify([result.object?.oid, result.manifest?.oid])).digest('hex');
-  const initial = !cursor && !search;
+  const filtering = Boolean(search || status);
+  const initial = !cursor && !filtering;
   const expected = cache?.revision;
   const reconcile = initial && cache?.differential && expected?.startsWith(access + '.');
   const preferSnapshot = initial && !paged && cache?.preferSnapshot;
-  const requiresMatch = !initial && !(cursor?.offset === 0 && !search && !paged);
+  const requiresMatch = !initial && !(cursor?.offset === 0 && !filtering && !paged);
 
   // A pinned offset of zero resumes a first-page index miss.
-  if (!cursor || ((offset > 0 || paged || search) && Number.isInteger(page))) {
+  if (!cursor || ((offset > 0 || paged || filtering) && Number.isInteger(page))) {
     const allDrafts = isUnrestrictedEditor(actor.roles);
     const userId = actor.userId;
     const mask = assignmentRoleMask(actor.roles);
@@ -426,8 +440,8 @@ export async function loadEditorialBatch(
       ? assignedDashboardPath(userId, mask) : null;
     const snapshotPath = allDrafts ? dashboardPath : assignedPath;
     const indexed = await githubQuery<TreeResult>(indexedBatchQuery, repository, token, {
-      ...variables, shard: `${ref}:${shardPath(page)}`, includeShard: !search && !reconcile,
-      dashboard: `${ref}:${snapshotPath ?? dashboardPath}`, includeDashboard: !cursor && !search && !paged && snapshotPath !== null,
+      ...variables, shard: `${ref}:${shardPath(page)}`, includeShard: !filtering && !reconcile,
+      dashboard: `${ref}:${snapshotPath ?? dashboardPath}`, includeDashboard: !cursor && !filtering && !paged && snapshotPath !== null,
     });
     assertPrivateBranch(indexed);
     if (cursor && cursor.tree !== indexed.object?.oid) return null;
@@ -437,7 +451,7 @@ export async function loadEditorialBatch(
     if (unchanged && !preferSnapshot) return { revision, unchanged: true };
     const treeOid = indexed.object?.oid ?? null;
     const manifest = parseManifest(blobText(indexed.manifest), true);
-    const current = manifest && manifest.tree === treeOid && (!search || manifest.version === indexVersion);
+    const current = manifest && manifest.tree === treeOid && (!filtering || manifest.version === indexVersion);
     const delta = manifest?.delta;
     if (allDrafts && initial && !paged && expected?.startsWith(access + '.') && manifest?.tree && treeOid &&
       !current && delta?.tree === treeOid && manifest.dashboard && manifest.dashboard === indexed.dashboard?.oid &&
@@ -471,12 +485,13 @@ export async function loadEditorialBatch(
         return { revision, layout: { tree: treeOid, shards: manifest.shards } };
       }
       if (offset >= manifest.count) return { revision, articles: [], hubs: [], nextCursor: null };
-      const candidates = search || excluded
-        ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, page, excluded ?? cache?.skip) : null;
+      const candidates = filtering || excluded
+        ? editorialSearchCandidates(manifest.search, manifest.shards.length, search, page, excluded ?? cache?.skip,
+          statusSearch(manifest, status)) : null;
       const selectedPage = candidates ? candidates[0] : page;
       if (selectedPage === undefined) return { revision, articles: [], hubs: [], nextCursor: null };
       const oid = manifest.shards[selectedPage];
-      const shard = !search && selectedPage === page && !reconcile
+      const shard = !filtering && selectedPage === page && !reconcile
         ? indexed.shard : await readShard(repository, token, manifest, selectedPage);
       const selectedOffset = selectedPage * EDITORIAL_BATCH_SIZE;
       const entries = verifiedShard(shard, manifest, selectedPage);
@@ -486,10 +501,10 @@ export async function loadEditorialBatch(
           : offset + entries.length;
         return { revision, shard: oid, shardOffset: selectedOffset, ...authorizedEntries(entries, actor), nextCursor: next < manifest.count ? { tree: treeOid, offset: next } : null };
       }
-      if (search) return searchWithoutCurrentIndex(repository, token, actor, treeOid, manifest, revision, search, selectedPage, selectedPage);
+      if (filtering) return searchWithoutCurrentIndex(repository, token, actor, treeOid, manifest, revision, search, selectedPage, selectedPage, status);
     }
-    if (manifest?.delta?.tree === treeOid) return batchFromDelta(repository, token, actor, manifest, revision, search, page, indexed.shard);
-    if (search) return searchWithoutCurrentIndex(repository, token, actor, treeOid, manifest, revision, search, page);
+    if (manifest?.delta?.tree === treeOid) return batchFromDelta(repository, token, actor, manifest, revision, search, page, filtering ? undefined : indexed.shard, status);
+    if (filtering) return searchWithoutCurrentIndex(repository, token, actor, treeOid, manifest, revision, search, page, undefined, status);
     // Keep cold session verification and live Markdown parsing in separate requests.
     if (!cursor && treeOid) return { liveTree: treeOid };
   }

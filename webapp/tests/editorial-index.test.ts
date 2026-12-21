@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { buildEditorialDashboards, buildEditorialIndex, type DraftTree } from '@/lib/editorial-index-build';
 import { assignedDashboardPath, editorialDirectory, indexVersion, manifestPath, parseManifest, parseShard, shardPath } from '@/lib/editorial-index';
-import { editorialSearchCandidates, normalizeEditorialSearch } from '@/lib/editorial-search';
+import { editorialSearchCandidates, editorialSearchFilter, normalizeEditorialSearch } from '@/lib/editorial-search';
 import { validateArticleSynonyms } from '@/lib/article-synonyms';
 import { gitBlobSha } from '@/lib/github-media';
 
@@ -14,7 +14,7 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
     })),
   };
   const changes = await buildEditorialIndex(tree, async files => files.map(({ name }, i) => {
-    const access = i === 20 ? 'assigned_student_reviewers: [user_reviewer]\neditorial_section: Bacteria\n' : '';
+    const access = i === 20 ? 'assigned_student_reviewers: [user_reviewer]\neditorial_section: Bacteria\nreview_status: in_review\n' : '';
     return `---\ntitle: ${name}\nsnomed_id: '${100 + i}'\n${access}---\n`;
   }));
   const index = new Map(changes.map(({ path, content }) => [path, content!]));
@@ -27,7 +27,7 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
   };
   const replacement = { ...tree.files[0], oid: 'f'.repeat(40) };
   const updatedTree = { oid: 'b'.repeat(40), files: [replacement, ...tree.files.slice(1, -1)] };
-  const readDrafts = jest.fn(async () => ["---\ntitle: Reassigned\nsnomed_id: '999'\nassigned_reviewers: [user_reviewer]\n---\n"]);
+  const readDrafts = jest.fn(async () => ["---\ntitle: Reassigned\nsnomed_id: '999'\nassigned_reviewers: [user_reviewer]\nreview_status: approved\n---\n"]);
   const updated = await buildEditorialIndex(updatedTree, readDrafts, previous);
   expect(readDrafts).toHaveBeenCalledWith([replacement]);
   expect(previous.readShards).toHaveBeenCalledWith([0]);
@@ -41,6 +41,7 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
     { assignments: { user_reviewer: 4 }, divisions: [], sections: [] },
     { assignments: { user_reviewer: 2 }, divisions: [], sections: ['bacteria'] },
   ]);
+  expect(parseManifest(updated[2].content!)?.shardStatuses).toEqual([['approved'], ['in_review']]);
   const concepts = parseManifest(updated[2].content!)?.concepts;
   expect(concepts?.[0]).toContain('999');
   expect(concepts?.[0]).not.toContain('100');
@@ -53,6 +54,16 @@ it('updates changed metadata, reuses unchanged shards, and removes a shard after
   const upgraded = await buildEditorialIndex(tree, readUnchangedDrafts, { ...previous, manifest: legacy });
   expect(readUnchangedDrafts).toHaveBeenCalledWith([]);
   expect(parseManifest(upgraded.at(-1)!.content!)?.concepts).toEqual(manifest.concepts);
+});
+
+it('finds draft revisions that shadow published cards even when their titles differ', () => {
+  const filters = [
+    editorialSearchFilter(['unrelated.md']),
+    editorialSearchFilter(['existing-article.md', 'New draft title']),
+    editorialSearchFilter(['Original title', 'another-article.md']),
+  ];
+  const statuses = { value: 'published', shards: [['drafting'], ['in_review'], ['published']], filenames: ['existing article.md'] };
+  expect(editorialSearchCandidates(filters, filters.length, 'original title', 0, undefined, statuses)).toEqual([1, 2]);
 });
 
 it('precomputes unique assigned articles for each matching role combination', () => {

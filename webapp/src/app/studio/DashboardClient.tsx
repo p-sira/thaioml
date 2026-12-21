@@ -33,7 +33,7 @@ export interface DashboardClientProps {
   isStudentReviewer: boolean;
   browseOnly?: boolean;
   newArticleForm?: React.ReactNode;
-  onSearch?: (query: string) => void;
+  onSearch?: (filters: { query: string; status?: string }) => void;
   foldersComplete?: boolean;
   pagination?: { hasMore: boolean; loading: boolean; error: boolean; paused?: boolean; loadMore: () => void };
 }
@@ -141,7 +141,9 @@ export default function DashboardClient({ articles, publishedArticles, published
   const [{ searchQuery, statusFilter, activeTab, visibleCount, folderId }, updateView] = useDashboardView(currentUser);
   const missing = browseOnly || activeTab === 'missing';
   const missingArticles = useMissingArticles(missing, currentUser);
-  useEffect(() => { onSearch?.(missing ? '' : searchQuery); }, [onSearch, searchQuery, missing]);
+  useEffect(() => {
+    onSearch?.(missing ? { query: '' } : { query: searchQuery, status: statusFilter === 'all' ? undefined : statusFilter });
+  }, [onSearch, searchQuery, statusFilter, missing]);
   const scopedEditor = Boolean(actor && isScopedEditor(actor.roles) && !isUnrestrictedEditor(actor.roles));
   const chief = actor?.roles.includes('editor_in_chief') ?? false;
   const canManageUsers = actor ? canManageEditorialUsers(actor.roles) : isEditor;
@@ -200,7 +202,8 @@ export default function DashboardClient({ articles, publishedArticles, published
   }, [filteredArticles, searching, currentUser, actor, chief, scopedEditor, isEditor, isAuthor, isReviewer, isStudentReviewer]);
 
   const displayedArticles = searching ? filteredArticles : activeTab === 'active' ? myActiveArticles : archivedArticles;
-  const showPublishedState = isEditor && (searching || activeTab === 'archived');
+  const showPublishedState = isEditor && (statusFilter === 'published' ||
+    (statusFilter === 'all' && (searching || activeTab === 'archived')));
   const pageArticles = displayedArticles.slice(0, visibleCount);
   const canReveal = !pagination?.paused && displayedArticles.length > visibleCount;
   const shouldRefill = displayedArticles.length <= visibleCount + EDITORIAL_DISPLAY_SIZE;
@@ -349,8 +352,8 @@ export default function DashboardClient({ articles, publishedArticles, published
         {hasMore && !error && <span>Totals appear after all articles load.</span>}
         {displayedArticles.length > 0 && <span>Showing {pageArticles.length}{(showPublishedState ? catalogComplete : draftsComplete) ? ` of ${displayedArticles.length}` : ''} articles</span>}
         {loading && <span>Loading more articles…</span>}
-        {publishedLoading && <span>Loading published articles…</span>}
-        {publishedError && <span>Unable to load published articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
+        {showPublishedState && publishedLoading && <span>Loading published articles…</span>}
+        {showPublishedState && publishedError && <span>Unable to load published articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
         {error && <span>Unable to load articles. <button type="button" className="text-accent underline" onClick={() => window.location.reload()}>Reload dashboard</button></span>}
         {(canReveal || (hasMore && !loading && !error)) && <button type="button" className="rounded-md border border-border px-3 py-2" onClick={revealMore}>Load more</button>}
       </div>

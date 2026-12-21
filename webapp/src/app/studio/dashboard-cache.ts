@@ -1,4 +1,4 @@
-import { EDITORIAL_BATCH_SIZE, type EditorialBatch } from '@/lib/editorial';
+import { ARTICLE_STATUSES, EDITORIAL_BATCH_SIZE, type EditorialBatch } from '@/lib/editorial';
 import { dashboardMetadata, gitOid, isEditorialDraftPath, maxIndexDeltaEntries } from '@/lib/editorial-index';
 import { MAX_EDITORIAL_QUERY_LENGTH, normalizeEditorialSearch } from '@/lib/editorial-search';
 import { studioRevision } from '@/lib/studio-index-protocol';
@@ -67,6 +67,19 @@ export function clearDashboardCache() {
   try { window.sessionStorage.removeItem(storageKey); } catch { /* Storage is optional. */ }
 }
 
+const statusSearchPrefix = (status: string) => `Status=${status}:`;
+const statusSearchPrefixes = ARTICLE_STATUSES.map(([status]) => statusSearchPrefix(status));
+
+export function dashboardSearchKey(query: string, status?: string) {
+  return status ? statusSearchPrefix(status) + query : query;
+}
+
+function validSearchKey(key: string) {
+  const prefix = statusSearchPrefixes.find(prefix => key.startsWith(prefix));
+  const query = prefix ? key.slice(prefix.length) : key;
+  return Boolean(prefix || query) && query.length <= MAX_EDITORIAL_QUERY_LENGTH && query === normalizeEditorialSearch(query);
+}
+
 export function readDashboardCache(viewer: string): DashboardCache | undefined {
   try {
     const contents = window.sessionStorage.getItem(storageKey);
@@ -80,7 +93,7 @@ export function readDashboardCache(viewer: string): DashboardCache | undefined {
         cache.dashboardPatchPaths.length <= maxIndexDeltaEntries && cache.dashboardPatchPaths.every(isEditorialDraftPath))) &&
       (cache.layout === undefined || validLayout(cache.layout)) && record(cache.searches) &&
       Object.entries(cache.searches).length <= searchLimit && Object.entries(cache.searches).every(([query, progress]) =>
-        query && query.length <= MAX_EDITORIAL_QUERY_LENGTH && query === normalizeEditorialSearch(query) && validProgress(progress))) return cache;
+        validSearchKey(query) && validProgress(progress))) return cache;
   } catch {
     // An unreadable cache follows the same path as an incompatible version.
   }

@@ -620,6 +620,24 @@ describe('Studio dashboard session cache', () => {
     expect(fetchBatch).toHaveBeenCalledTimes(3);
   });
 
+  it('requests status candidates and preserves the unfiltered browsing cursor', async () => {
+    const review = { ...second, data: { ...second.data, review_status: 'in_review' } };
+    fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard))
+      .mockResolvedValueOnce(batch({ articles: [review], hubs: [], nextCursor: null }, revision, secondShard, 40));
+    dashboard();
+    await screen.findByRole('heading', { name: 'First topic' });
+    const filter = screen.getByRole('combobox');
+    fireEvent.change(filter, { target: { value: 'in_review' } });
+    await screen.findByRole('heading', { name: 'Second topic' });
+    expect(screen.queryByRole('heading', { name: 'First topic' })).toBeNull();
+    expect(fetchBatch.mock.lastCall).toEqual(['/api/studio/articles?status=in_review', {
+      signal: expect.any(AbortSignal), headers: { 'X-Studio-Revision': revision, 'X-Studio-Skip': '0' },
+    }]);
+    fireEvent.change(filter, { target: { value: 'all' } });
+    expect(screen.getByRole('heading', { name: 'First topic' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeVisible();
+  });
+
   it('reuses a normalized search across visits while keeping the browsing cursor', async () => {
     fetchBatch.mockResolvedValueOnce(batch(partial, revision, firstShard))
       .mockResolvedValueOnce(batch({ articles: [second], hubs: [], nextCursor: null }, revision, secondShard, 20));

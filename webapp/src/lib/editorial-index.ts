@@ -64,6 +64,7 @@ export interface IndexManifest {
   dashboard?: string;
   dashboardFormat?: 1;
   search?: string[];
+  shardStatuses?: string[][];
   scopedDashboards?: Record<ScopedDashboardField, Record<string, string>>;
   assignedDashboards?: Record<string, Record<string, string>>;
   shardAccess?: ShardAccess[];
@@ -112,6 +113,8 @@ export function parseManifest(text: string | null, allowLegacy = false): IndexMa
       !manifest.shards.every(oid => typeof oid === 'string' && gitOid.test(oid)) ||
       (manifest.search !== undefined && (!Array.isArray(manifest.search) || manifest.search.length !== manifest.shards.length ||
         !manifest.search.every(validEditorialSearchFilter))) ||
+      (manifest.shardStatuses !== undefined && (!Array.isArray(manifest.shardStatuses) ||
+        manifest.shardStatuses.length !== manifest.shards.length || !manifest.shardStatuses.every(strings))) ||
       (manifest.scopedDashboards !== undefined && !validScopedDashboards(manifest.scopedDashboards)) ||
       (manifest.dashboard !== undefined && (typeof manifest.dashboard !== 'string' || !gitOid.test(manifest.dashboard))) ||
       (manifest.dashboardFormat !== undefined && manifest.dashboardFormat !== 1) ||

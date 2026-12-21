@@ -9,7 +9,7 @@ import { normalizeEditorialSearch } from '@/lib/editorial-search';
 import { dashboardBlobHeader, studioRevision, type DashboardSnapshotPatch } from '@/lib/studio-index-protocol';
 import DashboardClient, { type DashboardClientProps } from './DashboardClient';
 import {
-  clearDashboardCache, flattenPages, nextMissingPage, readDashboardCache, reconcilePages,
+  clearDashboardCache, dashboardSearchKey, flattenPages, nextMissingPage, readDashboardCache, reconcilePages,
   rememberSearch, saveDashboardCache, validLayout, type DashboardCache, type DraftPage, type DraftProgress, type IndexLayout,
 } from './dashboard-cache';
 
@@ -72,9 +72,10 @@ function patchedPaths(patch: DashboardSnapshotPatch) {
   return new Set([...patch.removed, ...patch.articles.map(article => article.path)]);
 }
 
-function batchUrl(cursor: EditorialBatch['nextCursor'], query = '', paged = false) {
+function batchUrl(cursor: EditorialBatch['nextCursor'], query = '', paged = false, status?: string) {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
+  if (status) params.set('status', status);
   if (cursor) {
     params.set('tree', cursor.tree);
     params.set('offset', String(cursor.offset));
@@ -104,7 +105,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const [browseStatus, setBrowseStatus] = useState<'loading' | 'refreshing' | 'idle'>('loading');
   const loading = browseStatus === 'loading';
   const [error, setError] = useState(false);
-  const [query, setQuery] = useState('');
+  const [{ query, status }, setFilters] = useState<{ query: string; status?: string }>({ query: '' });
   const [searchState, setSearchState] = useState<{ query: string; loading: boolean; error: boolean }>();
   const [searchRecovery, setSearchRecovery] = useState<'refreshing' | 'failed'>();
   const rejectedSearchRevision = useRef<string | undefined>(undefined);
@@ -357,9 +358,10 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
     return () => clearTimeout(timer);
   }, [assignmentOnly, nextBrowseCursor, browseStatus, error, loadBrowse]);
 
-  const search = cache?.browse.nextCursor ? normalizeEditorialSearch(query) : '';
+  const normalizedQuery = normalizeEditorialSearch(query);
+  const search = cache?.browse.nextCursor ? dashboardSearchKey(normalizedQuery, status) : '';
   const revision = cache?.revision;
-  const loadSearch = useCallback(async (search: string) => {
+  const loadSearch = useCallback(async (search: string, query: string, status?: string) => {
     const before = current.current;
     const previous = before && Object.hasOwn(before.searches, search) ? before.searches[search] : undefined;
     if (!before?.browse.nextCursor || before.revision === rejectedSearchRevision.current || previous?.nextCursor === null || searchRequest.current) return;
@@ -372,7 +374,7 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
       const skip = Object.entries({ ...before.browse.pages, ...before.searchPages }).flatMap(([offset, page]) =>
         page.shard ? [String(Number(offset) / EDITORIAL_BATCH_SIZE)] : []).join(',');
       if (skip) headers['X-Studio-Skip'] = skip.length <= 4096 ? skip : skip.slice(0, 4097).split(',').slice(0, -1).join(',');
-      const response = await fetch(batchUrl(previous?.nextCursor ?? null, search), {
+      const response = await fetch(batchUrl(previous?.nextCursor ?? null, query, false, status), {
         signal, ...(Object.keys(headers).length ? { headers } : {}),
       });
       if (signal.aborted || current.current?.revision !== before.revision) return;
@@ -415,13 +417,13 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
 
   useEffect(() => {
     if (!search) return;
-    const timer = setTimeout(() => void loadSearch(search), 180);
+    const timer = setTimeout(() => void loadSearch(search, normalizedQuery, status), normalizedQuery ? 180 : 0);
     return () => {
       clearTimeout(timer);
       searchRequest.current?.abort();
       searchRequest.current = null;
     };
-  }, [loadSearch, search, revision]);
+  }, [loadSearch, search, normalizedQuery, status, revision]);
 
   const browse = cache?.browse;
   const matched = search && cache && Object.hasOwn(cache.searches, search) ? cache.searches[search] : undefined;
@@ -434,12 +436,12 @@ export default function DashboardLoader(props: Omit<DashboardClientProps, 'artic
   const hasMore = browse?.nextCursor !== null;
   const queryState = searchState?.query === search ? searchState : undefined;
   return <DashboardClient {...props} articles={articles} publishedArticles={publishedArticles}
-    publishedLoading={publishedLoading} publishedError={publishedError} onSearch={setQuery} foldersComplete={!hasMore && !loading && !error}
+    publishedLoading={publishedLoading} publishedError={publishedError} onSearch={setFilters} foldersComplete={!hasMore && !loading && !error}
     pagination={search ? {
       hasMore: matched?.nextCursor !== null,
       loading: searchRecovery ? searchRecovery === 'refreshing' : queryState?.loading ?? !matched,
       error: searchRecovery ? searchRecovery === 'failed' : queryState?.error ?? false,
       paused: Boolean(searchRecovery),
-      loadMore: () => void loadSearch(search),
+      loadMore: () => void loadSearch(search, normalizedQuery, status),
     } : { hasMore, loading, error, loadMore: () => { if (browse?.nextCursor) void loadBrowse('more'); } }} />;
 }
