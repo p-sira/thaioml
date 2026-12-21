@@ -45,6 +45,21 @@ describe('Build-time terminology index', () => {
     expect(buildTerminologyIndex(dir)['456'].article).toBe('/articles/target');
   });
 
+  it('routes legacy concept links to the shared article only after publication', () => {
+    article('articles/branches.md', '---\nsnomed_id: "244261004"\ntitle: Abdominal visceral artery\n---\nBranches');
+    article('articles/source.md', '---\ntitle: Source\n---\n[Visceral branches](snomed:244261004)');
+    const aorta = '---\nsnomed_id: "7832008"\ntitle: Abdominal aorta\n---\nAorta';
+    article('editorial/aorta.md', aorta);
+    expect(buildTerminologyIndex(dir)['244261004'].article).toBe('/articles/branches');
+    article('articles/aorta.md', aorta);
+    expect(buildTerminologyIndex(dir)['244261004']).toEqual({
+      id: '244261004',
+      label: 'Abdominal visceral artery',
+      article: '/articles/aorta',
+      references: [{ url: '/articles/source', title: 'Source' }],
+    });
+  });
+
   it('rejects duplicate concept destinations and invalid mappings', () => {
     article('articles/a.md', '---\nid: "123"\n---\nA');
     article('articles/b.md', '---\nsnomed_id: "123"\n---\nB');

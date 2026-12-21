@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { requireEditorialUser } from '@/lib/auth';
 import { editorialActor } from '@/lib/editorial-access';
 import { findEditorialConcept } from '@/lib/editorial-concept';
+import { articleConceptAliases } from '@/lib/renamed-articles';
 import { conceptId, type TerminologyIndex } from '@/lib/terminology';
 import terminology from '../../../../../.source/terminology.json';
 import { studioArticleHref } from '@/lib/studio-article-route';
@@ -14,7 +15,10 @@ export default async function StudioConcept({ params }: { params: Promise<{ id: 
   let path: string | undefined;
   let unavailable = false;
   try {
-    path = await findEditorialConcept(id, editorialActor(user.id, user.publicMetadata));
+    const actor = editorialActor(user.id, user.publicMetadata);
+    const canonicalId = articleConceptAliases[id];
+    path = canonicalId ? await findEditorialConcept(canonicalId, actor) : undefined;
+    path ??= await findEditorialConcept(id, actor);
   } catch (error) {
     console.error('Studio concept lookup failed', error instanceof Error ? error.message : 'Unknown error');
     unavailable = true;

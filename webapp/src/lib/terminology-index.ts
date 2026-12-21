@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArticleDocument } from './article-document';
 import { explicitSnomedLinks } from './explicit-snomed-links';
+import { articleConceptAliases } from './renamed-articles';
 import { articleConceptId, terminologyLinks, terminologyTarget, type TerminologyIndex } from './terminology';
 
 /** Build-only: never shipped as a filesystem dependency of public pages. */
@@ -42,6 +43,12 @@ export function buildTerminologyIndex(contentDir: string): TerminologyIndex {
       addReference(id, label || phrase);
     }
     for (const { id, label } of explicitSnomedLinks(content)) addReference(id, label);
+  }
+  for (const [alias, id] of Object.entries(articleConceptAliases)) {
+    const target = id && index[id];
+    if (!target || !target.article) continue;
+    const entry = index[alias] ??= { id: alias, label: target.label, references: [] };
+    entry.article = target.article;
   }
   return index;
 }

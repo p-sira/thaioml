@@ -192,6 +192,8 @@ In Studio, opening a SNOMED link resolves its exact concept ID against the curre
 
 A build-generated terminology index supplies stub content from Git metadata with the saved concept label, an article-pending notice, and referring library pages. Editorial drafts are excluded. Stubs are excluded from search-engine indexing; unknown IDs return 404. Publishing an article updates destinations on the next build, and previously shared stub URLs redirect to the article. No model, backend or database call is needed during publishing or reading.
 
+Article navigation aliases in `webapp/src/lib/renamed-articles.ts` route older SNOMED link IDs to a shared article once the destination is published. Studio uses the same mapping when resolving an accessible draft. Aliases preserve the stored concepts and visible link wording.
+
 Published article links in rendered library documents display the target article's saved abstract and title on hover or keyboard focus. Existing destinations under `/articles/` with a nonempty abstract are eligible for abstract previews. A resolved SNOMED link whose visible wording differs from its saved concept label also previews that label (including abbreviation expansions and stubs without abstracts); the link text and destination stay unchanged. Mapped phrases use their saved target labels, and explicit links use the terminology index. Unlinked abbreviations still need definitions in prose; no expansion is inferred from a global abbreviation dictionary. Numbered citation anchors preview the corresponding full reference text while retaining their bibliography links. Previews use the active ThaiOML palette and plain text; no network request or generated summary is needed at hover time.
 
 ### Current rendering boundaries
