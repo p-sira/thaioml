@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { SelectField } from '@/components/ui/SelectField';
+import { useId, useState } from 'react';
 import type { ReviewRequest } from '@/lib/editorial-review';
 
 interface ReviewOption {
@@ -19,6 +20,7 @@ interface ReviewConfirmationProps {
 export default function ReviewConfirmation({
   recording, options, disabled, guidance, currentUserId, onConfirm,
 }: ReviewConfirmationProps) {
+  const id = useId();
   const [selection, setSelection] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const optionValue = (option: ReviewOption) => recording ? option.reviewer : option.kind;
@@ -31,22 +33,18 @@ export default function ReviewConfirmation({
         {recording ? 'Record completed review' : 'Confirm your review'}
       </summary>
       {(recording || options.length > 1) && (
-        <label className="block text-sm font-medium">
-          {recording ? 'Qualified reviewer' : 'Review type'}
-          <select
-            className="mt-1 w-full rounded-md border border-border bg-background p-1.5 text-sm font-normal"
-            value={selected ? optionValue(selected) : ''}
-            onChange={event => {
-              setSelection(event.target.value);
+        <div className="space-y-1 text-sm">
+          <label htmlFor={id} className="block font-medium">{recording ? 'Qualified reviewer' : 'Review type'}</label>
+          <SelectField id={id} value={selected ? optionValue(selected) : ''}
+            onValueChange={value => {
+              setSelection(value);
               setConfirmed(false);
             }}
-          >
-            <option value="">{recording ? 'Select assigned reviewer' : 'Select review type'}</option>
-            {options.map(option => (
-              <option key={optionValue(option)} value={optionValue(option)}>{option.label}</option>
-            ))}
-          </select>
-        </label>
+            options={[
+              ['', recording ? 'Select assigned reviewer' : 'Select review type'],
+              ...options.map((option): readonly [string, string] => [optionValue(option), option.label]),
+            ]} />
+        </div>
       )}
       {selected && (
         <label className="flex items-start gap-2 text-sm">

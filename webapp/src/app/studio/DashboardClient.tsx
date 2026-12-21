@@ -1,5 +1,6 @@
 'use client';
 
+import { SelectField } from '@/components/ui/SelectField';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import StudioReload from '@/components/cms/StudioReload';
 import Link from 'next/link';
@@ -257,16 +258,11 @@ export default function DashboardClient({ articles, publishedArticles, published
             />
           </div>
           {!missing && <div className="relative w-full min-w-0 sm:max-w-48 flex items-center gap-2">
-            <Filter className="w-4 h-4 shrink-0 text-foreground-muted" />
-            <select 
-              value={statusFilter}
-              onChange={(e) => updateView({ statusFilter: e.target.value, visibleCount: EDITORIAL_DISPLAY_SIZE })}
-              className={classNames(fieldStyles, 'article-status')}
-              data-status={statusFilter}
-            >
-              <option value="all">All Statuses</option>
-              {ARTICLE_STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+            <Filter aria-hidden="true" className="w-4 h-4 shrink-0 text-foreground-muted" />
+            <SelectField aria-label="Article status" value={statusFilter}
+              onValueChange={statusFilter => updateView({ statusFilter, visibleCount: EDITORIAL_DISPLAY_SIZE })}
+              className="article-status" data-status={statusFilter}
+              options={[['all', 'All Statuses'], ...ARTICLE_STATUSES]} />
           </div>}
         </div>
 

@@ -35,6 +35,7 @@
     "@lezer/highlight": "^1.2.5",
     "@motolab/remark-flexi-table": "0.3.0",
     "@radix-ui/react-dialog": "^1.1.23",
+    "@radix-ui/react-select": "2.3.7",
     "@tailwindcss/typography": "^0.5.20",
     "@tiptap/extension-link": "^3.31.3",
     "@tiptap/extension-mention": "^3.31.3",

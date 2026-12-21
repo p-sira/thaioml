@@ -1,3 +1,4 @@
+import { chooseSelectOption } from './select-field-helpers';
 import '@testing-library/jest-dom';
 import { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
@@ -32,12 +33,12 @@ it('prefills details and updates only the selected occurrence with a single undo
     expect(screen.getByLabelText('Caption (required)')).toHaveValue(attribution.caption);
     expect(screen.getByLabelText('Creator (required)')).toHaveValue(attribution.creator);
     expect(screen.getByLabelText('Source (required)')).toHaveValue(attribution.source);
-    expect(screen.getByLabelText('License (required)')).toHaveValue(attribution.license);
+    expect(screen.getByLabelText('License (required)')).toHaveTextContent(attribution.license);
     expect(screen.getByLabelText('Modification and attribution notes (if applicable)')).toHaveValue(attribution.notes);
-    expect(screen.getByLabelText('Display size')).toHaveValue('large');
+    expect(screen.getByLabelText('Display size')).toHaveTextContent('Large (640 px)');
     fireEvent.change(screen.getByLabelText('Alternative text'), { target: { value: 'Revised second' } });
     fireEvent.change(screen.getByLabelText('Caption (required)'), { target: { value: 'Revised caption' } });
-    fireEvent.change(screen.getByLabelText('Display size'), { target: { value: 'small' } });
+    chooseSelectOption(screen.getByLabelText('Display size'), 'Small (240 px)');
     fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(imageSnapshot(editor.state.doc)).toEqual([before[0], {
@@ -57,7 +58,7 @@ it('preserves a legacy attribution for size changes and requires complete fields
   try {
     openDetails(editor);
     expect(screen.getByText(legacy)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Display size'), { target: { value: 'full' } });
+    chooseSelectOption(screen.getByLabelText('Display size'), 'Full width');
     fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }));
     expect(imageSnapshot(editor.state.doc)).toEqual([{ src: `${src}#size=full`, alt: 'Figure', title: legacy }]);
     openDetails(editor);

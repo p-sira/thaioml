@@ -51,13 +51,6 @@ body {
 .article-status[data-status="published"] {
   @apply bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200;
 }
-select.article-status option {
-  @apply bg-background text-foreground;
-}
-select.article-status option:disabled {
-  @apply text-foreground-muted;
-}
-
 /* ThaiOML Studio Editorial Comment Highlights */
 .comment-highlight {
   background-color: rgba(245, 158, 11, 0.22);

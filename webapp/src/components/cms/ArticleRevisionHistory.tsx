@@ -47,12 +47,8 @@ export function useArticleRevisionHistory(filePath: string) {
   return { history, open, show, reset, load, revisions: history.revisions };
 }
 
-export function RevisionOptions({ revisions }: { revisions: ArticleRevision[] }) {
-  return revisions.length > 0 && <optgroup label="Published versions">
-    {revisions.map(revision => <option key={revisionValue(revision)} value={revisionValue(revision)}>
-      Version {revision.version} · {revision.date.slice(0, 10)}
-    </option>)}
-  </optgroup>;
+export function revisionOptions(revisions: ArticleRevision[]) {
+  return revisions.map(revision => [revisionValue(revision), `Version ${revision.version} · ${revision.date.slice(0, 10)}`] as const);
 }
 
 export function RevisionHistoryControls({ history, open, show, load }: ReturnType<typeof useArticleRevisionHistory>) {

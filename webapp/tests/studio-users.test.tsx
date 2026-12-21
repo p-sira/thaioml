@@ -1,3 +1,4 @@
+import { chooseSelectOption } from './select-field-helpers';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { clerkClient, currentUser, type User } from '@clerk/nextjs/server';
@@ -63,8 +64,8 @@ it('lets a division editor manage sections and medical verification for another 
   expect(screen.getByRole('checkbox', { name: 'Medical reviewer' })).toBeEnabled();
   expect(screen.queryByRole('checkbox', { name: 'Student reviewer' })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Author' })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Editorial division'), { target: { value: 'Medicine' } });
-  fireEvent.change(screen.getByLabelText('Medicine section'), { target: { value: 'Medicine / Cardiology' } });
+  chooseSelectOption(screen.getByLabelText('Editorial division'), 'Medicine');
+  chooseSelectOption(screen.getByLabelText('Medicine section'), 'Cardiology');
   fireEvent.click(screen.getByRole('button', { name: 'Assign Sections' }));
   expect(await screen.findByText('Sections assigned.')).toBeVisible();
   expect(screen.getByText('Current editorial sections: Bacteria, Medicine / Cardiology')).toBeVisible();

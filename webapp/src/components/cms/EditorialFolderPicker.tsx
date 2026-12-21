@@ -1,7 +1,8 @@
 'use client';
 
+import { SelectField } from '@/components/ui/SelectField';
 import { useId, useRef, useState } from 'react';
-import { FormField, fieldStyles } from '@/components/ui/FormField';
+import { FormField } from '@/components/ui/FormField';
 import { editorialDivisions } from '@/lib/editorial-taxonomy';
 
 export default function EditorialFolderPicker({ disabled, sectionsOnly = false, onSelect }: {
@@ -10,7 +11,7 @@ export default function EditorialFolderPicker({ disabled, sectionsOnly = false, 
   onSelect: (division: string, section?: string) => void;
 }) {
   const id = useId();
-  const selectRef = useRef<HTMLSelectElement>(null);
+  const selectRef = useRef<HTMLButtonElement>(null);
   const [division, setDivision] = useState('');
   const options = division
     ? (editorialDivisions.get(division) ?? []).map(section => [`${division} / ${section}`, section] as const)
@@ -32,11 +33,8 @@ export default function EditorialFolderPicker({ disabled, sectionsOnly = false, 
   return (
     <div className="space-y-1">
       <FormField label={division ? `${division} section` : 'Editorial division'} htmlFor={id}>
-        <select ref={selectRef} id={id} className={fieldStyles} disabled={disabled} value=""
-          onChange={event => select(event.target.value)}>
-          <option value="" disabled>{division ? 'Select a section' : 'Select a division'}</option>
-          {options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+        <SelectField ref={selectRef} id={id} disabled={disabled} value="" onValueChange={select}
+          placeholder={division ? 'Select a section' : 'Select a division'} options={options} />
       </FormField>
       {division && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">

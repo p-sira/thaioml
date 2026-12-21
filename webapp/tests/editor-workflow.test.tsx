@@ -1,3 +1,4 @@
+import { chooseSelectOption } from './select-field-helpers';
 import { sampleMarkdown, mockCurrentUser } from './editor-fixtures';
 import '@testing-library/jest-dom';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -304,8 +305,12 @@ describe('Editor editorial workflow', () => {
     render(<Editor initialContent={source} initialSha="draft-sha" initialIsStaged filePath="editorial/test.md" isEditor currentUser={mockCurrentUser} />);
     fireEvent.click(screen.getByRole('button', { name: 'Metadata' }));
     fireEvent.click(screen.getByText('Record completed review'));
-    expect(screen.getByLabelText('Qualified reviewer')).toHaveValue('user_professor');
-    expect(screen.queryByRole('option', { name: /student/i })).not.toBeInTheDocument();
+    const reviewer = screen.getByLabelText('Qualified reviewer');
+    expect(reviewer).toHaveTextContent('Professor');
+    fireEvent.click(reviewer);
+    const reviewers = within(screen.getByRole('listbox'));
+    expect(reviewers.queryByRole('option', { name: /student/i })).not.toBeInTheDocument();
+    fireEvent.click(reviewers.getByRole('option', { name: 'Professor' }));
     const record = screen.getByRole('button', { name: 'Record review' });
     expect(record).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /received verbal or written confirmation from Professor/i }));
@@ -381,13 +386,15 @@ describe('Editor editorial workflow', () => {
     const controls = within(screen.getByRole('group', { name: 'Override stage' }));
     const destination = controls.getByRole('combobox', { name: 'Override destination' });
     expect(destination).toBeVisible();
+    fireEvent.click(destination);
+    const destinations = within(screen.getByRole('listbox'));
     for (const name of ['Accepted', 'Drafting', 'In review', 'Ready for editorial check', 'Published']) {
-      expect(controls.getByRole('option', { name })).toBeEnabled();
+      expect(destinations.getByRole('option', { name })).toBeVisible();
     }
     jest.mocked(githubActions.saveMarkdownFile).mockResolvedValueOnce({
       success: true, content: source.replace('review_status: pitch', 'review_status: drafting'), sha: 'overridden-sha',
     });
-    fireEvent.change(destination, { target: { value: 'drafting' } });
+    fireEvent.click(destinations.getByRole('option', { name: 'Drafting' }));
     fireEvent.click(controls.getByRole('button', { name: 'Apply override' }));
     await waitFor(() => expect(screen.getByText('Drafting', { selector: '[data-status]' })).toBeVisible());
     expect(githubActions.saveMarkdownFile).toHaveBeenCalledTimes(1);
@@ -406,8 +413,8 @@ describe('Editor editorial workflow', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
       const dialog = within(screen.getByRole('dialog', { name: 'Publish article' }));
       const weight = dialog.getByRole('combobox', { name: 'Significant contributions' });
-      expect(weight).toHaveValue('0');
-      fireEvent.change(weight, { target: { value: '3' } });
+      expect(weight).toHaveTextContent(/^0 ·/);
+      chooseSelectOption(weight, /^3 ·/);
       const confirm = dialog.getByRole('button', { name: 'Confirm and publish' });
       expect(confirm).toBeDisabled();
       fireEvent.change(dialog.getByRole('textbox', { name: 'Rationale' }), { target: { value: 'Substantial teaching across multiple areas.' } });

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { signerTitles, type SignerRank } from '@/lib/certificate-policy';
 import { Button } from '@/components/ui/Button';
-import { fieldStyles } from '@/components/ui/FormField';
+import { SelectField } from '@/components/ui/SelectField';
 import { approve, cosign, revoke } from './actions';
 
 type Props = { id: string; ranks: SignerRank[]; canRevoke?: boolean; first?: { input: unknown; token: string } };
@@ -37,11 +37,11 @@ export default function CertificateControls({ id, ranks, canRevoke, first }: Pro
 
   return <div className="space-y-3">
     {ranks.length > 0 && <form className="flex flex-wrap items-end gap-3" onSubmit={event => { event.preventDefault(); void submit(false); }}>
-      <label className="grid gap-1">Sign as
-        <select className={fieldStyles} value={rank} onChange={event => setRank(event.target.value as SignerRank)} disabled={pending}>
-          {ranks.map(value => <option key={value} value={value}>{signerTitles[value]}</option>)}
-        </select>
-      </label>
+      <div className="grid gap-1">
+        <label htmlFor="certificate-rank">Sign as</label>
+        <SelectField id="certificate-rank" value={rank} onValueChange={value => setRank(value as SignerRank)}
+          disabled={pending} options={ranks.map(value => [value, signerTitles[value]])} />
+      </div>
       <Button type="submit" disabled={pending}>{first ? 'Approve certificate' : 'Cosign and issue'}</Button>
       <Link href="/studio/certificates/signature" target="_blank" rel="noopener noreferrer" prefetch={false}
         className="text-sm text-accent underline">Signature settings (opens in a new tab)</Link>

@@ -1,5 +1,6 @@
 'use client';
 
+import { SelectField } from '@/components/ui/SelectField';
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type NodeViewProps } from '@tiptap/react';
 import { getMarkRange, type JSONContent, type Range } from '@tiptap/core';
@@ -162,12 +163,10 @@ export default function MarkerNoteEditor({ label, text, format, onChange, refere
           onMouseDown={event => event.preventDefault()} onClick={openLinkDialog}>
           <LinkIcon className="h-4 w-4" />
         </button>
-        <select aria-label="Insert citation" value="" disabled={!references.length}
-          className="max-w-full rounded border border-border bg-surface p-1 text-sm"
-          onChange={event => insertCitation(event.target.value)}>
-          <option value="" disabled>Insert citation</option>
-          {references.map(reference => <option key={reference.id} value={reference.id}>{reference.id} · {reference.text}</option>)}
-        </select>
+        <SelectField aria-label="Insert citation" placeholder="Insert citation" value=""
+          disabled={!references.length} compact onValueChange={insertCitation}
+          restoreFocusAfterSelection={() => { editor?.commands.focus(); }}
+          options={references.map(({ id, text }) => [id, `${id} · ${text}`])} />
       </div>
       <div className="relative mt-1" ref={editorContainerRef}>
         <CitationNumbers.Provider value={numbers}>

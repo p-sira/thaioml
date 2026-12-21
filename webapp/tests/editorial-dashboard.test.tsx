@@ -1,3 +1,4 @@
+import { chooseSelectOption } from './select-field-helpers';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DashboardClient from '@/app/studio/DashboardClient';
@@ -62,7 +63,7 @@ describe('Editorial dashboard', () => {
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: '' } });
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'published' } });
+    chooseSelectOption(screen.getByRole('combobox', { name: 'Article status' }), 'Published');
     expect(screen.getByRole('heading', { name: 'Asthma' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Glaucoma' })).not.toBeInTheDocument();
   });
@@ -305,7 +306,7 @@ describe('Editorial dashboard', () => {
     expect(screen.getByText('Showing 10 of 30 articles')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(screen.getAllByRole('article')).toHaveLength(20);
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'drafting' } });
+    chooseSelectOption(screen.getByRole('combobox', { name: 'Article status' }), 'Drafting');
     expect(screen.getAllByRole('article')).toHaveLength(10);
     fireEvent.change(screen.getByPlaceholderText('Search articles...'), { target: { value: 'Topic 1' } });
     expect(screen.getAllByRole('article')).toHaveLength(6);
@@ -326,7 +327,7 @@ describe('Editorial dashboard', () => {
     const first = dashboard();
     fireEvent.click(await screen.findByRole('button', { name: 'Medicine 25' }));
     fireEvent.click(screen.getByRole('button', { name: 'Other Drafts & Published Articles 25' }));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'drafting' } });
+    chooseSelectOption(screen.getByRole('combobox', { name: 'Article status' }), 'Drafting');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(screen.getAllByRole('article')).toHaveLength(20);
     const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -338,12 +339,12 @@ describe('Editorial dashboard', () => {
       const second = dashboard();
       await screen.findByRole('heading', { name: 'Topic 20' });
       expect(screen.getByRole('button', { name: 'Medicine 25' })).toHaveAttribute('aria-current', 'true');
-      expect(screen.getByRole('combobox')).toHaveValue('drafting');
+      expect(screen.getByRole('combobox', { name: 'Article status' })).toHaveTextContent('Drafting');
       expect(screen.getAllByRole('article')).toHaveLength(20);
       expect(scroll).toHaveBeenCalledWith({ top: 650, behavior: 'instant' });
       second.unmount();
       dashboard('user_other');
-      expect(screen.getByRole('combobox')).toHaveValue('all');
+      expect(screen.getByRole('combobox', { name: 'Article status' })).toHaveTextContent('All Statuses');
       expect(await screen.findByRole('button', { name: 'All articles 25' })).toHaveAttribute('aria-current', 'true');
       expect(screen.queryByRole('article')).not.toBeInTheDocument();
     } finally {
@@ -626,14 +627,14 @@ describe('Studio dashboard session cache', () => {
       .mockResolvedValueOnce(batch({ articles: [review], hubs: [], nextCursor: null }, revision, secondShard, 40));
     dashboard();
     await screen.findByRole('heading', { name: 'First topic' });
-    const filter = screen.getByRole('combobox');
-    fireEvent.change(filter, { target: { value: 'in_review' } });
+    const filter = screen.getByRole('combobox', { name: 'Article status' });
+    chooseSelectOption(filter, 'In review');
     await screen.findByRole('heading', { name: 'Second topic' });
     expect(screen.queryByRole('heading', { name: 'First topic' })).toBeNull();
     expect(fetchBatch.mock.lastCall).toEqual(['/api/studio/articles?status=in_review', {
       signal: expect.any(AbortSignal), headers: { 'X-Studio-Revision': revision, 'X-Studio-Skip': '0' },
     }]);
-    fireEvent.change(filter, { target: { value: 'all' } });
+    chooseSelectOption(filter, 'All Statuses');
     expect(screen.getByRole('heading', { name: 'First topic' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Load more' })).toBeVisible();
   });

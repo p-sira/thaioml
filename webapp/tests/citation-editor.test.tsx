@@ -1,3 +1,4 @@
+import { chooseSelectOption } from './select-field-helpers';
 import { noteEditor, setNoteText, source } from './citation-editor-fixtures';
 import '@testing-library/jest-dom';
 import { Editor as TiptapEditor } from '@tiptap/core';
@@ -113,8 +114,9 @@ describe('Citation editor integration', () => {
     await waitFor(() => expect(terminology.getByRole('button', { name: 'Insert link' })).toBeEnabled());
     fireEvent.click(terminology.getByRole('button', { name: 'Insert link' }));
     expect(within(note).getByText('Diabetes mellitus')).toHaveAttribute('href', 'snomed:73211009');
-    fireEvent.change(marker.getByRole('combobox', { name: 'Insert citation' }), { target: { value: 'b' } });
+    chooseSelectOption(marker.getByRole('combobox', { name: 'Insert citation' }), /^b ·/);
     expect(await within(note).findByText('[1]')).toBeInTheDocument();
+    await waitFor(() => expect(note).toHaveFocus());
     await act(async () => { fireEvent.click(marker.getByRole('button', { name: 'Save marker' })); });
     fireEvent.click(screen.getByRole('button', { name: /save to github/i }));
     await waitFor(() => expect(saveMarkdownFile).toHaveBeenCalledTimes(1));

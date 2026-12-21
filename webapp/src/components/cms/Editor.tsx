@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from "@/components/ui/SelectField";
 import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import type { Editor as TiptapEditor, Range } from "@tiptap/core";
 import { NodeSelection, Selection } from "@tiptap/pm/state";
@@ -146,7 +147,7 @@ import {
 } from "./extensions/ArticleDiff";
 import type { ArticleComparison } from "@/lib/article-comparison";
 import {
-  RevisionOptions,
+  revisionOptions,
   RevisionHistoryControls,
   revisionValue,
   useArticleRevisionHistory,
@@ -697,6 +698,13 @@ export default function Editor({
   const [saveConflict, setSaveConflict] = useState<
     "article_changed" | "publication_changed" | null
   >(null);
+  const comparisonOptions = [
+    ["published", "Last published"] as const,
+    ["reviewed", "Last reviewed"] as const,
+    ["saved", saveConflict ? "Last saved in this tab" : "Last saved"] as const,
+    ...(saveConflict ? [["latest", "Latest saved article"]] as const : []),
+    ...(revisionHistory.revisions.length ? [{ label: "Published versions", options: revisionOptions(revisionHistory.revisions) }] : []),
+  ];
   const [importOpen, setImportOpen] = useState(false);
   const [articleActionsOpen, setArticleActionsOpen] = useState(false);
   const [printDocument, setPrintDocument] = useState<ArticleDocument | null>(null);
@@ -2891,14 +2899,9 @@ export default function Editor({
             {workflow.override && (
               <div role="group" aria-label="Override stage" className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1 text-xs">
                 <span className="font-medium">Override stage</span>
-                <select aria-label="Override destination" value={overrideStatus}
-                  className="rounded border border-border bg-background p-1"
-                  onChange={(event) => setOverrideStatus(event.target.value as ArticleStatus | "")}>
-                  <option value="">Select stage</option>
-                  {ARTICLE_STATUSES.filter(([value]) => value !== workflow.status).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
+                <SelectField aria-label="Override destination" value={overrideStatus} compact
+                  onValueChange={(value) => setOverrideStatus(value as ArticleStatus | "")}
+                  options={[["", "Select stage"], ...ARTICLE_STATUSES.filter(([value]) => value !== workflow.status)]} />
                 <button type="button" className="rounded border border-border px-2 py-1 disabled:opacity-50"
                   disabled={workflowBusy || hasUnsavedChanges || !overrideStatus ||
                     (!declarationComplete && ["in_review", "approved", "published"].includes(overrideStatus))}
@@ -3450,47 +3453,18 @@ export default function Editor({
 
         {diffMode && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs border-b border-border bg-surface text-foreground-muted">
-            <label className="flex min-w-0 items-center gap-2">
-              Compare version
-              <select
-                value={diffTarget}
-                onChange={(event) =>
-                  void loadDiff(diffBase, event.target.value)
-                }
-                className="min-w-0 max-w-64 rounded-md border border-border bg-background px-2 py-1 text-foreground"
-              >
-                <option value="working">Working article</option>
-                <option value="published">Last published</option>
-                <option value="reviewed">Last reviewed</option>
-                <option value="saved">
-                  {saveConflict ? "Last saved in this tab" : "Last saved"}
-                </option>
-                {saveConflict && (
-                  <option value="latest">Latest saved article</option>
-                )}
-                <RevisionOptions revisions={revisionHistory.revisions} />
-              </select>
-            </label>
-            <label className="flex min-w-0 items-center gap-2">
-              Compare with
-              <select
-                value={diffBase}
-                onChange={(event) =>
-                  void loadDiff(event.target.value, diffTarget)
-                }
-                className="min-w-0 max-w-64 rounded-md border border-border bg-background px-2 py-1 text-foreground"
-              >
-                <option value="published">Last published</option>
-                <option value="reviewed">Last reviewed</option>
-                <option value="saved">
-                  {saveConflict ? "Last saved in this tab" : "Last saved"}
-                </option>
-                {saveConflict && (
-                  <option value="latest">Latest saved article</option>
-                )}
-                <RevisionOptions revisions={revisionHistory.revisions} />
-              </select>
-            </label>
+            <div className="flex min-w-0 items-center gap-2">
+              <label htmlFor="compare-version" className="shrink-0">Compare version</label>
+              <SelectField id="compare-version" value={diffTarget} compact
+                onValueChange={(value) => void loadDiff(diffBase, value)}
+                options={[["working", "Working article"], ...comparisonOptions]} />
+            </div>
+            <div className="flex min-w-0 items-center gap-2">
+              <label htmlFor="compare-with" className="shrink-0">Compare with</label>
+              <SelectField id="compare-with" value={diffBase} compact
+                onValueChange={(value) => void loadDiff(value, diffTarget)}
+                options={comparisonOptions} />
+            </div>
             {savedSha && <RevisionHistoryControls {...revisionHistory} />}
             <span>Read-only</span>
             <div
@@ -4269,21 +4243,10 @@ export default function Editor({
                 >
                   AI declaration
                 </label>
-                <select
-                  id="studio-ai-declaration"
-                  value={aiAssistanceDeclaration(frontmatter)}
+                <SelectField id="studio-ai-declaration" value={aiAssistanceDeclaration(frontmatter)}
                   disabled={!canEditContent || diffMode}
-                  onChange={(event) =>
-                    handleFrontmatterChange("ai_assistance", event.target.value)
-                  }
-                  className="w-full px-3 py-1.5 border border-border rounded-md bg-background text-foreground text-sm"
-                >
-                  {aiAssistanceValues.map((value) => (
-                    <option key={value} value={value}>
-                      {aiAssistanceLabels[value]}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(value) => handleFrontmatterChange("ai_assistance", value)}
+                  options={aiAssistanceValues.map((value) => [value, aiAssistanceLabels[value]])} />
                 <p className="mt-1 text-xs text-foreground-muted">
                   Declare AI contributions throughout article development before
                   submitting for review. Human authorship and independent review

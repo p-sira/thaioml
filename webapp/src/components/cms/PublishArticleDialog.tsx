@@ -1,5 +1,6 @@
 "use client";
 
+import { SelectField } from '@/components/ui/SelectField';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
@@ -32,16 +33,12 @@ export function PublishArticleDialog({ article, onClose, onConfirm }: {
         <p id="publication-word-count" className="text-foreground-muted">
           The saved revision has {words} readable body words. The default weight is {defaultWeight}.
         </p>
-        <label className="block space-y-1">
-          <span className="font-medium">Significant contributions</span>
-          <select data-dialog-focus required value={weight} onChange={event => setWeight(event.target.value)}
+        <div className="space-y-1">
+          <label htmlFor="publication-weight" className="block font-medium">Significant contributions</label>
+          <SelectField id="publication-weight" data-dialog-focus required value={weight} onValueChange={setWeight}
             aria-describedby="publication-word-count"
-            className="w-full rounded-md border border-border bg-background p-2">
-            {authorContributionLevels.map(level => (
-              <option key={level.weight} value={level.weight}>{level.weight} · {level.scope}</option>
-            ))}
-          </select>
-        </label>
+            options={authorContributionLevels.map(({ weight, scope }) => [String(weight), `${weight} · ${scope}`])} />
+        </div>
         {needsRationale && (
           <label className="block space-y-1">
             <span className="font-medium">Rationale</span>

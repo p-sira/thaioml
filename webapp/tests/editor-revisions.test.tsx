@@ -1,3 +1,4 @@
+import { chooseSelectOption } from './select-field-helpers';
 import { authorMarkdown, mockCurrentUser } from './editor-fixtures';
 import '@testing-library/jest-dom';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -65,7 +66,7 @@ describe('Editor revision and recovery', () => {
     expect(within(dialog).getByText('Revised artist')).toBeVisible();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
 
-    fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'saved' } });
+    chooseSelectOption(screen.getByLabelText('Compare version'), /^Last saved/);
     const historical = await screen.findByLabelText('Historical article comparison');
     await waitFor(() => expect(within(historical).getByRole('button', { name: 'Enlarge image and view credits: Unchanged figure' }).querySelector('img')).toHaveAttribute('src', image('c') + '?revision=saved%2Ftoken'));
     expect(within(historical).getByRole('button', { name: 'Enlarge revised image and view credits: Revised figure' }).querySelector('img')).toHaveAttribute('src', image('d') + '?revision=saved%2Ftoken');
@@ -111,10 +112,10 @@ describe('Editor revision and recovery', () => {
     toggleComparison();
     await screen.findByText('Added or changed');
     fireEvent.click(screen.getByRole('button', { name: 'Published versions' }));
-    await screen.findAllByRole('option', { name: 'Version 1 · 2026-12-01' });
-    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'version:1' } });
+    fireEvent.click(screen.getByLabelText('Compare with'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Version 1 · 2026-12-01' }));
     await waitFor(() => expect(live.querySelector('.article-diff-removed')).toHaveTextContent('Original'));
-    fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'version:2' } });
+    chooseSelectOption(screen.getByLabelText('Compare version'), /^Version 2 ·/);
     const historical = await screen.findByLabelText('Historical article comparison');
     await waitFor(() => expect(historical.querySelector('.article-diff-added')).toHaveTextContent('Updated'));
     expect(historical.querySelector('.article-diff-removed')).toHaveTextContent('Original');
@@ -146,7 +147,7 @@ describe('Editor revision and recovery', () => {
     const rich = () => container.querySelector('.ProseMirror')!;
     toggleComparison();
     expect(await screen.findByText('No changes in the rich-text body.')).toBeVisible();
-    expect(screen.getByLabelText('Compare with')).toHaveValue('published');
+    expect(screen.getByLabelText('Compare with')).toHaveTextContent('Last published');
     expect(rich()).toHaveAttribute('contenteditable', 'false');
     toggleComparison();
     expect(rich()).toHaveAttribute('contenteditable', 'true');
@@ -167,7 +168,7 @@ describe('Editor revision and recovery', () => {
     expect(screen.getByRole('button', { name: /save to github/i })).toBeDisabled();
     expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'reviewed' } });
+    chooseSelectOption(screen.getByLabelText('Compare with'), 'Last reviewed');
     expect(await screen.findByText('Reviewed 2026-12-10')).toBeVisible();
     expect(screen.getByText('No changes in the rich-text body.')).toBeVisible();
     expect(rich().querySelector('.article-diff-removed, .article-diff-added')).toBeNull();
@@ -180,8 +181,8 @@ describe('Editor revision and recovery', () => {
     expect(parseArticleDocument(jest.mocked(githubActions.saveMarkdownFile).mock.calls[0][1]).content).toBe(edited);
     toggleComparison();
     expect(await screen.findByText('Added or changed')).toBeVisible();
-    expect(screen.getByLabelText('Compare with')).toHaveValue('published');
-    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'reviewed' } });
+    expect(screen.getByLabelText('Compare with')).toHaveTextContent('Last published');
+    chooseSelectOption(screen.getByLabelText('Compare with'), 'Last reviewed');
     expect(await screen.findByText('Reviewed 2026-12-10')).toBeVisible();
     expect(githubActions.loadArticleComparison).toHaveBeenCalledTimes(2);
     expect(githubActions.loadArticleComparison).toHaveBeenNthCalledWith(1, 'editorial/test.md', 'published');
@@ -200,7 +201,7 @@ describe('Editor revision and recovery', () => {
     const backup = localStorage.getItem(browserDraftKeys()[0]);
 
     toggleComparison();
-    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
+    chooseSelectOption(screen.getByLabelText('Compare with'), /^Last saved/);
     const comparison = await screen.findByLabelText('Markdown comparison');
     const exit = screen.getByRole('button', { name: 'Exit comparison' });
     expect(exit).toBeVisible();
@@ -215,10 +216,10 @@ describe('Editor revision and recovery', () => {
     const rich = await screen.findByLabelText('Historical article comparison');
     await waitFor(() => expect(rich.querySelector('.article-diff-added')).toBeInTheDocument());
     expect(exit).toBeVisible();
-    expect(screen.getByLabelText('Compare with')).toHaveValue('saved');
+    expect(screen.getByLabelText('Compare with')).toHaveTextContent('Last saved');
     fireEvent.click(markdown);
     expect(await screen.findByLabelText('Markdown comparison')).toBeVisible();
-    fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'saved' } });
+    chooseSelectOption(screen.getByLabelText('Compare version'), /^Last saved/);
     expect(await screen.findByText('No changes in the Markdown body.')).toBeVisible();
     fireEvent.click(exit);
     expect(exit).not.toBeInTheDocument();
@@ -284,10 +285,10 @@ describe('Editor revision and recovery', () => {
     render(<Editor initialContent={authorMarkdown} initialSha="saved-sha" initialIsStaged filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     toggleComparison();
     expect(await screen.findByText('This article has no published revision.')).toBeVisible();
-    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'reviewed' } });
+    chooseSelectOption(screen.getByLabelText('Compare with'), 'Last reviewed');
     expect(await screen.findByText('This article has no recorded review.')).toBeVisible();
     expect(screen.queryByText('No changes in the rich-text body.')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'published' } });
+    chooseSelectOption(screen.getByLabelText('Compare with'), 'Last published');
     expect(await screen.findByText('This article has no published revision.')).toBeVisible();
     expect(githubActions.loadArticleComparison).toHaveBeenCalledTimes(1);
   });
@@ -310,7 +311,7 @@ describe('Editor revision and recovery', () => {
     };
     const compareSaved = () => {
       toggleComparison();
-      fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
+      chooseSelectOption(screen.getByLabelText('Compare with'), /^Last saved/);
     };
     editBody('Updated treatment.\n');
     compareSaved();
@@ -333,7 +334,7 @@ describe('Editor revision and recovery', () => {
   it('reports that a new article has no saved revision', () => {
     render(<Editor initialContent={authorMarkdown} filePath="editorial/test.md" isEditor isAuthor currentUser={mockCurrentUser} />);
     toggleComparison();
-    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
+    chooseSelectOption(screen.getByLabelText('Compare with'), /^Last saved/);
     expect(screen.getByText('This article has no saved revision.')).toBeVisible();
     expect(githubActions.loadArticleComparison).not.toHaveBeenCalled();
   });
@@ -426,7 +427,7 @@ describe('Editor revision and recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and publish' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }));
     expect(screen.getByRole('alert')).toHaveTextContent('The published article has changed');
-    expect(screen.getByLabelText('Compare with')).toHaveValue('published');
+    expect(screen.getByLabelText('Compare with')).toHaveTextContent('Last published');
     expect(githubActions.loadArticleComparison).toHaveBeenCalledWith('editorial/test.md', 'published');
     expect(jest.mocked(githubActions.moveMarkdownFile).mock.calls.map(call => call.slice(4))).toEqual([
       ['draft-sha', 'previous-publication', { override: false, authorContribution: { weight: 0 } }],
@@ -451,8 +452,8 @@ describe('Editor revision and recovery', () => {
     const backup = localStorage.getItem(browserDraftKeys()[0]);
     expect(JSON.parse(backup!)).toMatchObject({ baseSha: 'original', body: expect.stringContaining('Local treatment.') });
     fireEvent.click(review);
-    expect(screen.getByLabelText('Compare version')).toHaveValue('latest');
-    expect(screen.getByLabelText('Compare with')).toHaveValue('saved');
+    expect(screen.getByLabelText('Compare version')).toHaveTextContent('Latest saved article');
+    expect(screen.getByLabelText('Compare with')).toHaveTextContent('Last saved');
     const markdownComparison = await screen.findByLabelText('Markdown comparison');
     expect(markdownComparison.querySelector('.theme-highlight-emerald')).toHaveTextContent('Remote');
     expect(markdownComparison.querySelector('.theme-highlight-rose')).toHaveTextContent('Original');
@@ -464,8 +465,8 @@ describe('Editor revision and recovery', () => {
     expect(githubActions.loadArticleComparison).toHaveBeenCalledWith('editorial/test.md', 'latest');
     expect(screen.getByRole('button', { name: /save to github/i })).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'latest' } });
-    fireEvent.change(screen.getByLabelText('Compare version'), { target: { value: 'working' } });
+    chooseSelectOption(screen.getByLabelText('Compare with'), 'Latest saved article');
+    chooseSelectOption(screen.getByLabelText('Compare version'), 'Working article');
     await waitFor(() => expect(screen.getByLabelText('Historical article comparison').querySelector('.article-diff-added')).toHaveTextContent('Local'));
     expect(screen.getByLabelText('Historical article comparison').querySelector('.article-diff-removed')).toHaveTextContent('Remote');
     toggleComparison();
@@ -915,7 +916,7 @@ describe('Editor revision and recovery', () => {
     expect(JSON.parse(localStorage.getItem(browserDraftKeys()[0])!)).toMatchObject({ baseSha: 'new-revision', body: expect.stringContaining('Browser-only edit.') });
 
     toggleComparison();
-    fireEvent.change(screen.getByLabelText('Compare with'), { target: { value: 'saved' } });
+    chooseSelectOption(screen.getByLabelText('Compare with'), /^Last saved/);
     expect(container.querySelector('.article-diff-removed')).toHaveTextContent('New GitHub paragraph');
     expect(container.querySelector('.article-diff-added')).toHaveTextContent('Browser-only edit');
     toggleComparison();

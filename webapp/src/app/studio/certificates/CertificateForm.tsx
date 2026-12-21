@@ -1,5 +1,6 @@
 'use client';
 
+import { SelectField } from '@/components/ui/SelectField';
 import { needsReload, reloadMessage } from '@/lib/studio-version';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -72,27 +73,30 @@ export default function CertificateForm({ signingEnabled }: { signingEnabled: bo
           if (response.data) setReview({ result: response.data, input });
           setError(response.error || '');
         });
-      }} onChange={() => setReview(undefined)}>
-        <label className="grid w-full gap-1">Recipient
-          <select className={fieldStyles} name="recipient">
-            {search.recipients.map(user => <option key={user.id} value={user.id}>{user.name}{user.username ? ` (@${user.username})` : ''}</option>)}
-          </select>
-        </label>
-        <label className="grid w-full gap-1">Certificate
-          <select className={fieldStyles} value={type} onChange={event => setType(event.target.value as typeof type)}>
-            {Object.entries(certificateTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-        {scopes.length > 0 && <label className="grid w-full gap-1">Scope
-          <select key={type} name="scope" className={fieldStyles}>
-            {scopes.map(scope => <option key={scope}>{scope}</option>)}
-          </select>
-        </label>}
-        {type.startsWith('author_') && <label className="grid w-full gap-1">Tier
-          <select name="tier" className={fieldStyles}>
-            {Object.entries(certificateTiers).map(([value, tier]) => <option key={value} value={value}>{tier.label}</option>)}
-          </select>
-        </label>}
+      }}>
+        <div className="grid w-full gap-1">
+          <label htmlFor="certificate-recipient">Recipient</label>
+          <SelectField id="certificate-recipient" name="recipient" defaultValue={search.recipients[0].id}
+            onValueChange={() => setReview(undefined)}
+            options={search.recipients.map(({ id, name, username }) => [id, username ? `${name} (@${username})` : name])} />
+        </div>
+        <div className="grid w-full gap-1">
+          <label htmlFor="certificate-type">Certificate</label>
+          <SelectField id="certificate-type" value={type}
+            onValueChange={value => { setType(value as typeof type); setReview(undefined); }}
+            options={Object.entries(certificateTypes)} />
+        </div>
+        {scopes.length > 0 && <div className="grid w-full gap-1">
+          <label htmlFor="certificate-scope">Scope</label>
+          <SelectField key={type} id="certificate-scope" name="scope" defaultValue={scopes[0]}
+            onValueChange={() => setReview(undefined)} options={scopes.map(scope => [scope, scope])} />
+        </div>}
+        {type.startsWith('author_') && <div className="grid w-full gap-1">
+          <label htmlFor="certificate-tier">Tier</label>
+          <SelectField id="certificate-tier" name="tier" defaultValue={Object.keys(certificateTiers)[0]}
+            onValueChange={() => setReview(undefined)}
+            options={Object.entries(certificateTiers).map(([value, tier]) => [value, tier.label])} />
+        </div>}
         <Button type="submit" disabled={pending}>Preview certificate</Button>
       </form> : <p>No matching recipients.</p>)}
       {review && <section className="space-y-4 rounded-lg border border-border p-5">
