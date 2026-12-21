@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from 'fumadocs-ui/components/ui/popover';
 import { ChevronDown } from 'lucide-react';
+import { z } from 'zod';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { getSnomedSuggestion, type SnomedCandidate } from '@/app/actions/medical';
 import { needsReload, requestStudioReload, studioChanged } from '@/lib/studio-version';
+import { conceptId } from '@/lib/terminology';
 import SnomedCandidateList, { SnomedCandidateLabel } from './SnomedCandidateList';
 import { markSnomedRequest } from './useSnomedWarmup';
 
@@ -18,7 +20,19 @@ export interface TermMappingFields {
   error?: string;
 }
 
+export const termSearchSnapshot = z.object({
+  query: z.string(),
+  candidates: z.array(z.object({ id: z.string().refine(id => conceptId(id) === id), term: z.string(), fsn: z.string() })),
+  selectedId: z.string().nullable(),
+  useCurrent: z.boolean(),
+  selection: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]).optional(),
+});
+
+export type TermSearchSnapshot = z.infer<typeof termSearchSnapshot>;
+
 interface TermSearchProps {
+  initialSearch?: TermSearchSnapshot;
+  searchSnapshotRef?: RefObject<TermSearchSnapshot | null>;
   onInsert: (id: string, term: string) => void;
   onClose: () => void;
 }
@@ -34,7 +48,7 @@ export default function TermSearchDialog(props: TermSearchProps) {
 }
 
 export function TermSearchForm({
-  onInsert, onClose, onRemove, mapping, current, initialQuery = '', submitLabel, autoFocus = true, candidateDropdown = false,
+  onInsert, onClose, onRemove, mapping, current, initialSearch, searchSnapshotRef, initialQuery = '', submitLabel, autoFocus = true, candidateDropdown = false,
 }: TermSearchProps & {
   onRemove?: () => void;
   mapping?: TermMappingFields;
@@ -45,16 +59,31 @@ export function TermSearchForm({
   candidateDropdown?: boolean;
 }) {
   const focusPhrase = autoFocus && Boolean(mapping?.onChange) && !initialQuery;
-  const [query, setQuery] = useState(initialQuery);
-  const [candidates, setCandidates] = useState<SnomedCandidate[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState(initialSearch?.query ?? initialQuery);
+  const [candidates, setCandidates] = useState<SnomedCandidate[]>(initialSearch?.candidates ?? []);
+  const [selectedId, setSelectedId] = useState<string | null>(initialSearch?.selectedId ?? null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [useCurrent, setUseCurrent] = useState(Boolean(current));
+  const [useCurrent, setUseCurrent] = useState(initialSearch?.useCurrent ?? Boolean(current));
   const selected = candidates.find(candidate => candidate.id === selectedId);
   const result = selected ?? (useCurrent ? current : undefined);
   const [isSearching, setIsSearching] = useState(false);
   const busy = isSearching;
   const [error, setError] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => {
+    if (initialSearch?.selection) inputRef.current?.setSelectionRange(...initialSearch.selection);
+  }, [initialSearch]);
+
+  useLayoutEffect(() => {
+    if (!searchSnapshotRef) return;
+    const input = inputRef.current;
+    const selection = input && input.selectionStart !== null && input.selectionEnd !== null
+      ? [input.selectionStart, input.selectionEnd] as [number, number]
+      : undefined;
+    searchSnapshotRef.current = { query, candidates, selectedId, useCurrent, selection };
+    return () => { searchSnapshotRef.current = null; };
+  }, [searchSnapshotRef, query, candidates, selectedId, useCurrent]);
 
   function changeQuery(value: string) {
     setDropdownOpen(false);
@@ -87,7 +116,9 @@ export function TermSearchForm({
     } catch (error) {
       if (needsReload(error) || await studioChanged()) {
         requestStudioReload();
-        setError('Studio has updated. Close this dialog and use Studio’s reload prompt to continue searching.');
+        setError(searchSnapshotRef
+          ? 'Studio has updated. Pause editing to let Studio reload and reopen this search.'
+          : 'Studio has updated. Close this dialog and use Studio’s reload prompt to continue searching.');
       } else {
         setError('SNOMED CT search failed. Try another term or try again later.');
       }
@@ -97,7 +128,7 @@ export function TermSearchForm({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-studio-resumable={searchSnapshotRef ? '' : undefined} data-studio-pending={busy ? '' : undefined}>
       {mapping && <div className="space-y-2">
         <label htmlFor="term-mapping-phrase" className="block text-xs font-medium">Text to link</label>
         <input id="term-mapping-phrase" data-dialog-focus={focusPhrase ? true : undefined} value={mapping.phrase}
@@ -120,7 +151,14 @@ export function TermSearchForm({
       }} className="space-y-2">
         <label htmlFor="term-search-input" className="block text-xs font-medium">Medical term or SNOMED CT ID</label>
         <div className="flex gap-2">
-          <input id="term-search-input" data-dialog-focus={autoFocus && !focusPhrase ? true : undefined} value={query} disabled={busy}
+          <input ref={inputRef} id="term-search-input"
+            onSelect={event => {
+              const input = event.currentTarget;
+              if (searchSnapshotRef?.current && input.selectionStart !== null && input.selectionEnd !== null) {
+                searchSnapshotRef.current.selection = [input.selectionStart, input.selectionEnd];
+              }
+            }}
+            data-dialog-focus={autoFocus && !focusPhrase ? true : undefined} value={query} disabled={busy}
             onChange={event => changeQuery(event.target.value)}
             className="min-w-0 flex-1 rounded border border-border bg-background p-2" />
           <button type="submit" disabled={busy || !query.trim()} className="rounded bg-foreground text-background px-3 disabled:opacity-50">{busy ? 'Searching…' : 'Search'}</button>

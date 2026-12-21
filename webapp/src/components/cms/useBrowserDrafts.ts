@@ -145,5 +145,7 @@ export function useBrowserDrafts(userId: string | null, path: string, baseSha: s
     }
   }
 
-  return { drafts, verifyBackup, backupFailed, markRestored, discard, saved };
+  return { drafts, verifyBackup, backupFailed, markRestored, discard, saved,
+    verifiedDraft: () => verifyBackup() ? { key: activeKey.current!, value: activeValue.current! } : null,
+  };
 }

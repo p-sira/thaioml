@@ -4,10 +4,12 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import Editor from '@/components/cms/Editor';
 import * as githubActions from '@/app/actions/github';
 import { EditorView } from '@codemirror/view';
+import { historyField, isolateHistory, undo as undoMarkdown, redo as redoMarkdown } from '@codemirror/commands';
+import { closeHistory, redo, undo } from '@tiptap/pm/history';
 import type { Editor as TiptapEditor } from '@tiptap/core';
 import { parseArticleDocument, stringifyArticleDocument } from '@/lib/article-document';
 import { prepareEditorialDocument } from '@/lib/editorial-review';
-import { reloadMessage } from '@/lib/studio-version';
+import { reloadEvent, reloadMessage } from '@/lib/studio-version';
 import { mediaPath } from '@/lib/article-media';
 import { formatImageAttribution } from '@/lib/image-attribution';
 
@@ -614,6 +616,108 @@ describe('Editor revision and recovery', () => {
     } finally {
       global.fetch = originalFetch;
       delete process.env.NEXT_PUBLIC_STUDIO_BUILD;
+    }
+  });
+
+  it.each([
+    ['rich text', 'same revision'],
+    ['Markdown', 'same revision'],
+    ['rich text', 'new Git revision'],
+    ['Markdown', 'invalid history'],
+  ])('resumes %s after a deployment with %s', async (mode, scenario) => {
+    const props = { initialContent: authorMarkdown, initialSha: 'original', filePath: 'editorial/test.md', isEditor: true, isAuthor: true, currentUser: mockCurrentUser };
+    const key = `thaioml.studio.resume.${mockCurrentUser.id}.editorial%2Ftest.md`;
+    const first = render(<Editor {...props} />);
+    const rich = (root: HTMLElement) => (root.querySelector('.ProseMirror') as HTMLElement & { editor: TiptapEditor }).editor;
+    const markdown = () => EditorView.findFromDOM(screen.getByLabelText('Article Markdown'))!;
+    if (mode === 'Markdown') {
+      fireEvent.click(screen.getByRole('button', { name: 'Markdown' }));
+      const view = markdown();
+      act(() => {
+        for (const insert of [' edit-one', ' edit-two']) {
+          view.dispatch({ changes: { from: view.state.doc.length, insert }, annotations: isolateHistory.of('full') });
+        }
+        undoMarkdown(view);
+        view.dispatch({ selection: { anchor: 3, head: 7 } });
+      });
+      view.scrollDOM.scrollTop = 42;
+    } else {
+      const editor = rich(first.container);
+      act(() => {
+        for (const insert of [' edit-one', ' edit-two']) {
+          editor.view.dispatch(closeHistory(editor.state.tr).insertText(insert, 2));
+        }
+        undo(editor.state, editor.view.dispatch);
+        editor.commands.setTextSelection({ from: 3, to: 7 });
+      });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Insert / Edit Link' })[0]);
+      fireEvent.change(screen.getByLabelText('Medical term or SNOMED CT ID'), { target: { value: 'Hypertension' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      await screen.findByRole('button', { name: /Hypertension \(disorder\)/ });
+    }
+    jest.useFakeTimers();
+    const consoleError = console.error;
+    const errors = jest.spyOn(console, 'error').mockImplementation((...args) => {
+      // jsdom keeps the page mounted after location.reload().
+      if (!String(args[0]).includes('Not implemented: navigation')) consoleError(...args);
+    });
+    try {
+      fireEvent.compositionStart(document.body);
+      act(() => window.dispatchEvent(new Event(reloadEvent)));
+      act(() => jest.advanceTimersByTime(16_000));
+      expect(sessionStorage.getItem(key)).toBeNull();
+      fireEvent.compositionEnd(document.body);
+      act(() => jest.advanceTimersByTime(16_000));
+      expect(sessionStorage.getItem(key)).toBeTruthy();
+      first.unmount();
+      if (scenario === 'invalid history') {
+        const snapshot = JSON.parse(sessionStorage.getItem(key)!);
+        snapshot.raw.state.history = { done: null, undone: [] };
+        sessionStorage.setItem(key, JSON.stringify(snapshot));
+      }
+      const second = render(<Editor {...props} initialSha={scenario === 'new Git revision' ? 'new' : props.initialSha} />);
+      await act(async () => jest.advanceTimersByTimeAsync(30));
+      act(() => jest.advanceTimersByTime(30));
+      expect(sessionStorage.getItem(key)).toBeNull();
+      if (scenario === 'new Git revision') {
+        expect(screen.getByRole('dialog', { name: 'Recover unsaved edits' })).toHaveTextContent('GitHub has changed');
+        expect(rich(second.container).state.doc.textContent).not.toContain(' edit-one');
+        return;
+      }
+      expect(screen.queryByRole('dialog', { name: 'Recover unsaved edits' })).not.toBeInTheDocument();
+      if (scenario === 'invalid history') {
+        expect(markdown().state.doc.toString()).toContain(' edit-one');
+        expect(screen.getByText(/Markdown undo and redo history could not be restored/)).toBeVisible();
+        return;
+      }
+      if (mode === 'Markdown') {
+        const view = markdown();
+        expect(view.state.selection.main).toMatchObject({ anchor: 3, head: 7 });
+        expect(view.scrollDOM.scrollTop).toBe(42);
+        expect(view.state.toJSON({ history: historyField }).doc).toContain(' edit-one');
+        act(() => { expect(undoMarkdown(view)).toBe(true); });
+        expect(view.state.doc.toString()).not.toContain(' edit-one');
+        act(() => { expect(redoMarkdown(view)).toBe(true); expect(redoMarkdown(view)).toBe(true); });
+        expect(view.state.doc.toString()).toContain(' edit-one edit-two');
+      } else {
+        const editor = rich(second.container);
+        expect(screen.getByLabelText('Medical term or SNOMED CT ID')).toHaveValue('Hypertension');
+        expect(screen.getByRole('button', { name: 'Save link' })).toBeEnabled();
+        expect(editor.state.selection).toMatchObject({ from: 3, to: 7 });
+        act(() => { expect(undo(editor.state, editor.view.dispatch)).toBe(true); });
+        expect(editor.state.doc.textContent).not.toContain(' edit-one');
+        act(() => {
+          expect(redo(editor.state, editor.view.dispatch)).toBe(true);
+          expect(redo(editor.state, editor.view.dispatch)).toBe(true);
+        });
+        expect(editor.state.doc.textContent).toContain(' edit-two');
+      }
+      expect(githubActions.saveMarkdownFile).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+      jest.useRealTimers();
+      sessionStorage.removeItem(key);
+      sessionStorage.removeItem('thaioml.studio.lastAutoReload');
     }
   });
 

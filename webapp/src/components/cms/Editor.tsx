@@ -2,7 +2,7 @@
 
 import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import type { Editor as TiptapEditor, Range } from "@tiptap/core";
-import { NodeSelection } from "@tiptap/pm/state";
+import { NodeSelection, Selection } from "@tiptap/pm/state";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
 import { SymbolInput } from "./extensions/SymbolInput";
@@ -13,6 +13,8 @@ import {
   editableFrontmatter,
 } from "./editable-frontmatter";
 import { Transaction } from "@codemirror/state";
+import { historyField } from "@codemirror/commands";
+import { captureRichHistory, restoreRichHistory } from "./editor-reload-history";
 import { EditorView as MarkdownEditorView } from "@codemirror/view";
 import { markdownScrollOffset, restoreRichScroll, scrollWithinPane } from "./editor-scroll";
 import BrowserDraftRecovery from "./BrowserDraftRecovery";
@@ -86,7 +88,7 @@ import UserAutocomplete from "./UserAutocomplete";
 import { reviewQualificationLabel } from "@/lib/user-profile";
 import ReviewConfirmation from "./ReviewConfirmation";
 import CommentsSidebar from "./comments/CommentsSidebar";
-import LinkDialog from "./LinkDialog";
+import LinkDialog, { type LinkDialogSnapshot } from "./LinkDialog";
 import { MessageDialog, Modal } from "@/components/ui/Modal";
 import { PublishArticleDialog } from "./PublishArticleDialog";
 import type { ArticlePublicationOptions } from "@/lib/author-contribution";
@@ -112,7 +114,7 @@ import MarkerNoteEditor, { MarkerNotePreview } from "./MarkerNoteEditor";
 import InlineFormatButtons from "./InlineFormatButtons";
 import { articleInfoKind, articleInfoMarkers, type ArticleInfoKind } from "@/lib/article-info";
 import ReferencesPanel from "./ReferencesPanel";
-import TermSearchDialog from "./TermSearchDialog";
+import TermSearchDialog, { termSearchSnapshot, type TermSearchSnapshot } from "./TermSearchDialog";
 import SynonymEditor from "./SynonymEditor";
 import {
   articleSynonyms,
@@ -763,6 +765,40 @@ export default function Editor({
     inline?: { initialUrl: string; selectedText?: string; pos?: number };
     mapping?: { phrase: string; adding: boolean; matchCase?: boolean };
   } | null>(null);
+  const searchSnapshotRef = useRef<TermSearchSnapshot | null>(null);
+  const dialogSnapshotRef = useRef<LinkDialogSnapshot | null>(null);
+  type ReloadState = {
+    version: 1;
+    sha: string;
+    draft: { key: string; value: string } | null;
+    rich: {
+      body: string;
+      doc: unknown;
+      selection: unknown;
+      marks: unknown[] | null;
+      history: ReturnType<typeof captureRichHistory>;
+    };
+    raw?: { state: unknown; scrollTop: number; focused: boolean };
+    scrollTop: number;
+    focused: boolean;
+    advanced: boolean;
+    preview: boolean;
+    search: TermSearchSnapshot | null;
+    term: number | null;
+    link: typeof linkDialog;
+    dialog: LinkDialogSnapshot | null;
+  };
+  const [resumed, setResumed] = useState<ReloadState | null>(null);
+  const [resumeWarning, setResumeWarning] = useState("");
+  const resumeChecked = useRef(false);
+  const [resumeRaw, setResumeRaw] = useState<ReloadState["raw"]>();
+  const reloadKey = currentUser && normalizedUser.id !== "usr_anon"
+    ? `thaioml.studio.resume.${encodeURIComponent(normalizedUser.id)}.${encodeURIComponent(filePath)}`
+    : null;
+  function closeLinkDialog() {
+    setResumed(null);
+    setLinkDialog(null);
+  }
   const mappingDialog = linkDialog?.mapping;
 
   // Container ref for click-to-focus and scroll synchronization
@@ -1210,6 +1246,123 @@ export default function Editor({
     Boolean(editor) && hasUnsavedChanges && savedDocument.data.review_status !== "published",
   );
 
+  const recoverReload = useEffectEvent(() => {
+    if (!editor || !reloadKey || resumeChecked.current) return;
+    resumeChecked.current = true;
+    try {
+      const value = sessionStorage.getItem(reloadKey);
+      if (!value) return;
+      sessionStorage.removeItem(reloadKey);
+      const saved: ReloadState = JSON.parse(value);
+      if (saved.version !== 1 || saved.sha !== savedSha || !canEditBody) {
+        if (saved.draft) setResumeWarning("Studio reopened the saved article. Check Browser drafts for your unsaved edits.");
+        return;
+      }
+      if (!saved.rich || typeof saved.rich.body !== "string" || !Number.isFinite(saved.scrollTop)) {
+        throw new Error("Invalid editor session");
+      }
+      const draft = saved.draft && browserDrafts.drafts.find(entry =>
+        entry.key === saved.draft?.key && entry.value === saved.draft.value && entry.baseSha === savedSha);
+      if (saved.draft && !draft) throw new Error("The browser draft changed");
+      if (draft && !restoreBrowserDraft(draft, Boolean(saved.raw), saved.raw ? saved.rich.body : undefined)) {
+        throw new Error("The browser draft could not be restored");
+      }
+
+      if (saved.raw) {
+        setResumeRaw(saved.raw);
+        if (!draft) setRawMarkdown(rawMarkdownBody(body));
+      }
+      setAdvancedMarkdown(Boolean(saved.raw && saved.advanced));
+      setPreviewMode(Boolean(saved.preview));
+      let matches = false;
+      try {
+        matches = editor.state.doc.eq(editor.schema.nodeFromJSON(saved.rich.doc));
+        if (!matches) throw new Error("The editor document changed");
+        editor.view.updateState(restoreRichHistory(editor.state, saved.rich.history));
+        updateSnomedMappings(editor, matcher);
+      } catch {
+        setResumeWarning("Studio reopened your article. Some undo and redo history could not be restored.");
+      }
+      if (matches) {
+        try {
+          editor.view.dispatch(editor.state.tr
+            .setSelection(Selection.fromJSON(editor.state.doc, saved.rich.selection))
+            .setStoredMarks(saved.rich.marks?.map(mark => editor.schema.markFromJSON(mark)) ?? null));
+          const position = saved.term ?? saved.link?.inline?.pos;
+          if (position !== undefined && (!Number.isInteger(position) || position < 0 || position > editor.state.doc.content.size)) {
+            throw new Error("The search position changed");
+          }
+          if (saved.link || saved.term !== null) {
+            const search = termSearchSnapshot.nullable().safeParse(saved.search);
+            if (!search.success) throw new Error("Invalid terminology search");
+            setResumed({ ...saved, search: search.data });
+            setLinkDialog(saved.link);
+            termPosition.current = saved.term;
+            setTermSearchOpen(saved.term !== null);
+          }
+        } catch {
+          setResumeWarning("Studio reopened your article. The cursor or search could not be restored.");
+        }
+      }
+      requestAnimationFrame(() => {
+        if (editor.isDestroyed) return;
+        if (!saved.raw && saved.focused && !saved.search && !saved.preview) {
+          editor.view.dom.focus({ preventScroll: true });
+        }
+        if (editorScrollRef.current) editorScrollRef.current.scrollTop = saved.scrollTop;
+      });
+    } catch {
+      setResumeWarning("Studio could not resume editing automatically. Check Browser drafts for your unsaved edits.");
+    }
+  });
+
+  useLayoutEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (active) recoverReload();
+    });
+    return () => { active = false; };
+  }, [editor, reloadKey]);
+
+  function prepareResume() {
+    if (!editor || !reloadKey || !savedSha || !canEditBody || editor.view.composing) return false;
+    const view = markdownViewRef.current;
+    if (view?.composing || (rawMode && !view)) return false;
+    if ((termSearchOpen || linkDialog) && !searchSnapshotRef.current) return false;
+    const draft = hasUnsavedChanges ? browserDrafts.verifiedDraft() : null;
+    if (hasUnsavedChanges && !draft) return false;
+
+    try {
+      // Detect live edits that React has yet to back up.
+      if (view ? view.state.doc.toString() !== rawMarkdown?.text : getEditorMarkdown(editor) !== editorMarkdown) return false;
+      const snapshot: ReloadState = {
+        version: 1,
+        sha: savedSha,
+        draft,
+        rich: {
+          body: richBody,
+          doc: editor.state.doc.toJSON(),
+          selection: editor.state.selection.toJSON(),
+          marks: editor.state.storedMarks?.map(mark => mark.toJSON()) ?? null,
+          history: captureRichHistory(editor.state),
+        },
+        raw: view ? { state: view.state.toJSON({ history: historyField }), scrollTop: view.scrollDOM.scrollTop, focused: view.hasFocus } : undefined,
+        scrollTop: editorScrollRef.current?.scrollTop ?? 0,
+        focused: editor.isFocused,
+        advanced: advancedMarkdown,
+        preview: previewMode,
+        search: searchSnapshotRef.current,
+        term: termSearchOpen ? termPosition.current : null,
+        link: linkDialog,
+        dialog: dialogSnapshotRef.current,
+      };
+      sessionStorage.setItem(reloadKey, JSON.stringify(snapshot));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   const saveFromShortcut = useEffectEvent(() => {
     void handleSave();
   });
@@ -1242,7 +1395,7 @@ export default function Editor({
       </p>
     );
 
-  function applyWorkingDocument({ data, content }: ArticleDocument) {
+  function applyWorkingDocument({ data, content }: ArticleDocument, restoreRaw = rawMode, hiddenRichBody?: string) {
     if (!editor) throw new Error("The article editor is still loading.");
     // Imported and recovered edits use the current saved editorial state.
     const retainedFields = [
@@ -1263,13 +1416,15 @@ export default function Editor({
       else delete data[key];
     }
     const restoredBody = stripArticleTitle(content, data.title);
-    validateTreatmentDetailsSource(editor, restoredBody, data.references);
-    if (rawMode) {
+    if (!restoreRaw || hiddenRichBody === undefined) validateTreatmentDetailsSource(editor, restoredBody, data.references);
+    if (restoreRaw) {
       setRawMarkdown(rawMarkdownBody(restoredBody));
-    } else {
-      editor.commands.setContent(restoredBody);
+    }
+    if (!restoreRaw || hiddenRichBody !== undefined) {
+      const rich = hiddenRichBody ?? restoredBody;
+      editor.commands.setContent(rich);
       setBodySnapshot({
-        body: restoredBody,
+        body: rich,
         editorMarkdown: getEditorMarkdown(editor),
       });
       setCitationGroups(editorEvidenceGroups(editor.state.doc));
@@ -1285,7 +1440,7 @@ export default function Editor({
     setSaveError("");
   }
 
-  function restoreBrowserDraft(draft: BrowserDraft) {
+  function restoreBrowserDraft(draft: BrowserDraft, restoreRaw = rawMode, hiddenRichBody?: string) {
     if (
       isSaving ||
       isLinking ||
@@ -1305,8 +1460,9 @@ export default function Editor({
           stripArticleCommentMarks(draft.body) !== stripArticleCommentMarks(body))) {
         throw new Error("The saved article is read-only.");
       }
-      applyWorkingDocument({ data, content: draft.body });
+      applyWorkingDocument({ data, content: draft.body }, restoreRaw, hiddenRichBody);
       browserDrafts.markRestored(draft);
+      return true;
     } catch {
       setSaveError(
         "Studio could not restore this browser draft. Open its Markdown to copy your edits.",
@@ -1518,6 +1674,7 @@ export default function Editor({
         }
         pendingRichScroll.current = { source: rawMarkdown.text, offset };
         setRawMarkdown(null);
+        setResumeRaw(undefined);
         setAdvancedMarkdown(false);
       } else {
         if (richBodyChanged) {
@@ -2561,7 +2718,7 @@ export default function Editor({
     const pos = linkDialog?.inline?.pos;
     if (pos !== undefined) chain.setTextSelection(pos);
     const applied = chain.extendMarkRange("link").setLink({ href }).focus().run();
-    if (applied) setLinkDialog(null);
+    if (applied) closeLinkDialog();
     return applied;
   };
 
@@ -2571,7 +2728,7 @@ export default function Editor({
     const pos = linkDialog?.inline?.pos;
     if (pos !== undefined) chain.setTextSelection(pos);
     chain.extendMarkRange("link").unsetLink().focus().run();
-    setLinkDialog(null);
+    closeLinkDialog();
   };
 
   const handleInsertConceptLink = (id: string, term: string) => {
@@ -2590,7 +2747,7 @@ export default function Editor({
         marks: [{ type: "link", attrs: { href } }],
       })
       .run();
-    setLinkDialog(null);
+    closeLinkDialog();
   };
 
   const handleSaveMapping = (id: string, term: string) => {
@@ -2602,7 +2759,7 @@ export default function Editor({
         [mappingPhrase]: mappingTarget(term ? `${id} | ${term}` : id, matchCase),
       },
     }));
-    setLinkDialog(null);
+    closeLinkDialog();
   };
 
   // Word count & character count calculations
@@ -2623,9 +2780,10 @@ export default function Editor({
         inert={isOverlayOpen}
       >
         <StudioReload
-          busy={isSaving || isLinking || isSuggesting}
+          busy={isSaving || isLinking || isSuggesting || Boolean(commentSaveRetry)}
+          prepareResume={canEditBody ? prepareResume : undefined}
           dirty={hasUnsavedChanges}
-          hold={Boolean(hasMetadataDraft || pendingComment || infoDialog || linkDialog || importOpen || mediaOpen || messageDialog || saveError || diffMode)}
+          hold={Boolean(hasMetadataDraft || pendingComment || infoDialog || importOpen || mediaOpen || messageDialog || saveError || diffMode)}
           backupFailed={browserDrafts.backupFailed}
           verifyBackup={browserDrafts.verifyBackup}
           download={() => {
@@ -2637,6 +2795,7 @@ export default function Editor({
             setTimeout(() => URL.revokeObjectURL(link.href), 1000);
           }}
         />
+        {resumeWarning && <p role="status" className="px-3 py-2 text-sm">{resumeWarning}</p>}
         {(saveError || (commentSaveRetry && !saveConflict)) && (
           <div className="p-3">
             {saveError && <p role="alert" className="text-red-600 whitespace-pre-line">{saveError}</p>}
@@ -3659,6 +3818,8 @@ export default function Editor({
             <RawMarkdownEditor
               value={rawMarkdown.text}
               initialScrollOffset={rawMarkdown.scrollOffset}
+              resume={resumeRaw}
+              onResumeFailure={() => setResumeWarning("Studio restored the article. Markdown undo and redo history could not be restored.")}
               onViewChange={onMarkdownViewChange}
               hidden={
                 previewMode || diffMode || frontmatter.review_status === "pitch"
@@ -3769,7 +3930,10 @@ export default function Editor({
         )}
         {termSearchOpen && (
           <TermSearchDialog
+            initialSearch={resumed?.search ?? undefined}
+            searchSnapshotRef={searchSnapshotRef}
             onClose={() => {
+              setResumed(null);
               setTermSearchOpen(false);
               termPosition.current = null;
               editor.commands.focus();
@@ -3793,6 +3957,7 @@ export default function Editor({
                   .run();
               }
               termPosition.current = null;
+              setResumed(null);
               setTermSearchOpen(false);
             }}
           />
@@ -4472,6 +4637,10 @@ export default function Editor({
       )}
       {linkDialog && (
         <LinkDialog
+          initialSearch={resumed?.search ?? undefined}
+          initialDialog={resumed?.dialog ?? undefined}
+          searchSnapshotRef={searchSnapshotRef}
+          dialogSnapshotRef={dialogSnapshotRef}
           inline={linkDialog.inline && {
             initialUrl: linkDialog.inline.initialUrl,
             selectedText: linkDialog.inline.selectedText,
@@ -4495,7 +4664,7 @@ export default function Editor({
               : undefined,
             onSave: handleSaveMapping,
           }}
-          onClose={() => setLinkDialog(null)}
+          onClose={closeLinkDialog}
         />
       )}
     </div>

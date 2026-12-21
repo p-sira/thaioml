@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyField, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { tags } from '@lezer/highlight';
@@ -36,23 +36,24 @@ function editingAccess(editable: boolean) {
   ];
 }
 
-export default function RawMarkdownEditor({ value, editable, onChange, hidden = false, initialScrollOffset = 0, onViewChange }: {
+export default function RawMarkdownEditor({ value, editable, onChange, hidden = false, initialScrollOffset = 0, resume, onResumeFailure, onViewChange }: {
   value: string;
   editable: boolean;
   onChange: (value: string) => void;
   hidden?: boolean;
   initialScrollOffset?: number;
+  resume?: { state: unknown; scrollTop: number; focused: boolean };
+  onResumeFailure?: () => void;
   onViewChange?: (view: EditorView | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const access = useRef(new Compartment());
-  const initial = useRef({ value, editable, initialScrollOffset });
+  const initial = useRef({ value, editable, initialScrollOffset, resume, onResumeFailure });
 
   useLayoutEffect(() => {
     if (!host.current) return;
-    const instance = new EditorView({
-      parent: host.current,
+    const config = {
       doc: initial.current.value,
       scrollTo: initial.current.initialScrollOffset > 0 ? EditorView.scrollIntoView(initial.current.initialScrollOffset, { y: 'start', yMargin: 0 }) : undefined,
       extensions: [
@@ -80,10 +81,26 @@ export default function RawMarkdownEditor({ value, editable, onChange, hidden = 
           }
         }),
       ],
+    };
+    let state = EditorState.create(config);
+    const resume = initial.current.resume;
+    if (resume) {
+      try {
+        const restored = EditorState.fromJSON(resume.state, config, { history: historyField });
+        if (!restored.doc.eq(state.doc)) throw new Error('History belongs to a different document');
+        state = restored;
+      } catch {
+        initial.current.onResumeFailure?.();
+      }
+    }
+    const instance = new EditorView({ parent: host.current, state, scrollTo: config.scrollTo });
+    const frame = resume && requestAnimationFrame(() => {
+      if (resume.focused) instance.focus();
+      instance.scrollDOM.scrollTop = resume.scrollTop;
     });
     view.current = instance;
     onViewChange?.(instance);
-    return () => { instance.destroy(); view.current = null; onViewChange?.(null); };
+    return () => { if (frame !== undefined) cancelAnimationFrame(frame); instance.destroy(); view.current = null; onViewChange?.(null); };
   }, [onChange, onViewChange]);
 
   useLayoutEffect(() => {

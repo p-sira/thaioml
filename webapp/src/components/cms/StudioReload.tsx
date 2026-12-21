@@ -10,47 +10,58 @@ type Props = {
   hold?: boolean;
   backupFailed?: boolean;
   verifyBackup?: () => boolean;
+  prepareResume?: () => boolean;
   download?: () => void;
 };
 
-export default function StudioReload({ dashboard, busy, dirty, hold, backupFailed, verifyBackup, download }: Props) {
+export default function StudioReload({ dashboard, busy, dirty, hold, backupFailed, verifyBackup, prepareResume, download }: Props) {
   const [stale, setStale] = useState(false);
   const [missing, setMissing] = useState(false);
   const [pending, setPending] = useState(false);
   const lastActivity = useRef(0);
+  const composing = useRef(false);
+  const lastResumeAttempt = useRef(0);
   const autoReload = useEffectEvent(() => {
-    const recentlyActive = lastActivity.current && (!dashboard || Date.now() - lastActivity.current < 15_000);
-    if (busy || dirty || hold || backupFailed || recentlyActive || document.hidden ||
-        document.activeElement !== document.body || document.querySelector('[role="dialog"],[role="alertdialog"],dialog[open],[data-studio-pending]')) return false;
-    // During a rollout two edges can briefly disagree. Avoid a reload loop.
+    const idle = Date.now() - lastActivity.current >= 15_000;
+    if (busy || hold || backupFailed || composing.current || document.hidden || !idle ||
+        document.querySelector('[data-studio-pending]') ||
+        [...document.querySelectorAll('[role="dialog"],[role="alertdialog"],dialog[open]')]
+          .some(dialog => !prepareResume || !dialog.querySelector('[data-studio-resumable]')) ||
+        (!prepareResume && (dirty || document.activeElement !== document.body ||
+          (!dashboard && lastActivity.current)))) return;
     try {
       const key = 'thaioml.studio.lastAutoReload';
       const now = Date.now();
-      if (now - Number(sessionStorage.getItem(key)) < 60_000) return false;
+      if (now - Number(sessionStorage.getItem(key)) < 60_000 ||
+          now - lastResumeAttempt.current < 15_000) return;
+      lastResumeAttempt.current = now;
+      if (prepareResume && !prepareResume()) return;
       sessionStorage.setItem(key, String(now));
     } catch {
-      return false;
+      return;
     }
     window.location.reload();
-    return true;
   });
 
   useEffect(() => {
-    if (stale) return;
     let active = true;
     let checking = false;
+    let changed = false;
     async function check() {
-      if (checking || document.hidden) return;
+      if (checking || document.hidden || changed) return;
       checking = true;
-      const changed = await studioChanged();
+      const different = await studioChanged();
       checking = false;
-      if (active && changed && !document.hidden && !autoReload()) setStale(true);
+      if (active && different) warn();
     }
-    // Child controls can hold unapplied edits outside the article document.
     function protect() { lastActivity.current = Date.now(); }
-    function warn() { active = false; setStale(true); }
-    const activity = ['pointerdown', 'keydown', 'input', 'scroll', 'compositionstart'];
+    function startComposition() { composing.current = true; protect(); }
+    function endComposition() { composing.current = false; protect(); }
+    function warn() { changed = true; setStale(true); }
+    const activity = ['pointerdown', 'keydown', 'input', 'scroll'];
     for (const event of activity) document.addEventListener(event, protect, true);
+    document.addEventListener('compositionstart', startComposition, true);
+    document.addEventListener('compositionend', endComposition, true);
     document.addEventListener('visibilitychange', check);
     window.addEventListener('online', check);
     window.addEventListener('pageshow', check);
@@ -61,17 +72,25 @@ export default function StudioReload({ dashboard, busy, dirty, hold, backupFaile
       active = false;
       clearInterval(timer);
       for (const event of activity) document.removeEventListener(event, protect, true);
+      document.removeEventListener('compositionstart', startComposition, true);
+      document.removeEventListener('compositionend', endComposition, true);
       document.removeEventListener('visibilitychange', check);
       window.removeEventListener('online', check);
       window.removeEventListener('pageshow', check);
       window.removeEventListener(reloadEvent, warn);
     };
+  }, []);
+
+  useEffect(() => {
+    if (!stale) return;
+    const timer = window.setInterval(() => autoReload(), 1000);
+    return () => clearInterval(timer);
   }, [stale]);
 
   if (!stale || busy) return null;
   const unsafe = dirty && (backupFailed || missing);
   function reload() {
-    if (document.querySelector('[data-studio-pending]')) {
+    if (composing.current || document.querySelector('[data-studio-pending]')) {
       setPending(true);
       return;
     }
@@ -79,13 +98,14 @@ export default function StudioReload({ dashboard, busy, dirty, hold, backupFaile
       setMissing(true);
       return;
     }
+    prepareResume?.();
     window.location.reload();
   }
 
   return <div role="status" className="shrink-0 border-b border-border bg-surface px-3 py-2 text-sm">
     {unsafe ? 'Your edits could not be backed up. Download a copy before reloading the tab.'
       : hold || pending ? 'Finish or copy any pending changes before reloading the tab.'
-      : dirty ? 'Reload the tab before saving. Choose Restore browser draft to recover your edits.'
+      : dirty ? 'Reload the tab to resume editing.'
       : 'Reload the tab to use the latest changes.'}
     {unsafe && download && <button type="button" className="ml-3 underline" onClick={download}>Download Markdown</button>}
     {!unsafe && !hold && <button type="button" className="ml-3 font-medium underline" onClick={reload}>Reload the tab</button>}

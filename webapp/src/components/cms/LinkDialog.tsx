@@ -1,13 +1,23 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useLayoutEffect, type FormEvent, type RefObject } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from 'fumadocs-ui/components/tabs.unstyled';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { snomedLinkId } from '@/lib/terminology';
-import { TermSearchForm, type TermMappingFields } from './TermSearchDialog';
+import { TermSearchForm, type TermMappingFields, type TermSearchSnapshot } from './TermSearchDialog';
+
+export interface LinkDialogSnapshot {
+  tab: string;
+  url: string;
+  allOccurrences: boolean;
+}
 
 interface LinkDialogProps {
+  initialSearch?: TermSearchSnapshot;
+  searchSnapshotRef?: RefObject<TermSearchSnapshot | null>;
+  initialDialog?: LinkDialogSnapshot;
+  dialogSnapshotRef?: RefObject<LinkDialogSnapshot | null>;
   candidateDropdown?: boolean;
   inline?: {
     initialUrl: string;
@@ -25,19 +35,25 @@ interface LinkDialogProps {
 
 const tabClass = 'rounded-md px-3 py-1.5 text-sm font-medium text-foreground-muted hover:text-foreground data-[state=active]:bg-surface data-[state=active]:text-foreground';
 
-export default function LinkDialog({ inline, mapping, onClose, candidateDropdown }: LinkDialogProps) {
+export default function LinkDialog({ inline, mapping, onClose, candidateDropdown, initialSearch, searchSnapshotRef, initialDialog, dialogSnapshotRef }: LinkDialogProps) {
   const initialUrl = inline?.initialUrl ?? '';
   const isSnomedLink = /^snomed:/i.test(initialUrl);
   const currentId = snomedLinkId(initialUrl);
-  const [tab, setTab] = useState(inline?.onSave && initialUrl && !isSnomedLink ? 'external' : 'snomed');
-  const [url, setUrl] = useState(isSnomedLink ? '' : initialUrl);
+  const [tab, setTab] = useState(initialDialog?.tab ?? (inline?.onSave && initialUrl && !isSnomedLink ? 'external' : 'snomed'));
+  const [url, setUrl] = useState(initialDialog?.url ?? (isSnomedLink ? '' : initialUrl));
   const [urlError, setUrlError] = useState('');
-  const [allOccurrences, setAllOccurrences] = useState(Boolean(mapping));
+  const [allOccurrences, setAllOccurrences] = useState(initialDialog?.allOccurrences ?? Boolean(mapping));
   const activeMapping = allOccurrences ? mapping : undefined;
   const current = mapping?.current ?? (currentId ? { id: currentId, term: '' } : undefined);
   const isEditing = Boolean(initialUrl || mapping?.current);
   const onRemove = initialUrl ? inline?.onRemove : undefined;
   const title = isEditing ? 'Edit Link' : 'Insert Link';
+
+  useLayoutEffect(() => {
+    if (!dialogSnapshotRef) return;
+    dialogSnapshotRef.current = { tab, url, allOccurrences };
+    return () => { dialogSnapshotRef.current = null; };
+  }, [dialogSnapshotRef, tab, url, allOccurrences]);
 
   function saveExternalLink(event: FormEvent) {
     event.preventDefault();
@@ -63,6 +79,8 @@ export default function LinkDialog({ inline, mapping, onClose, candidateDropdown
         </label>
       )}
       <TermSearchForm
+        initialSearch={initialSearch}
+        searchSnapshotRef={searchSnapshotRef}
         initialQuery={mapping?.phrase ?? inline?.selectedText?.trim() ?? ''}
         current={current}
         mapping={activeMapping}
