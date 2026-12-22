@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { packPage } from '@/lib/library-page';
 import worker, { StudioArticle } from '../worker';
 import openNext from '../.open-next/worker.js';
 import { createClerkClient } from '@clerk/backend';
@@ -238,16 +239,17 @@ it('streams the dashboard without caching it', async () => {
 
 it('serves the published document and binary Flight variants from the same asset', async () => {
   const path = '/articles/topic';
-  const page = { html: ['<article>', 0, '</article>'], flight: ['\x00ÿ'], segments: { '/_tree': ['ÿ\x00'] } };
-  assets.fetch.mockImplementation(() => Promise.resolve(Response.json(page)));
-  expect(await (await request(path + '/?share=1')).text()).toBe('<article>current-build</article>');
+  const page = packPage({ html: ['<article>ไทย\n', 0, '</article>'], flight: ['\x00ÿ'], '/_tree': ['ÿ\x00'] });
+  assets.fetch.mockImplementation(() => Promise.resolve(new Response(page)));
+  expect(await (await request(path + '/?share=1')).text()).toBe('<article>ไทย\ncurrent-build</article>');
   expect((await request(path, { method: 'HEAD' })).body).toBeNull();
   const flight = await request(path, { headers: { RSC: '1' } });
   expect(flight.headers.get('content-type')).toBe('text/x-component');
   expect(new Uint8Array(await flight.arrayBuffer())).toEqual(Uint8Array.of(0, 255));
   const tree = await request(path, { headers: segmentHeaders });
   expect(new Uint8Array(await tree.arrayBuffer())).toEqual(Uint8Array.of(255, 0));
-  for (const [url] of assets.fetch.mock.calls) expect(url.pathname).toBe('/cdn-cgi/library/articles/topic.json');
+  expect((await request(path, { headers: { ...segmentHeaders, 'Next-Router-Segment-Prefetch': '/missing' } })).status).toBe(204);
+  for (const [url] of assets.fetch.mock.calls) expect(url.pathname).toBe('/cdn-cgi/library/articles/topic.jsonl');
   expect(openNext.fetch).not.toHaveBeenCalled();
 });
 

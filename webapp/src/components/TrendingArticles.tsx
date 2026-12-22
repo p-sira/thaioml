@@ -36,6 +36,7 @@ export function TrendingArticles({ suggestedArticles }: { suggestedArticles: Tre
         <span className="shrink-0 text-sm font-medium text-foreground/50">{label}:</span>
         {articles.map((article, index) => (
           <Link
+            prefetch={false}
             key={article.url}
             href={article.url}
             title={article.title}

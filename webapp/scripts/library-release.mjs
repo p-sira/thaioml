@@ -34,7 +34,7 @@ export function planRelease(cache, catalog, publications, terminology) {
         JSON.stringify(old.publication) !== JSON.stringify(entry.publication) ||
         JSON.stringify(old.concepts) !== JSON.stringify(entry.concepts) ||
         Object.entries(old.links).some(([link, hash]) => (previews[link] ?? null) !== hash) ||
-        !existsSync(cache + url + '.json')) continue;
+        !existsSync(cache + url + '.jsonl')) continue;
     reuse.push(url);
     articles[url] = old;
   }

@@ -14,7 +14,7 @@ it('invalidates changed sources, publication revisions, previews and newly resol
     const catalog = ['probe', 'unchanged', 'source', 'version', 'preview', 'term', 'target'].map(name => {
       const path = 'articles/' + name + '.md';
       writeFileSync('content/docs/' + path, name);
-      writeFileSync('cache/articles/' + name + '.json', '{}');
+      writeFileSync('cache/articles/' + name + '.jsonl', '{}');
       return { path, data: { title: name } };
     });
     const concept = { id: '123', label: 'Term', references: [{ url: '/articles/term' }] };

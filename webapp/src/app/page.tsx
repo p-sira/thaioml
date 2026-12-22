@@ -81,6 +81,7 @@ export default async function Home() {
                 <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
                   {hubs.map(({ title, href }) => (
                     <Link
+                      prefetch={false}
                       key={href}
                       href={href}
                       aria-label={title === 'Overview' ? `${division} overview` : undefined}

@@ -1,11 +1,10 @@
 'use client'
 
-import posthog from 'posthog-js'
 import { analyticsConsentCookie, getBrowserCookie, setBrowserCookie } from './browserCookies'
 
 const consentMaxAge = 60 * 60 * 24 * 180
 export const analyticsConsentChangeEvent = 'analytics-consent-change'
-let initialized = false
+let client: typeof import('posthog-js').default | undefined
 
 export function getAnalyticsConsent() {
   if (typeof document === 'undefined') return null
@@ -36,10 +35,12 @@ function containsCertificateLink(value: unknown): boolean {
   return Boolean(value && typeof value === 'object' && Object.values(value).some(containsCertificateLink));
 }
 
-export function initializeAnalytics() {
+async function loadAnalytics() {
   const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN || process.env.NEXT_PUBLIC_POSTHOG_KEY
-  if (initialized || !projectToken || getAnalyticsConsent() !== 'granted') return
+  if (client || !projectToken || getAnalyticsConsent() !== 'granted') return
 
+  const { default: posthog } = await import('posthog-js')
+  if (client || getAnalyticsConsent() !== 'granted') return
   posthog.init(projectToken, {
     api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com',
     capture_pageview: 'history_change',
@@ -62,7 +63,12 @@ export function initializeAnalytics() {
     mask_all_element_attributes: true,
     disable_session_recording: true,
   })
-  initialized = true
+  client = posthog
+}
+
+export function initializeAnalytics() {
+  // A blocked analytics chunk must never interrupt navigation or consent changes.
+  return loadAnalytics().catch(() => {})
 }
 
 export function setAnalyticsConsent(consent: 'granted' | 'denied') {
@@ -70,13 +76,13 @@ export function setAnalyticsConsent(consent: 'granted' | 'denied') {
   setBrowserCookie(analyticsConsentCookie, consent, consentMaxAge)
   window.dispatchEvent(new Event(analyticsConsentChangeEvent))
   if (getAnalyticsConsent() === 'granted') {
-    if (initialized) {
-      posthog.opt_in_capturing({ captureEventName: false })
-      if (previous !== 'granted') posthog.capture('$pageview')
+    if (client) {
+      client.opt_in_capturing({ captureEventName: false })
+      if (previous !== 'granted') client.capture('$pageview')
     } else {
       initializeAnalytics()
     }
-  } else if (initialized) {
-    posthog.opt_out_capturing()
+  } else if (client) {
+    client.opt_out_capturing()
   }
 }

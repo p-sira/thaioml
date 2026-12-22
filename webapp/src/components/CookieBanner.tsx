@@ -1,12 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { analyticsConsentChangeEvent, getAnalyticsConsent, setAnalyticsConsent } from '@/lib/browserAnalytics'
+import { analyticsConsentChangeEvent, getAnalyticsConsent, initializeAnalytics, setAnalyticsConsent } from '@/lib/browserAnalytics'
 
 export function CookieBanner() {
   const [show, setShow] = useState(false)
 
   useEffect(() => {
+    void initializeAnalytics()
     function syncConsent() {
       setShow(!getAnalyticsConsent())
     }

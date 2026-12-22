@@ -1,5 +1,5 @@
 /** @jest-environment-options {"url":"https://www.thaioml.org/"} */
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import posthog from 'posthog-js';
 import { CookieBanner } from '@/components/CookieBanner';
 import PrivacySettings from '@/app/settings/PrivacySettings';
@@ -14,8 +14,6 @@ jest.mock('posthog-js', () => ({
     capture: jest.fn(),
   },
 }));
-
-jest.mock('posthog-js/react', () => ({ PostHogProvider: () => null }));
 
 const originalEnv = process.env;
 
@@ -34,7 +32,7 @@ test.each([null, 'denied', 'granted'])('pageview initialization respects consent
   if (consent) document.cookie = `cookie_consent=${consent}; path=/`;
   await jest.isolateModulesAsync(async () => {
     const { default: isolatedPosthog } = await import('posthog-js');
-    await import('@/components/PostHogProvider');
+    await (await import('@/lib/browserAnalytics')).initializeAnalytics();
     if (consent === 'granted') {
       expect(isolatedPosthog.init).toHaveBeenCalledWith('test-project-token', expect.objectContaining({
         capture_pageview: 'history_change',
@@ -46,10 +44,11 @@ test.each([null, 'denied', 'granted'])('pageview initialization respects consent
   });
 });
 
-test('accepting the banner starts analytics and revoking consent stops capture', () => {
+test('accepting the banner starts analytics and revoking consent stops capture', async () => {
   render(<CookieBanner />);
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
   expect(document.cookie).toContain('cookie_consent=granted');
+  await waitFor(() => expect(posthog.init).toHaveBeenCalledTimes(1));
   const [, config] = jest.mocked(posthog.init).mock.calls[0];
   config?.loaded?.(posthog);
   expect(posthog.opt_in_capturing).toHaveBeenCalledWith({ captureEventName: false });
@@ -90,7 +89,7 @@ test('declining the banner leaves analytics off on a first visit', async () => {
   render(<CookieBanner />);
   await jest.isolateModulesAsync(async () => {
     const { default: isolatedPosthog } = await import('posthog-js');
-    await import('@/components/PostHogProvider');
+    await (await import('@/lib/browserAnalytics')).initializeAnalytics();
     expect(isolatedPosthog.init).not.toHaveBeenCalled();
   });
   fireEvent.click(screen.getByRole('button', { name: 'Decline' }));

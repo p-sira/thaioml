@@ -2,25 +2,42 @@ import type { SortedResult } from 'fumadocs-core/search';
 import { bucket, searchTerms, type Passages, type Postings, type SearchManifest, type Title } from './library-search-index';
 
 const directory = '/library-search/';
-let manifest: Promise<SearchManifest | null> | undefined;
-const files = new Map<string, Promise<unknown>>();
+let manifest: SearchManifest | null | undefined;
+// Budget decoded JSON bytes. Parsed object size varies by browser and data shape.
+const budget = 2 * 1024 * 1024;
+const files = new Map<string, { data: unknown; bytes: number }>();
+let cachedBytes = 0;
 
-async function loadManifest(): Promise<SearchManifest | null> {
-  const response = await fetch(directory + 'index.json', { cache: 'no-cache' });
+async function loadManifest(signal?: AbortSignal): Promise<SearchManifest | null> {
+  const response = await fetch(directory + 'index.json', { cache: 'no-cache', signal });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error('Could not load the library search index.');
   return response.json();
 }
 
-function load<T>(name: string): Promise<T> {
-  if (!files.has(name)) {
-    if (files.size >= 48) files.delete(files.keys().next().value!);
-    files.set(name, fetch(directory + name).then(response => {
-      if (!response.ok) throw new Error('Could not load a library search file.');
-      return response.json();
-    }));
+async function loadFile(name: string, signal?: AbortSignal) {
+  const cached = files.get(name);
+  if (cached) {
+    files.delete(name);
+    files.set(name, cached);
+    return cached.data;
   }
-  return files.get(name) as Promise<T>;
+  const response = await fetch(directory + name, { signal });
+  if (!response.ok) throw new Error('Could not load a library search file.');
+  const buffer = await response.arrayBuffer();
+  signal?.throwIfAborted();
+  const data = JSON.parse(new TextDecoder().decode(buffer));
+  const bytes = buffer.byteLength;
+  if (bytes <= budget && !files.has(name)) {
+    while (cachedBytes + bytes > budget || files.size >= 48) {
+      const oldest = files.keys().next().value!;
+      cachedBytes -= files.get(oldest)!.bytes;
+      files.delete(oldest);
+    }
+    files.set(name, { data, bytes });
+    cachedBytes += bytes;
+  }
+  return data;
 }
 
 function highlight(text: string, query: string) {
@@ -30,7 +47,13 @@ function highlight(text: string, query: string) {
   return text.slice(0, offset) + '<mark>' + text.slice(offset, end) + '</mark>' + text.slice(end);
 }
 
-async function search(index: SearchManifest, query: string, full: boolean) {
+async function search(index: SearchManifest, query: string, full: boolean, signal?: AbortSignal) {
+  // Share a bucket within this query only. A cancelled query cannot abort its successor.
+  const pending = new Map<string, Promise<unknown>>();
+  function load<T>(name: string): Promise<T> {
+    if (!pending.has(name)) pending.set(name, loadFile(name, signal));
+    return pending.get(name) as Promise<T>;
+  }
   const titles = await load<Title[]>(index.titles);
   const matches = [];
   for (const page of titles) {
@@ -77,17 +100,19 @@ async function search(index: SearchManifest, query: string, full: boolean) {
   return { results: results.concat(...groups), more: false };
 }
 
-export async function searchLibrary(query: string, full = false) {
+export async function searchLibrary(query: string, full = false, signal?: AbortSignal) {
   try {
-    const index = await (manifest ??= loadManifest());
-    if (index) return await search(index, query.trim().toLowerCase(), full);
+    signal?.throwIfAborted();
+    const index = manifest === undefined ? await loadManifest(signal) : manifest;
+    signal?.throwIfAborted();
+    manifest = index;
+    if (index) return await search(index, query.trim().toLowerCase(), full, signal);
     const { staticClient } = await import('fumadocs-core/search/client/orama-static');
     const results = await staticClient({ from: '/search-index.json' }).search(query);
     return { results, more: false };
   } catch (error) {
     // An open tab may outlive a deployment and request a retired shard.
-    files.clear();
-    manifest = undefined;
+    if (!signal?.aborted) manifest = undefined;
     throw error;
   }
 }

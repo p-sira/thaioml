@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { SortedResult } from 'fumadocs-core/search';
+import { searchLibrary } from '@/lib/library-search-client';
 import { LibrarySearchBox } from '@/components/LibrarySearchBox';
 
 function normalizeQuery(query: string) {
@@ -55,16 +56,15 @@ export default function LibrarySearch({ articleCount }: { articleCount: number }
 
   useEffect(() => {
     if (!query) return;
-    let stale = false;
-    import('@/lib/library-search-client')
-      .then(({ searchLibrary }) => searchLibrary(query, full))
+    const controller = new AbortController();
+    searchLibrary(query, full, controller.signal)
       .then(({ results, more }) => {
-        if (!stale) setResult({ query, full, more, groups: groupResults(results) });
+        if (!controller.signal.aborted) setResult({ query, full, more, groups: groupResults(results) });
       })
       .catch(() => {
-        if (!stale) setResult({ query, full, groups: null });
+        if (!controller.signal.aborted) setResult({ query, full, groups: null });
       });
-    return () => { stale = true; };
+    return () => controller.abort();
   }, [query, full]);
 
   function submit(event: FormEvent<HTMLFormElement>) {

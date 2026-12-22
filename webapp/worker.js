@@ -1,3 +1,4 @@
+import { pageParts } from './src/lib/library-page';
 import { Buffer } from 'node:buffer';
 import libraryPages from './.open-next/library-pages.json';
 import { env } from 'cloudflare:workers';
@@ -52,10 +53,9 @@ export class StudioArticle {
 }
 
 async function libraryResponse(request, assets, path) {
-  const asset = await assets.fetch(new URL('/cdn-cgi/library' + path + '.json', request.url));
+  const asset = await assets.fetch(new URL('/cdn-cgi/library' + path + '.jsonl', request.url));
   if (asset.status === 404) return;
   if (!asset.ok) return new Response(null, { status: 502 });
-  const page = await asset.json();
   const rsc = request.headers.get('RSC') === '1';
   const segment = rsc && request.headers.get('Next-Router-Segment-Prefetch');
   const headers = {
@@ -66,14 +66,17 @@ async function libraryResponse(request, assets, path) {
     ...(deploymentId ? { 'x-nextjs-deployment-id': deploymentId } : {}),
   };
   if (!rsc) headers['Speculation-Rules'] = '"/speculation-rules.json"';
-  if (segment) {
-    headers['x-nextjs-postponed'] = '2';
-    if (!Object.hasOwn(page.segments, segment)) return new Response(null, { status: 204, headers });
+  if (segment) headers['x-nextjs-postponed'] = '2';
+  if (request.method === 'HEAD' && !segment) {
+    await asset.body?.cancel();
+    return new Response(null, { headers });
   }
-  const parts = rsc ? (segment ? page.segments[segment] : page.flight) : page.html;
+  const parts = pageParts(new Uint8Array(await asset.arrayBuffer()), rsc ? segment || 'flight' : 'html');
+  if (!parts || (segment && !segment.startsWith('/'))) return new Response(null, { status: 204, headers });
+  if (request.method === 'HEAD') return new Response(null, { headers });
   const text = parts.map(part => typeof part === 'number' ? libraryPages.resources[part] : part).join('');
   const body = rsc ? Buffer.from(text, 'latin1') : text;
-  return new Response(request.method === 'HEAD' ? null : body, { headers });
+  return new Response(body, { headers });
 }
 
 const worker = {

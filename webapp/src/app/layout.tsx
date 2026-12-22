@@ -3,7 +3,6 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { ClerkThemeProvider } from "@/components/ClerkThemeProvider";
 import { cookies } from "next/headers";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import { PostHogProvider } from "@/components/PostHogProvider";
 import { CookieBanner } from "@/components/CookieBanner";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -17,6 +16,7 @@ const geistSans = Geist({
 });
 
 const geistMono = Geist_Mono({
+  preload: false,
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
@@ -64,14 +64,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             }}
           />
           <ThemeProvider>
-            <PostHogProvider>
-              <Navbar />
-              <main className="flex-1 min-w-0 flex flex-col">
-                {children}
-              </main>
-              <Footer />
-              <CookieBanner />
-            </PostHogProvider>
+            <Navbar />
+            <main className="flex-1 min-w-0 flex flex-col">
+              {children}
+            </main>
+            <Footer />
+            <CookieBanner />
           </ThemeProvider>
         </body>
       </html>

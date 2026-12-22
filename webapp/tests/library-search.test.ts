@@ -36,3 +36,27 @@ it('keeps ambiguous aliases and concept IDs in the compact catalog and loads onl
     rmSync(cwd, { recursive: true });
   }
 });
+
+it('cancels stale shard reads and evicts older shards by byte size without losing hot titles', async () => {
+  await jest.isolateModulesAsync(async () => {
+    const { searchLibrary } = await import('@/lib/library-search-client');
+    const controller = new AbortController();
+    const request = jest.spyOn(global, 'fetch').mockImplementation(async (path, init) => {
+      if (path === '/library-search/index.json') return Response.json({ titles: 'titles', terms: ['even', 'odd'] });
+      if (path === '/library-search/titles') return Response.json([]);
+      if (init?.signal === controller.signal) {
+        controller.abort();
+        init.signal.throwIfAborted();
+      }
+      return new Response('{}'.padEnd(1100000));
+    });
+    try {
+      await expect(searchLibrary('a', false, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+      for (const word of ['a', 'a', 'b', 'a']) await searchLibrary(word);
+      expect(request.mock.calls.map(([path]) => String(path).split('/').pop()))
+        .toEqual(['index.json', 'titles', 'odd', 'odd', 'even', 'odd']);
+    } finally {
+      request.mockRestore();
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import { packPage } from '../src/lib/library-page.ts';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { digest, readJSON } from './library-release.mjs';
@@ -51,15 +52,15 @@ function render(url) {
       if (link) entry.links[link] = plan.previews[link] ?? null;
     }
   }
-  return JSON.stringify({ html: template(html), flight: template(flight), segments });
+  return packPage({ html: template(html), flight: template(flight), ...segments });
 }
 
 const reused = new Set(plan?.reuse);
 for (const url of [...pages, ...reused]) {
   if (url.startsWith('/articles/') && !expected.delete(url)) throw new Error('Unexpected page ' + url);
-  const output = library + url + '.json';
+  const output = library + url + '.jsonl';
   const entry = plan?.articles[url];
-  const data = reused.has(url) ? readFileSync(cache + url + '.json') : render(url);
+  const data = reused.has(url) ? readFileSync(cache + url + '.jsonl') : render(url);
   const hash = digest(data);
   if (entry) {
     if ((reused.has(url) || url === plan.probe) && entry.output !== hash) {
@@ -75,12 +76,12 @@ writeFileSync('.open-next/library-pages.json', JSON.stringify({ docs, resources 
 if (cache) {
   mkdirSync(cache + '/articles', { recursive: true });
   for (const file of readdirSync(cache + '/articles')) {
-    if (/^[A-Za-z0-9][A-Za-z0-9_-]*\.json$/.test(file) && !existsSync(library + '/articles/' + file)) {
+    if (/^[A-Za-z0-9][A-Za-z0-9_-]*\.jsonl$/.test(file) && !existsSync(library + '/articles/' + file)) {
       unlinkSync(cache + '/articles/' + file);
     }
   }
   for (const url of pages) {
-    if (url.startsWith('/articles/')) copyFileSync(library + url + '.json', cache + url + '.json');
+    if (url.startsWith('/articles/')) copyFileSync(library + url + '.jsonl', cache + url + '.jsonl');
   }
   writeFileSync(cache + '/manifest.json', JSON.stringify({ deployment, articles: plan.articles }));
 }
