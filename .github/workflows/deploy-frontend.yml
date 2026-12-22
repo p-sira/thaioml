@@ -3,6 +3,10 @@ name: Deploy Frontend to Cloudflare
 on:
   workflow_dispatch:
     inputs:
+      full_rebuild:
+        description: Ignore previously rendered articles and previews
+        type: boolean
+        default: false
       skip_if_unchanged:
         description: Skip deployment if this code and published library were already deployed
         type: boolean
@@ -51,6 +55,7 @@ jobs:
           # Only passive Studio reads can span builds of this app and tenant.
           : "${CLERK_PUBLIC_KEY:?Set NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}"
           app=$(printf '%s\n' "$GITHUB_SHA" "$CONTENT_REPOSITORY" "$CLERK_PUBLIC_KEY" | sha256sum | cut -d' ' -f1)
+          echo "library_key=thaioml-library-v1-${app}-" >> "$GITHUB_OUTPUT"
           echo "NEXT_DEPLOYMENT_ID=s1-${app}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
           # Fetch objects only; no checkout, hooks, submodules, or content-repository workflows.
           repo="$RUNNER_TEMP/thaioml-content.git"
@@ -66,7 +71,7 @@ jobs:
 
       - name: Check last successful deployment
         id: deployed
-        if: github.event_name == 'schedule' || inputs.skip_if_unchanged == true
+        if: inputs.full_rebuild != true && (github.event_name == 'schedule' || inputs.skip_if_unchanged == true)
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/thaioml-deployed
@@ -88,10 +93,21 @@ jobs:
         if: steps.deployed.outputs.cache-hit != 'true'
         run: npm run import:published-content
 
+      - name: Restore verified library outputs
+        if: steps.deployed.outputs.cache-hit != 'true' && inputs.full_rebuild != true
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ${{ runner.temp }}/thaioml-library
+            webapp/public/social-preview
+          key: ${{ steps.content.outputs.library_key }}${{ env.NEXT_DEPLOYMENT_ID }}
+          restore-keys: ${{ steps.content.outputs.library_key }}
+
       - name: Build Next.js & OpenNext
         if: steps.deployed.outputs.cache-hit != 'true'
         env:
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          THAIOML_LIBRARY_CACHE: ${{ runner.temp }}/thaioml-library
           NEXT_PUBLIC_CLERK_SIGN_IN_URL: "/sign-in"
           NEXT_PUBLIC_CLERK_SIGN_UP_URL: "/sign-up"
           NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL: "/"
@@ -180,6 +196,15 @@ jobs:
               sleep "$delay"
             done
           fi
+
+      - name: Save verified library outputs
+        if: steps.deploy.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ${{ runner.temp }}/thaioml-library
+            webapp/public/social-preview
+          key: ${{ steps.content.outputs.library_key }}${{ env.NEXT_DEPLOYMENT_ID }}
 
       - name: Save Next.js asset history
         if: steps.deploy.outcome == 'success'

@@ -14,7 +14,7 @@ function normalizeQuery(query: string) {
 // its build-time value before rendering results for the actual URL.
 const subscribeToQuery = () => () => {};
 
-// Fumadocs returns highlighted Markdown. Render its mark delimiters as React
+// Search returns highlighted Markdown. Render the mark delimiters as React
 // elements rather than interpreting arbitrary HTML from indexed content.
 function HighlightedMatch({ content }: { content: string }) {
   return content.split(/(<mark>[\s\S]*?<\/mark>)/g).map((part, index) =>
@@ -44,31 +44,39 @@ export default function LibrarySearch({ articleCount }: { articleCount: number }
     () => normalizeQuery(searchParams.get('q') ?? ''),
     () => null,
   );
-  const [result, setResult] = useState<{ query: string; groups: ReturnType<typeof groupResults> | null }>();
+  const [fullQuery, setFullQuery] = useState('');
+  const full = fullQuery === query;
+  const [result, setResult] = useState<{
+    query: string;
+    full: boolean;
+    more?: boolean;
+    groups: ReturnType<typeof groupResults> | null;
+  }>();
 
   useEffect(() => {
     if (!query) return;
     let stale = false;
     import('@/lib/library-search-client')
-      .then(({ searchLibrary }) => searchLibrary(query))
-      .then(results => {
-        if (!stale) setResult({ query, groups: groupResults(results) });
+      .then(({ searchLibrary }) => searchLibrary(query, full))
+      .then(({ results, more }) => {
+        if (!stale) setResult({ query, full, more, groups: groupResults(results) });
       })
       .catch(() => {
-        if (!stale) setResult({ query, groups: null });
+        if (!stale) setResult({ query, full, groups: null });
       });
     return () => { stale = true; };
-  }, [query]);
+  }, [query, full]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextQuery = normalizeQuery(String(new FormData(event.currentTarget).get('q') ?? ''));
     if (nextQuery === query) return;
     const url = nextQuery ? `?${new URLSearchParams({ q: nextQuery })}` : window.location.pathname;
+    setFullQuery('');
     window.history.pushState(null, '', url);
   }
 
-  const groups = result?.query === query ? result.groups : undefined;
+  const groups = result?.query === query && result.full === full ? result.groups : undefined;
 
   return (
     <>
@@ -108,6 +116,11 @@ export default function LibrarySearch({ articleCount }: { articleCount: number }
                 </li>
               ))}
             </ul>
+            {result?.more && (
+              <button type="button" className="mt-4 underline underline-offset-4" onClick={() => setFullQuery(query)}>
+                Search full text for &ldquo;{query}&rdquo;
+              </button>
+            )}
           </>
         )}
       </div>

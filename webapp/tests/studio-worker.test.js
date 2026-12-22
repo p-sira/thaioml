@@ -6,7 +6,7 @@ import { loadEditorialBatch } from '@/lib/editorial-dashboard';
 
 jest.mock('../.source/media.json', () => [`/api/media/topic/${'a'.repeat(64)}.png`], { virtual: true });
 jest.mock('cloudflare:workers', () => ({ env: {} }), { virtual: true });
-jest.mock('../.open-next/library-pages.json', () => ['/about'], { virtual: true });
+jest.mock('../.open-next/library-pages.json', () => ({ docs: ['/about'], resources: ['current-build'] }), { virtual: true });
 jest.mock('../.open-next/worker.js', () => ({ fetch: jest.fn() }), { virtual: true });
 jest.mock('../.next/server/app/studio.html', () => '<html data-dpl-id="current-build">Studio</html>', { virtual: true });
 jest.mock('../.next/server/app/studio.segments/_tree.segment.rsc', () => Uint8Array.of(1, 0, 255).buffer, { virtual: true });
@@ -238,9 +238,9 @@ it('streams the dashboard without caching it', async () => {
 
 it('serves the published document and binary Flight variants from the same asset', async () => {
   const path = '/articles/topic';
-  const page = { html: '<article>Topic</article>', flight: 'AP8=', segments: { '/_tree': '/wA=' } };
+  const page = { html: ['<article>', 0, '</article>'], flight: ['\x00ÿ'], segments: { '/_tree': ['ÿ\x00'] } };
   assets.fetch.mockImplementation(() => Promise.resolve(Response.json(page)));
-  expect(await (await request(path + '/?share=1')).text()).toBe(page.html);
+  expect(await (await request(path + '/?share=1')).text()).toBe('<article>current-build</article>');
   expect((await request(path, { method: 'HEAD' })).body).toBeNull();
   const flight = await request(path, { headers: { RSC: '1' } });
   expect(flight.headers.get('content-type')).toBe('text/x-component');

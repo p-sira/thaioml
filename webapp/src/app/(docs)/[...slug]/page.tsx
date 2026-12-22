@@ -6,6 +6,7 @@ import ShareLink from '@/components/ShareLink';
 import ArticleTools, { PrintArticle } from '@/components/ArticleTools';
 import ArticleContents from '@/components/ArticleContents';
 import { getArticleCredits } from '@/lib/article-credits';
+import reusedPages from '../../../../.source/reused-pages.json';
 import publications from '../../../../.source/article-publications.json';
 import type { ArticlePublication } from '@/lib/article-publication';
 import ArticleAbstractPreviews from '@/components/ArticleAbstractPreviews';
@@ -125,7 +126,8 @@ export default async function Page(props: {
 
 export async function generateStaticParams() {
   // The explicit /stub/[id] route handles concept pages and redirects.
-  return source.generateParams().filter(({ slug }) => slug[0] !== 'stub');
+  const reused = new Set<string>(reusedPages);
+  return source.generateParams().filter(({ slug }) => slug[0] !== 'stub' && !reused.has('/' + slug.join('/')));
 }
 
 export async function generateMetadata(props: {

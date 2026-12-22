@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { planRelease } from './scripts/library-release.mjs';
 import { buildTerminologyIndex } from './src/lib/terminology-index';
 import { buildLibraryRedirects } from './src/lib/build-library-redirects';
 import { buildPublishedMediaIndex } from './src/lib/published-media';
@@ -40,7 +41,8 @@ if (!fs.existsSync(termsVersionPath) || fs.readFileSync(termsVersionPath, 'utf8'
 const articleDirectory = path.resolve('content/docs/articles');
 const studioCatalogPath = path.resolve('public/studio-articles.json');
 const conceptsByBlob: Record<string, string | null> = {};
-const studioCatalog = JSON.stringify(buildPublishedArticleCatalog(articleDirectory, conceptsByBlob));
+const catalog = buildPublishedArticleCatalog(articleDirectory, conceptsByBlob);
+const studioCatalog = JSON.stringify(catalog);
 const conceptsPath = path.resolve('.source/published-concepts.json');
 const concepts = JSON.stringify(conceptsByBlob);
 if (!fs.existsSync(conceptsPath) || fs.readFileSync(conceptsPath, 'utf8') !== concepts) {
@@ -57,6 +59,15 @@ const publications = JSON.stringify(publicationData.publications);
 if (!fs.existsSync(publicationIndexPath) || fs.readFileSync(publicationIndexPath, 'utf8') !== publications) {
   fs.writeFileSync(publicationIndexPath, publications);
 }
+const cache = process.env.THAIOML_LIBRARY_CACHE;
+const plan = cache && planRelease(cache, catalog, publicationData.publications, terminology);
+if (plan) fs.writeFileSync('.source/release-plan.json', JSON.stringify(plan));
+const reusedPath = '.source/reused-pages.json';
+const reused = JSON.stringify(plan ? plan.reuse : []);
+if (!fs.existsSync(reusedPath) || fs.readFileSync(reusedPath, 'utf8') !== reused) {
+  fs.writeFileSync(reusedPath, reused);
+}
+
 const articleVersionsPath = path.resolve('.source/article-versions.json');
 const articleVersions = JSON.stringify(publicationData.versions);
 if (!fs.existsSync(articleVersionsPath) || fs.readFileSync(articleVersionsPath, 'utf8') !== articleVersions) {

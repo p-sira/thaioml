@@ -70,7 +70,9 @@ async function libraryResponse(request, assets, path) {
     headers['x-nextjs-postponed'] = '2';
     if (!Object.hasOwn(page.segments, segment)) return new Response(null, { status: 204, headers });
   }
-  const body = rsc ? Buffer.from(segment ? page.segments[segment] : page.flight, 'base64') : page.html;
+  const parts = rsc ? (segment ? page.segments[segment] : page.flight) : page.html;
+  const text = parts.map(part => typeof part === 'number' ? libraryPages.resources[part] : part).join('');
+  const body = rsc ? Buffer.from(text, 'latin1') : text;
   return new Response(request.method === 'HEAD' ? null : body, { headers });
 }
 
@@ -80,7 +82,7 @@ const worker = {
     const { pathname } = url;
     const read = request.method === 'GET' || request.method === 'HEAD';
     const path = pathname.replace(/\/$/, '');
-    if (read && (/^\/articles\/[A-Za-z0-9][A-Za-z0-9_-]*$/.test(path) || libraryPages.includes(path))) {
+    if (read && (/^\/articles\/[A-Za-z0-9][A-Za-z0-9_-]*$/.test(path) || libraryPages.docs.includes(path))) {
       const response = await libraryResponse(request, env.ASSETS, path);
       if (response) return response;
     }

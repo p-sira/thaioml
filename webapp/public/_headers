@@ -6,3 +6,6 @@
 
 /_next/static/media/*
   Cache-Control: public, max-age=31536000, immutable
+
+/library-search/files/*
+  Cache-Control: public, max-age=31536000, immutable

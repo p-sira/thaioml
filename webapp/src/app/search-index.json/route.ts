@@ -1,4 +1,4 @@
-import { librarySearch } from '@/lib/librarySearch';
+import { exportLibrarySearch } from '@/lib/librarySearch';
 
 export const dynamic = 'force-static';
-export const { staticGET: GET } = librarySearch;
+export const GET = exportLibrarySearch;
