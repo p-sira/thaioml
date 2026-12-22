@@ -1,17 +1,14 @@
 /** @jest-environment node */
 
-jest.mock('@/lib/source', () => ({
-  source: {
-    getPages: () => [
-      { url: '/articles/alpha', data: { title: 'Alpha' } },
-      { url: '/articles/beta', data: { title: 'Beta' } },
-      { url: '/articles/gamma', data: { title: 'Gamma' } },
-      { url: '/articles/delta', data: { title: 'Delta' } },
-      { url: '/articles/epsilon', data: { title: 'Epsilon' } },
-      { url: '/articles/zeta', data: { title: 'Zeta' } },
-      { url: '/guidelines/alpha', data: { title: 'Guideline' } },
-    ],
-  },
+jest.mock('@/lib/library-catalog', () => ({
+  articles: [
+    { url: '/articles/alpha', data: { title: 'Alpha' } },
+    { url: '/articles/beta', data: { title: 'Beta' } },
+    { url: '/articles/gamma', data: { title: 'Gamma' } },
+    { url: '/articles/delta', data: { title: 'Delta' } },
+    { url: '/articles/epsilon', data: { title: 'Epsilon' } },
+    { url: '/articles/zeta', data: { title: 'Zeta' } },
+  ],
 }));
 
 const fetchMock = jest.fn();

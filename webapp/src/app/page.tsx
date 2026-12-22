@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { goToRandomArticle } from './actions/randomArticle'
 import { LibrarySearchBox } from '@/components/LibrarySearchBox'
 import { TrendingArticles } from '@/components/TrendingArticles'
-import { source } from '@/lib/source'
+import { articles } from '@/lib/library-catalog'
 import { homeMetadata } from '@/lib/social-metadata'
 import { TRENDING_ARTICLE_LIMIT } from '@/lib/trending-articles'
 import { disciplineHubs } from '@/lib/discipline-hubs'
@@ -14,7 +14,6 @@ export const revalidate = 86400;
 export const metadata = homeMetadata;
 
 export default async function Home() {
-  const articles = source.getPages().filter(page => page.url.startsWith('/articles/'));
   const articleUrls = new Set(articles.map(article => article.url));
   const divisions = disciplineHubs.map(({ division, overview, sections, collections }) => ({
     division,

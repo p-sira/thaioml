@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import libraryPages from './.open-next/library-pages.json';
 import { env } from 'cloudflare:workers';
 import { createClerkClient } from '@clerk/backend';
 import { publishedMediaRedirect } from './src/lib/published-media-redirect';
@@ -49,11 +51,39 @@ export class StudioArticle {
   }
 }
 
+async function libraryResponse(request, assets, path) {
+  const asset = await assets.fetch(new URL('/cdn-cgi/library' + path + '.json', request.url));
+  if (asset.status === 404) return;
+  if (!asset.ok) return new Response(null, { status: 502 });
+  const page = await asset.json();
+  const rsc = request.headers.get('RSC') === '1';
+  const segment = rsc && request.headers.get('Next-Router-Segment-Prefetch');
+  const headers = {
+    'Content-Type': rsc ? 'text/x-component' : 'text/html; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    Vary: 'rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch',
+    'x-nextjs-prerender': '1',
+    ...(deploymentId ? { 'x-nextjs-deployment-id': deploymentId } : {}),
+  };
+  if (!rsc) headers['Speculation-Rules'] = '"/speculation-rules.json"';
+  if (segment) {
+    headers['x-nextjs-postponed'] = '2';
+    if (!Object.hasOwn(page.segments, segment)) return new Response(null, { status: 204, headers });
+  }
+  const body = rsc ? Buffer.from(segment ? page.segments[segment] : page.flight, 'base64') : page.html;
+  return new Response(request.method === 'HEAD' ? null : body, { headers });
+}
+
 const worker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
     const read = request.method === 'GET' || request.method === 'HEAD';
+    const path = pathname.replace(/\/$/, '');
+    if (read && (/^\/articles\/[A-Za-z0-9][A-Za-z0-9_-]*$/.test(path) || libraryPages.includes(path))) {
+      const response = await libraryResponse(request, env.ASSETS, path);
+      if (response) return response;
+    }
     if (read && pathname === '/api/studio/version') {
       return new Response(null, { status: 204, headers: {
         'Cache-Control': 'no-store', 'x-nextjs-deployment-id': deploymentId,

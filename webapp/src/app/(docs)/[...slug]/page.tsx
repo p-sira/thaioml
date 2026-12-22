@@ -24,6 +24,8 @@ import type { ComponentPropsWithoutRef } from 'react';
 
 const publishedCatalog = publishedArticles as readonly { path: string; data: Parameters<typeof canEditEditorialMetadata>[0] }[];
 
+export const dynamic = 'force-static';
+
 export default async function Page(props: {
   params: Promise<{ slug: string[] }>;
 }) {
@@ -122,7 +124,8 @@ export default async function Page(props: {
 }
 
 export async function generateStaticParams() {
-  return source.generateParams();
+  // The explicit /stub/[id] route handles concept pages and redirects.
+  return source.generateParams().filter(({ slug }) => slug[0] !== 'stub');
 }
 
 export async function generateMetadata(props: {

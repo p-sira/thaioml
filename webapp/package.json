@@ -18,7 +18,8 @@
     "migrate:article-containers": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/migrate-article-containers.ts",
     "migrate:ai-declarations": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/migrate-ai-declarations.ts",
     "build:worker": "opennextjs-cloudflare build",
-    "postbuild:worker": "node scripts/package-search-index.mjs",
+    "check:worker": "node scripts/check-worker.mjs",
+    "postbuild:worker": "node scripts/package-search-index.mjs && node scripts/package-static-library.mjs",
     "deploy": "npm run build:worker && opennextjs-cloudflare deploy",
     "preview": "npm run build:worker && wrangler dev"
   },

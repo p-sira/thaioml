@@ -111,6 +111,10 @@ jobs:
         if: steps.deployed.outputs.cache-hit != 'true'
         run: node scripts/retain-next-assets.mjs "$RUNNER_TEMP/thaioml-next-assets"
 
+      - name: Check Worker and static asset budgets
+        if: steps.deployed.outputs.cache-hit != 'true'
+        run: npm run check:worker
+
       - name: Deploy to Cloudflare Workers
         id: deploy
         if: steps.deployed.outputs.cache-hit != 'true'

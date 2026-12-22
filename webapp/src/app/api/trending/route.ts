@@ -1,4 +1,4 @@
-import { source } from '@/lib/source';
+import { articles } from '@/lib/library-catalog';
 import { TRENDING_ARTICLE_LIMIT, type TrendingArticle } from '@/lib/trending-articles';
 
 const CACHE_SECONDS = 3600;
@@ -8,8 +8,7 @@ let cached: { articles: TrendingArticle[]; expiresAt: number } | undefined;
 export const dynamic = 'force-dynamic';
 
 function rankArticles(rows: unknown[]): TrendingArticle[] {
-  const pages = new Map(source.getPages()
-    .filter(page => page.url.startsWith('/articles/'))
+  const pages = new Map(articles
     .map(page => [page.url.replace(/\/+$/, ''), { url: page.url, title: page.data.title }]));
   const counts = new Map<string, [number, number]>();
 

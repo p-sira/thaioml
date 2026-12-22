@@ -6,6 +6,7 @@ import { loadEditorialBatch } from '@/lib/editorial-dashboard';
 
 jest.mock('../.source/media.json', () => [`/api/media/topic/${'a'.repeat(64)}.png`], { virtual: true });
 jest.mock('cloudflare:workers', () => ({ env: {} }), { virtual: true });
+jest.mock('../.open-next/library-pages.json', () => ['/about'], { virtual: true });
 jest.mock('../.open-next/worker.js', () => ({ fetch: jest.fn() }), { virtual: true });
 jest.mock('../.next/server/app/studio.html', () => '<html data-dpl-id="current-build">Studio</html>', { virtual: true });
 jest.mock('../.next/server/app/studio.segments/_tree.segment.rsc', () => Uint8Array.of(1, 0, 255).buffer, { virtual: true });
@@ -233,4 +234,25 @@ it('streams the dashboard without caching it', async () => {
   expect(response.body).toBe(snapshot.body);
   expect(response.headers.get('cache-control')).toBe('private, no-store');
   expect(response.headers.get('content-type')).toBe('application/json');
+});
+
+it('serves the published document and binary Flight variants from the same asset', async () => {
+  const path = '/articles/topic';
+  const page = { html: '<article>Topic</article>', flight: 'AP8=', segments: { '/_tree': '/wA=' } };
+  assets.fetch.mockImplementation(() => Promise.resolve(Response.json(page)));
+  expect(await (await request(path + '/?share=1')).text()).toBe(page.html);
+  expect((await request(path, { method: 'HEAD' })).body).toBeNull();
+  const flight = await request(path, { headers: { RSC: '1' } });
+  expect(flight.headers.get('content-type')).toBe('text/x-component');
+  expect(new Uint8Array(await flight.arrayBuffer())).toEqual(Uint8Array.of(0, 255));
+  const tree = await request(path, { headers: segmentHeaders });
+  expect(new Uint8Array(await tree.arrayBuffer())).toEqual(Uint8Array.of(255, 0));
+  for (const [url] of assets.fetch.mock.calls) expect(url.pathname).toBe('/cdn-cgi/library/articles/topic.json');
+  expect(openNext.fetch).not.toHaveBeenCalled();
+});
+
+it('preserves Next redirects and 404s when a library asset is missing', async () => {
+  assets.fetch.mockResolvedValue(new Response(null, { status: 404 }));
+  openNext.fetch.mockResolvedValue(Response.redirect('https://example.com/articles/new', 308));
+  expect((await request('/articles/old')).status).toBe(308);
 });
