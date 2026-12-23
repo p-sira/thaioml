@@ -17,9 +17,9 @@ const hubLinkClass = 'flex min-h-16 items-center justify-center rounded-lg borde
 
 export default async function Home() {
   const articleUrls = new Set(articles.map(article => article.url));
-  const divisions = disciplineHubs.map(({ division, overview, sections, collections }) => ({
+  const divisions = disciplineHubs.map(({ division, overview, sections }) => ({
     division,
-    hubs: [{ ...overview, title: 'Overview' }, ...sections, ...collections]
+    hubs: [{ ...overview, title: 'Overview' }, ...sections]
       .map(({ title, slug }) => ({ title, href: `/articles/${slug}` }))
       .filter(({ href }) => articleUrls.has(href)),
   })).filter(({ hubs }) => hubs.length > 0);

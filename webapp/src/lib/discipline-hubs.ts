@@ -1,8 +1,18 @@
 import { editorialDivisions } from './editorial-taxonomy';
 
-const divisionsWithAllSections = new Set(['Medicine', 'Medical Science']);
-
 const homepageSections = new Map<string, readonly string[]>([
+  ['Medicine', [
+    'Cardiology',
+    'Dermatology',
+    'Endocrinology and Metabolism',
+    'Gastroenterology',
+    'Hematology',
+    'Infectious Diseases',
+    'Nephrology',
+    'Neurology',
+    'Pulmonary and Critical Care Medicine',
+    'Rheumatology',
+  ]],
   ['Surgery', ['Breast Surgery', 'General Surgery', 'Trauma Surgery', 'Urology']],
   ['Pediatrics', [
     'Ambulatory Pediatrics and Toxicology',
@@ -26,17 +36,6 @@ const existingHubs = new Map([
   ['Medical Science / Microbiology', 'medical-microbiology-394820005'],
 ]);
 
-const collectionHubs = new Map([
-  ['Medicine', [
-    ['Infections by system', 'infections-by-system'],
-    ['Antimicrobials', 'antimicrobials-373249005'],
-    ['Antibacterial drugs', 'antibacterial-drugs-419241000'],
-    ['Antivirals', 'antivirals-372701006'],
-    ['Antifungals', 'antifungals-373219008'],
-    ['Antiparasitics', 'antiparasitics'],
-  ]],
-]);
-
 function hubSlug(label: string) {
   return existingHubs.get(label) ?? 'browse-' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
@@ -45,10 +44,9 @@ export const disciplineHubs = Array.from(editorialDivisions, ([division, section
   division,
   overview: { title: division, slug: hubSlug(division) },
   sections: sections
-    .filter(section => divisionsWithAllSections.has(division) || homepageSections.get(division)?.includes(section))
+    .filter(section => division === 'Medical Science' || homepageSections.get(division)?.includes(section))
     .map(section => ({
       title: section,
       slug: hubSlug(`${division} / ${section}`),
     })),
-  collections: (collectionHubs.get(division) ?? []).map(([title, slug]) => ({ title, slug })),
 }));
