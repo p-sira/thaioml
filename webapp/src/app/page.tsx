@@ -24,8 +24,17 @@ export default async function Home() {
       .map(({ title, slug }) => ({ title, href: `/articles/${slug}` }))
       .filter(({ href }) => articleUrls.has(href)),
   })).filter(({ hubs }) => hubs.length > 0);
-  const groupedDivisions = divisions.filter(({ hubs }) => hubs.length > 1);
-  const standaloneHubs = divisions.flatMap(({ hubs }) => hubs.length === 1 ? hubs : []);
+  const clinicalDivisions = divisions.filter(({ division }) => division !== 'Medical Science');
+  const otherClinicalHubs = clinicalDivisions.flatMap(({ hubs }) => hubs.length === 1 ? hubs : []);
+  const disciplineGroups = [
+    ...clinicalDivisions.filter(({ hubs }) => hubs.length > 1),
+    ...(otherClinicalHubs.length > 0 ? [{
+      division: 'Other clinical disciplines',
+      overviewHref: undefined,
+      hubs: otherClinicalHubs,
+    }] : []),
+    ...divisions.filter(({ division }) => division === 'Medical Science'),
+  ];
   const suggestedArticles = articles
     .map(({ path, url, data }) => ({
       url,
@@ -80,38 +89,29 @@ export default async function Home() {
             Browse by discipline
           </h2>
           <div className="space-y-6 text-left">
-            {groupedDivisions.map(({ division, overviewHref, hubs }) => (
-              <section key={division}>
-                <h3 className="mb-2 text-sm font-semibold text-foreground">
-                  {articleUrls.has(overviewHref) ? (
-                    <Link prefetch={false} href={overviewHref} className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
-                      {division}
-                    </Link>
-                  ) : division}
-                </h3>
-                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-                  {hubs.filter(({ href }) => href !== overviewHref).map(({ title, href }) => (
-                    <Link
-                      prefetch={false}
-                      key={href}
-                      href={href}
-                      className={hubLinkClass}
-                    >
-                      {title}
-                    </Link>
-                  ))}
-                </div>
-              </section>
-            ))}
-            {standaloneHubs.length > 0 && (
-              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-                {standaloneHubs.map(({ title, href }) => (
-                  <Link prefetch={false} key={href} href={href} className={hubLinkClass}>
-                    {title}
-                  </Link>
-                ))}
-              </div>
-            )}
+            {disciplineGroups.map(({ division, overviewHref, hubs }) => {
+              const cards = hubs.filter(({ href }) => href !== overviewHref);
+              return (
+                <section key={division}>
+                  <h3 className="mb-2 text-sm font-semibold text-foreground">
+                    {overviewHref && articleUrls.has(overviewHref) ? (
+                      <Link prefetch={false} href={overviewHref} className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
+                        {division}
+                      </Link>
+                    ) : division}
+                  </h3>
+                  {cards.length > 0 && (
+                    <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+                      {cards.map(({ title, href }) => (
+                        <Link prefetch={false} key={href} href={href} className={hubLinkClass}>
+                          {title}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
           </div>
         </nav>}
       </main>
