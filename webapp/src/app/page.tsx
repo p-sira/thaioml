@@ -13,6 +13,8 @@ export const dynamic = 'force-static';
 export const revalidate = 86400;
 export const metadata = homeMetadata;
 
+const hubLinkClass = 'flex min-h-16 items-center justify-center rounded-lg border border-foreground/15 px-4 py-3 text-center text-sm font-medium text-foreground transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground';
+
 export default async function Home() {
   const articleUrls = new Set(articles.map(article => article.url));
   const divisions = disciplineHubs.map(({ division, overview, sections, collections }) => ({
@@ -21,6 +23,12 @@ export default async function Home() {
       .map(({ title, slug }) => ({ title, href: `/articles/${slug}` }))
       .filter(({ href }) => articleUrls.has(href)),
   })).filter(({ hubs }) => hubs.length > 0);
+  const groupedDivisions = divisions.filter(({ hubs }) => hubs.length > 1);
+  const standaloneHubs = divisions.filter(({ hubs }) => hubs.length === 1)
+    .map(({ division, hubs: [hub] }) => ({
+      ...hub,
+      title: hub.title === 'Overview' ? division : hub.title,
+    }));
   const suggestedArticles = articles
     .map(({ path, url, data }) => ({
       url,
@@ -75,7 +83,7 @@ export default async function Home() {
             Browse by discipline
           </h2>
           <div className="space-y-6 text-left">
-            {divisions.map(({ division, hubs }) => (
+            {groupedDivisions.map(({ division, hubs }) => (
               <section key={division}>
                 <h3 className="mb-2 text-sm font-semibold text-foreground">{division}</h3>
                 <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
@@ -85,7 +93,7 @@ export default async function Home() {
                       key={href}
                       href={href}
                       aria-label={title === 'Overview' ? `${division} overview` : undefined}
-                      className="flex min-h-16 items-center justify-center rounded-lg border border-foreground/15 px-4 py-3 text-center text-sm font-medium text-foreground transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground"
+                      className={hubLinkClass}
                     >
                       {title}
                     </Link>
@@ -93,6 +101,15 @@ export default async function Home() {
                 </div>
               </section>
             ))}
+            {standaloneHubs.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+                {standaloneHubs.map(({ title, href }) => (
+                  <Link prefetch={false} key={href} href={href} className={hubLinkClass}>
+                    {title}
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         </nav>}
       </main>

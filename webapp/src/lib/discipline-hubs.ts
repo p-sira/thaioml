@@ -1,11 +1,18 @@
 import { editorialDivisions } from './editorial-taxonomy';
 
+const divisionsWithSectionLinks = new Set([
+  'Medicine',
+  'Surgery',
+  'Pediatrics',
+  'Obstetrics and Gynecology',
+  'Medical Science',
+]);
+
 const existingHubs = new Map([
   ['Obstetrics and Gynecology', 'obstetrics-and-gynecology-394585009'],
   ['Medicine / Infectious Diseases', 'infectious-diseases-40733004'],
   ['Medical Science / Biochemistry', 'biochemistry'],
   ['Medical Science / Microbiology', 'medical-microbiology-394820005'],
-  ['Preventive Medicine / Epidemiology', 'epidemiology'],
 ]);
 
 const collectionHubs = new Map([
@@ -33,7 +40,7 @@ function hubSlug(label: string) {
 export const disciplineHubs = Array.from(editorialDivisions, ([division, sections]) => ({
   division,
   overview: { title: division, slug: hubSlug(division) },
-  sections: sections.map(section => ({
+  sections: (divisionsWithSectionLinks.has(division) ? sections : []).map(section => ({
     title: section,
     slug: hubSlug(`${division} / ${section}`),
   })),
