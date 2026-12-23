@@ -19,16 +19,13 @@ export default async function Home() {
   const articleUrls = new Set(articles.map(article => article.url));
   const divisions = disciplineHubs.map(({ division, overview, sections }) => ({
     division,
-    hubs: [{ ...overview, title: 'Overview' }, ...sections]
+    overviewHref: `/articles/${overview.slug}`,
+    hubs: [overview, ...sections]
       .map(({ title, slug }) => ({ title, href: `/articles/${slug}` }))
       .filter(({ href }) => articleUrls.has(href)),
   })).filter(({ hubs }) => hubs.length > 0);
   const groupedDivisions = divisions.filter(({ hubs }) => hubs.length > 1);
-  const standaloneHubs = divisions.filter(({ hubs }) => hubs.length === 1)
-    .map(({ division, hubs: [hub] }) => ({
-      ...hub,
-      title: hub.title === 'Overview' ? division : hub.title,
-    }));
+  const standaloneHubs = divisions.flatMap(({ hubs }) => hubs.length === 1 ? hubs : []);
   const suggestedArticles = articles
     .map(({ path, url, data }) => ({
       url,
@@ -83,16 +80,21 @@ export default async function Home() {
             Browse by discipline
           </h2>
           <div className="space-y-6 text-left">
-            {groupedDivisions.map(({ division, hubs }) => (
+            {groupedDivisions.map(({ division, overviewHref, hubs }) => (
               <section key={division}>
-                <h3 className="mb-2 text-sm font-semibold text-foreground">{division}</h3>
+                <h3 className="mb-2 text-sm font-semibold text-foreground">
+                  {articleUrls.has(overviewHref) ? (
+                    <Link prefetch={false} href={overviewHref} className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
+                      {division}
+                    </Link>
+                  ) : division}
+                </h3>
                 <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-                  {hubs.map(({ title, href }) => (
+                  {hubs.filter(({ href }) => href !== overviewHref).map(({ title, href }) => (
                     <Link
                       prefetch={false}
                       key={href}
                       href={href}
-                      aria-label={title === 'Overview' ? `${division} overview` : undefined}
                       className={hubLinkClass}
                     >
                       {title}
