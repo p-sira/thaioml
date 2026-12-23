@@ -1,3 +1,4 @@
+import { ArrowRight, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { goToRandomArticle } from './actions/randomArticle'
 import { LibrarySearchBox } from '@/components/LibrarySearchBox'
@@ -13,7 +14,7 @@ export const dynamic = 'force-static';
 export const revalidate = 86400;
 export const metadata = homeMetadata;
 
-const hubLinkClass = 'flex min-h-16 items-center justify-center rounded-lg border border-foreground/15 px-4 py-3 text-center text-sm font-medium text-foreground transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground';
+const hubLinkClass = 'flex min-h-11 items-center rounded-md px-2 py-2 text-sm text-foreground hover:bg-foreground/5 hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent';
 
 export default async function Home() {
   const articleUrls = new Set(articles.map(article => article.url));
@@ -85,31 +86,47 @@ export default async function Home() {
         <TrendingArticles suggestedArticles={suggestedArticles} />
 
         {divisions.length > 0 && <nav aria-labelledby="disciplines-heading" className="mt-12 w-full max-w-2xl">
-          <h2 id="disciplines-heading" className="mb-4 text-lg font-semibold text-foreground">
+          <h2 id="disciplines-heading" className="mb-4 text-left text-lg font-semibold text-foreground-strong">
             Browse by discipline
           </h2>
-          <div className="space-y-6 text-left">
+          <div className="divide-y divide-border border-y border-border text-left">
             {disciplineGroups.map(({ division, overviewHref, hubs }) => {
-              const cards = hubs.filter(({ href }) => href !== overviewHref);
+              const sections = hubs.filter(({ href }) => href !== overviewHref);
+              if (!sections.length && overviewHref) {
+                return (
+                  <Link key={division} href={overviewHref} prefetch={false} className={hubLinkClass}>
+                    {division}<ArrowRight aria-hidden className="ml-auto size-4" />
+                  </Link>
+                );
+              }
+
               return (
-                <section key={division}>
-                  <h3 className="mb-2 text-sm font-semibold text-foreground">
-                    {overviewHref && articleUrls.has(overviewHref) ? (
-                      <Link prefetch={false} href={overviewHref} className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
-                        {division}
-                      </Link>
-                    ) : division}
-                  </h3>
-                  {cards.length > 0 && (
-                    <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-                      {cards.map(({ title, href }) => (
-                        <Link prefetch={false} key={href} href={href} className={hubLinkClass}>
-                          {title}
-                        </Link>
-                      ))}
-                    </div>
+                <details key={division} open={division === 'Medicine'} className="group relative">
+                  <summary className="flex min-h-13 cursor-pointer list-none items-center gap-2 rounded-md px-2 py-3 sm:group-open:pr-28 hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+                    <ChevronRight aria-hidden className="size-4 shrink-0 text-foreground-muted group-open:rotate-90" />
+                    <span className="font-semibold text-foreground-strong">{division}</span>
+                    <span className="ml-auto shrink-0 text-sm text-foreground-muted group-open:hidden">
+                      {sections.length} {sections.length === 1 ? 'section' : 'sections'}
+                    </span>
+                  </summary>
+                  {overviewHref && articleUrls.has(overviewHref) && (
+                    <Link
+                      href={overviewHref}
+                      prefetch={false}
+                      className={`${hubLinkClass} ml-6 w-fit gap-1 font-medium sm:absolute sm:top-1 sm:right-0`}
+                    >
+                      <span className="sr-only">{division} </span>Overview
+                      <ArrowRight aria-hidden className="size-4" />
+                    </Link>
                   )}
-                </section>
+                  <ul className="pb-3 pl-6 sm:columns-2 sm:gap-6">
+                    {sections.map(({ title, href }) => (
+                      <li key={href} className="break-inside-avoid">
+                        <Link prefetch={false} href={href} className={hubLinkClass}>{title}</Link>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               );
             })}
           </div>
