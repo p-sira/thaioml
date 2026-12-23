@@ -1,11 +1,22 @@
 import { editorialDivisions } from './editorial-taxonomy';
 
-const divisionsWithSectionLinks = new Set([
-  'Medicine',
-  'Surgery',
-  'Pediatrics',
-  'Obstetrics and Gynecology',
-  'Medical Science',
+const divisionsWithAllSections = new Set(['Medicine', 'Medical Science']);
+
+const homepageSections = new Map<string, readonly string[]>([
+  ['Surgery', ['Breast Surgery', 'General Surgery', 'Trauma Surgery', 'Urology']],
+  ['Pediatrics', [
+    'Ambulatory Pediatrics and Toxicology',
+    'Cardiology',
+    'Developmental and Behavioral Pediatrics',
+    'Endocrinology and Metabolism',
+    'Gastroenterology and Hepatology',
+    'Infectious Diseases',
+    'Neonatal and Perinatal Medicine',
+    'Pulmonology',
+  ]],
+  ['Obstetrics and Gynecology', [
+    'Gynecologic Oncology', 'Maternal-Fetal Medicine', 'Reproductive Medicine',
+  ]],
 ]);
 
 const existingHubs = new Map([
@@ -24,13 +35,6 @@ const collectionHubs = new Map([
     ['Antifungals', 'antifungals-373219008'],
     ['Antiparasitics', 'antiparasitics'],
   ]],
-  ['Medical Science', [
-    ['Bacteria', 'bacteria-409822003'],
-    ['Viruses', 'viruses-49872002'],
-    ['Fungi', 'fungi-414561005'],
-    ['Protozoa', 'protozoa-417396000'],
-    ['Helminths', 'helminths'],
-  ]],
 ]);
 
 function hubSlug(label: string) {
@@ -40,9 +44,11 @@ function hubSlug(label: string) {
 export const disciplineHubs = Array.from(editorialDivisions, ([division, sections]) => ({
   division,
   overview: { title: division, slug: hubSlug(division) },
-  sections: (divisionsWithSectionLinks.has(division) ? sections : []).map(section => ({
-    title: section,
-    slug: hubSlug(`${division} / ${section}`),
-  })),
+  sections: sections
+    .filter(section => divisionsWithAllSections.has(division) || homepageSections.get(division)?.includes(section))
+    .map(section => ({
+      title: section,
+      slug: hubSlug(`${division} / ${section}`),
+    })),
   collections: (collectionHubs.get(division) ?? []).map(([title, slug]) => ({ title, slug })),
 }));
