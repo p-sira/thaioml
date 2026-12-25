@@ -1,3 +1,4 @@
+import { calculatorError } from './calculator';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gitBlobSha } from './git-blob';
@@ -20,6 +21,8 @@ export function buildPublishedArticleCatalog(directory: string, conceptsByBlob?:
     const { data, content } = readArticleFrontmatter(bytes.toString('utf8'));
     if (data.review_status !== 'published' || typeof data.title !== 'string') continue;
     if (conceptsByBlob) conceptsByBlob[gitBlobSha(bytes)] = articleConceptId(data) ?? null;
+    const error = calculatorError(data, true);
+    if (error) throw new Error(`${entry.name}: ${error}`);
     const summary = dashboardMetadata(data);
     delete summary.active_author;
     delete summary.assigned_editor;

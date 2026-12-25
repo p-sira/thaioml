@@ -15,6 +15,7 @@ export interface ArticleData {
   title?: string
   snomed_id?: string
   id?: string | number
+  content_type?: 'calculator'
   type?: string
   tags?: string[]
   parents?: string[]

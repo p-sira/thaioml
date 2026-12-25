@@ -1,4 +1,5 @@
 ---
+# For an interactive calculation, see calculator.md in this directory.
 title: Diabetes mellitus — content-format example
 snomed_id: '73211009'
 snomed_fsn: Diabetes mellitus (disorder)

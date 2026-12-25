@@ -1,6 +1,7 @@
 import { source } from '@/lib/source';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import Calculator from '@/components/Calculator';
 import ArticleCredits from '@/components/ArticleCredits';
 import ShareLink from '@/components/ShareLink';
 import ArticleTools, { PrintArticle } from '@/components/ArticleTools';
@@ -112,6 +113,7 @@ export default async function Page(props: {
             <PrintArticle />
           </ArticleCredits>
           <ArticleContents items={toc} mobile />
+          {page.data.calculator && <Calculator config={page.data.calculator} />}
         </>}
         <MDX components={{ a: ArticleLink, img: ArticleImage, table: ArticleTable, ...(isArticle ? { h2: props => <SectionHeading {...props} level={2} />, h3: props => <SectionHeading {...props} level={3} />, h4: props => <SectionHeading {...props} level={4} />, h5: props => <SectionHeading {...props} level={5} />, h6: props => <SectionHeading {...props} level={6} />, li: ArticleListItem } : {}) }} />
       </ArticleAbstractPreviews>

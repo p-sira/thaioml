@@ -4185,6 +4185,31 @@ export default function Editor({
               <h3 className="text-sm font-semibold text-foreground">
                 Article information
               </h3>
+              <label className="block space-y-1 font-medium">
+                Content type
+                <select
+                  className="block w-full rounded-md border border-border bg-background px-3 py-1.5 font-normal"
+                  disabled={!canEditTitle || !!frontmatter.calculator}
+                  value={frontmatter.content_type ?? "article"}
+                  onChange={(event) => {
+                    if (event.target.value === "calculator") handleFrontmatterChange("content_type", "calculator");
+                    else setFrontmatter(previous => {
+                      const next = { ...previous };
+                      delete next.content_type;
+                      return next;
+                    });
+                  }}
+                >
+                  <option value="article">Article</option>
+                  <option value="calculator">Calculator</option>
+                </select>
+              </label>
+              {frontmatter.content_type === "calculator" && (
+                <p className="text-xs text-foreground-muted">
+                  In Drafting, use Markdown → Advanced Markdown to add or remove the calculator definition.{" "}
+                  <a className="underline" href="/guidelines/author-guideline#calculators" target="_blank" rel="noopener noreferrer">See example</a>
+                </p>
+              )}
               <div>
                 <label
                   htmlFor="studio-article-title"

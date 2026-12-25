@@ -1,3 +1,4 @@
+import { calculatorError } from '@/lib/calculator';
 import matter from 'gray-matter';
 import { z } from 'zod';
 import { aiAssistanceValues } from '@/lib/ai-assistance';
@@ -6,7 +7,7 @@ import { contributorIds } from '@/lib/editorial';
 import { editorialAssignmentFields, editorialCreditFields, editorialUserId } from '@/lib/editorial-access';
 import { conceptId } from '@/lib/terminology';
 
-const contentFields = ['title', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance', 'editorial_division', 'editorial_section'] as const;
+const contentFields = ['title', 'content_type', 'calculator', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance', 'editorial_division', 'editorial_section'] as const;
 type Metadata = Record<string, unknown>;
 
 // gray-matter exposes its safe YAML engine at runtime.
@@ -21,6 +22,8 @@ function fields(isEditor: boolean) {
 const userId = z.string().regex(editorialUserId);
 const labels = z.union([z.string(), z.array(z.string())]);
 const schemas = {
+  content_type: z.literal('calculator').optional(),
+  calculator: z.unknown(),
   title: z.string().refine(value => !/[\r\n]/.test(value)),
   abstract: z.string().optional(),
   snomed_id: z.string().refine(value => value === '' || Boolean(conceptId(value))).optional(),
@@ -66,5 +69,7 @@ export function applyEditableFrontmatter(source: string, current: Metadata, save
     if (value === undefined) delete next[key];
     else next[key] = value;
   }
+  const error = calculatorError(next, false);
+  if (error) throw new Error(error);
   return next;
 }

@@ -1,3 +1,4 @@
+import { calculatorSchema } from './src/lib/calculator';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -97,6 +98,8 @@ export const { docs, meta } = defineDocs({
     schema: pageSchema.extend({
       id: z.union([z.string(), z.number()]).optional(),
       snomed_id: z.string().optional(),
+      content_type: z.literal('calculator').optional(),
+      calculator: calculatorSchema.optional(),
       type: z.string().optional(),
       abstract: z.string().optional(),
       synonyms: z.array(z.string().trim().min(1)).optional(),

@@ -22,7 +22,7 @@ export const shardPath = (page: number) => `${indexDirectory}/${String(page).pad
 const dashboardFields = [
   'title', 'review_status', 'abstract', 'active_author', 'assigned_editor',
   'assigned_student_reviewers', 'assigned_reviewers', 'authors', 'editors', 'contributor_names',
-  'student_reviewers', 'reviewers', 'snomed_id', 'id', 'type', 'tags',
+  'student_reviewers', 'reviewers', 'snomed_id', 'id', 'type', 'content_type', 'tags',
   'parents', 'editorial_division', 'editorial_section',
 ] as const satisfies readonly (keyof ArticleData)[];
 

@@ -31,6 +31,9 @@ export default function NavLinks() {
       <Link href="/search/" prefetch={false} className={getLinkClass('/')}>
         Search
       </Link>
+      <Link href="/calculators/" className={getLinkClass('/calculators')}>
+        Calculators
+      </Link>
       <Link href="/contribute/" className={getLinkClass('/contribute')}>
         Contribute
       </Link>

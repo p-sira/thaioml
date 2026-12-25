@@ -22,6 +22,32 @@ Authors (Contributors) are the primary creators of content on ThaiOML.
 - **AI Assistance & Authorship:** IOW and other AI tools may generate complete drafts. In Studio, select **AI declaration** to describe AI's cumulative contribution: no substantive AI assistance, AI assistance, AI contributed to drafting or synthesis, or AI generated the entire initial draft. Complete the declaration before submission for review; do not select no assistance when its use is unknown. Keep AI-generated drafts at `review_status: drafting` with human authorship unassigned until a contributor verifies the content, makes any needed revisions, and accepts responsibility. Credit that contributor as an author before submission for review. Published disclosures appear alongside human contributor credits. AI tools cannot receive human author or reviewer credit. An autonomous Version 0 release credits thaiomlbot in the AI disclosure and states that the release received no human verification or medical review. The normal authorship, approval, and publication requirements apply to the human publication workflow.
 - **Licensing & Copyright:** By submitting an article, you agree to the [ThaiOML Contributor License Agreement (CLA)](/guidelines/license-and-cla) in the studio. You retain the copyright to your original work, but you grant the ThaiOML Project (and its legal successors or assignees) an irrevocable, non-exclusive right to distribute, modify, and sublicense your contribution (including for commercial use at our discretion). All public content is published under the **CC-BY-NC 4.0** license.
 
+## Calculators
+
+Start a pitch in Studio, choose **Calculator** under **Metadata → Content type**, and summarize the intended use, population and source in the abstract. Follow the usual article workflow. In Drafting, open **Markdown → Advanced Markdown**, keep the existing metadata including `content_type: calculator`, and add a definition like this teaching example. Select **Apply metadata**, then try it in **Preview**.
+
+```yaml
+calculator:
+  inputs:
+    - { id: correct, label: Correct answers, unit: questions, min: 0, max: 10 }
+  formula: correct / 10 * 100
+  result: Score
+  unit: '%'
+  decimals: 0
+  examples:
+    - { values: { correct: 7 }, expected: 70 }
+    - { values: { correct: 0 }, expected: 0 }
+    - { values: { correct: 10 }, expected: 100 }
+```
+
+- Give each input a unique lowercase ID, a clear label, a unit and inclusive limits. For a scored choice, replace the unit and limits with a list such as `options: [{ label: Absent, value: 0 }, { label: Present, value: 1 }]`.
+- Use each input ID in the formula. Use decimal numbers, parentheses and `+`, `-`, `*` or `/`. Give the result a label, an optional unit and a display precision of 0–6 decimal places.
+- Set `integer: true` for whole numbers. For a calendar date, replace the unit and limits with `type: date`. Use quoted dates such as `'2024-02-29'` in examples. Subtract dates to count elapsed days or add days to a date.
+- For date results, replace decimals and unit with `format: date`. For completed weeks and remaining days, use `format: weeks_days` and set `maxDays` to the largest supported interval. For example, 279 days displays as `39w 6d`.
+- Provide at least one independently calculated example with all inputs and the expected displayed result. Include boundary cases and check every scored choice. Use fictional values.
+- In the Markdown body, explain **when to use it**, exclusions, input measurement and units, the equation or point table, a worked example, and **interpretation and limitations**. Cite the original method, version and relevant validation studies using the References panel. Explain whether thresholds use rounded or unrounded values.
+- Before confirming a review, compare the equation, units, limits and scoring against the cited version. Recalculate examples independently and test the saved Preview near each threshold.
+
 ## Recommended Content Style
 
 Write information-dense but skimable teaching notes for medical students in direct American English. Combine repeated facts and remove filler while retaining mechanisms, examples, exceptions, uncertainty, and evidence. Organize content by clinical meaning.

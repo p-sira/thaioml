@@ -1,3 +1,4 @@
+import { calculatorError } from './calculator';
 import { ArticleInputError, ArticleRevisionChangedError } from './article-input-error';
 import { createHash } from 'node:crypto';
 import { type ArticleDocument, parseArticleDocument, stringifyArticleDocument } from './article-document';
@@ -27,7 +28,7 @@ export type EditorialSaveRequest = ReviewRequest | EditorialTransition;
 export type ArticleWriteRequest = EditorialSaveRequest | { commentsOnly: true };
 
 const statuses = new Set<unknown>(ARTICLE_STATUSES.map(([status]) => status));
-const pitchFields = ['title', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance'] as const;
+const pitchFields = ['content_type', 'title', 'abstract', 'snomed_id', 'synonyms', 'ai_assistance'] as const;
 const derivedKeys = ['student_reviewers', 'reviewers', 'review_history', 'last_medical_review', 'reviewer_qualifications'];
 const folderKeys = ['editorial_division', 'editorial_section'];
 const nonContentKeys = new Set([...editorialAssignmentFields, ...editorialCreditFields, ...derivedKeys, ...folderKeys, 'review_status', 'comments', 'media_inventory', 'contributor_names', 'author_contribution']);
@@ -280,6 +281,9 @@ export async function prepareEditorialDocument({
     : transition ? transitionTargets[transition.action] : oldStatus;
   if ((publishing || transition) && !statuses.has(status)) throw new ArticleInputError('Invalid review status.');
   if (!publishing && status === 'published' && status !== oldStatus) throw new ArticleInputError('Use the publication workflow to publish.');
+
+  const invalidCalculator = calculatorError(data, ['in_review', 'approved', 'published'].includes(status));
+  if (invalidCalculator) throw new ArticleInputError(invalidCalculator);
 
   for (const key of editorialAssignmentFields) {
     const normalize = key === 'active_author' || key === 'assigned_editor' ? name : names;

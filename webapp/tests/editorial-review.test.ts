@@ -38,6 +38,24 @@ const studentRequest: ReviewRequest = { kind: 'student', reviewer: 'user_kk', co
 const professorRequest: ReviewRequest = { kind: 'professional', reviewer: 'user_prof', confirmed: true };
 
 describe('Editorial credits and review custody', () => {
+  it('requires a working calculator for review and ties confirmations to its formula', async () => {
+    const draft = edit(initial, { review_status: 'drafting', content_type: 'calculator' });
+    const submit = { action: 'submit' } as const;
+    await expect(save(draft, draft, editor, submit)).rejects.toThrow('calculator definition');
+    const calculator = {
+      inputs: [{ id: 'count', label: 'Count', unit: 'items', min: 0, max: 10 }],
+      formula: 'count * 2', result: 'Score', decimals: 0,
+      examples: [{ values: { count: 0 }, expected: 0 }],
+    };
+    const submitted = await save(draft, edit(draft, { calculator }), editor, submit);
+    const approved = await save(submitted, submitted, kk, studentRequest);
+    const revised = { calculator: { ...calculator, formula: 'count * 3' } };
+    await expect(save(approved, edit(approved, revised), editor, undefined, true)).rejects.toThrow('read-only');
+    const returned = await save(approved, approved, editor, { action: 'request_changes' });
+    const changed = await save(returned, edit(returned, revised));
+    expect(matter(changed).data).toMatchObject({ student_reviewers: [], review_history: [{ reviewer: kk.userId }] });
+  });
+
   it('publishes a numeric SNOMED ID as a string and retains its existing review', async () => {
     const draft = edit(initial, { snomed_id: 38341003 });
     const approved = parseArticleDocument(await save(draft, draft, professor, professorRequest));
